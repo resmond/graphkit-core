@@ -23,7 +23,8 @@ gets Claude's profile too, but the core has no window to ask in, so it refuses t
 approval.
 
 When it is ready it prints one JSON line on stdout: ``{"pid", "socket", "work_items_dir",
-"already_running"}``. The token is only in the discovery file, which only this user can read.
+"already_running"}``, or ``{"error"}`` if it cannot listen. The token is only in the discovery
+file, which only this user can read.
 """
 
 from __future__ import annotations
@@ -217,7 +218,12 @@ def serve(
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: life.done.set())
     try:
-        server.start()
+        try:
+            server.start()
+        except OSError as exc:  # e.g. a socket path longer than the system allows
+            out.write(json.dumps({"error": f"graphkit-core cannot listen: {exc}"}) + "\n")
+            out.flush()
+            return 1
         life.start()
         ready(out, os.getpid(), server.socket_name, wid, False)
         while not life.done.wait(0.5):

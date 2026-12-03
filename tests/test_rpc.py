@@ -189,7 +189,7 @@ def test_mcp_bridge(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".work-items").mkdir(parents=True)
     out = io.StringIO()
-    bridge = Bridge(repo, out)
+    bridge = Bridge(repo, out, start=None)  # no core: only the app, as before B2
 
     def ask(rid, method, **params):
         return bridge.handle({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
@@ -197,7 +197,7 @@ def test_mcp_bridge(tmp_path, monkeypatch):
     init = ask(1, "initialize", protocolVersion="2025-06-18")["result"]
     assert init["protocolVersion"] == "2025-06-18" and init["capabilities"]["tools"]["listChanged"]
     assert bridge.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
-    # no app yet: one tool that says so
+    # nothing running: only the status tool, which says so
     assert [t["name"] for t in ask(2, "tools/list")["result"]["tools"]] == ["graphkit_status"]
     status = ask(3, "tools/call", name="graphkit_status", arguments={})["result"]
     assert status["isError"] and "No qt-graphkit-app" in status["content"][0]["text"]
@@ -212,7 +212,7 @@ def test_mcp_bridge(tmp_path, monkeypatch):
     assert ready.wait(5)
     try:
         tools = ask(4, "tools/list")["result"]["tools"]
-        assert [t["name"] for t in tools] == ["echo", "write"]
+        assert [t["name"] for t in tools] == ["echo", "write", "graphkit_status"]
         assert tools[0]["inputSchema"]["required"] == ["text"]
         echo = ask(5, "tools/call", name="echo", arguments={"text": "hi"})["result"]
         assert not echo["isError"] and json.loads(echo["content"][0]["text"]) == {"said": "hi"}
@@ -223,4 +223,94 @@ def test_mcp_bridge(tmp_path, monkeypatch):
     finally:
         stop.set()
         server.join(2)
-        bridge._drop()
+        bridge.app.drop()
+
+
+def test_mcp_bridge_routes_between_core_and_app(tmp_path, monkeypatch):
+    """Writes go to the core even when the app has the same tool; the rest to the app."""
+    import io
+
+    from graphkit_core import sidecar
+    from graphkit_core.rpc.mcp import Bridge
+    from graphkit_core.rpc.server import SocketServer
+    from graphkit_core.settings.store import Settings
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+    repo = tmp_path / "repo"
+    wid = repo / ".work-items"
+    wid.mkdir(parents=True)
+    core = sidecar.Core(wid, Settings(author="Ada"))
+    started = []
+
+    def start(directory):  # what the bridge runs when no core is found
+        started.append(directory)
+        core.server = SocketServer(core.dispatcher, str(wid))
+        core.server.start()
+
+    app_calls = []
+    app = Dispatcher(
+        TOKEN,
+        lambda: [
+            ToolSpec("list_work_items", "the app's copy", lambda: app_calls.append("list") or []),
+            ToolSpec("query", "the graph", lambda: app_calls.append("query") or "nodes"),
+            ToolSpec("publish_view", "the app shows it", lambda: app_calls.append("view") or "ok"),
+        ],
+        lambda spec, initiator: True,
+    )
+    sock = str(tmp_path / "run" / "app.sock")
+    discovery.write(os.getpid() + 1, sock, TOKEN, PROTOCOL, str(wid))  # another "process"
+    monkeypatch.setattr(discovery, "_alive", lambda pid: True)
+    stop, ready = threading.Event(), threading.Event()
+    server = threading.Thread(target=_serve, args=(sock, app, stop, ready), daemon=True)
+    server.start()
+    assert ready.wait(5)
+    bridge = Bridge(repo, io.StringIO(), start=start)
+
+    def ask(rid, method, **params):
+        return bridge.handle({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+
+    try:
+        names = [t["name"] for t in ask(1, "tools/list")["result"]["tools"]]
+        assert started == [repo]  # no core was running: the bridge started one
+        assert names.count("list_work_items") == 1 and "query" in names
+        assert "create_work_item" in names and names[-1] == "graphkit_status"
+        listed = ask(2, "tools/call", name="list_work_items", arguments={})["result"]
+        assert not listed["isError"] and app_calls == []  # the core answered
+        assert not ask(3, "tools/call", name="query", arguments={})["result"]["isError"]
+        assert not ask(4, "tools/call", name="publish_view", arguments={})["result"]["isError"]
+        assert app_calls == ["query", "view"]  # the graph and the viewer: the app
+        status = ask(5, "tools/call", name="graphkit_status", arguments={})["result"]
+        both = json.loads(status["content"][0]["text"])
+        assert not status["isError"] and both["core"]["work_items_dir"] == str(wid)
+        assert isinstance(both["app"], dict)
+    finally:
+        stop.set()
+        server.join(2)
+        bridge.app.drop()
+        bridge.core.drop()
+        if core.server:
+            core.server.stop()
+
+
+def test_mcp_bridge_reports_a_core_that_cannot_start(tmp_path, monkeypatch):
+    import io
+
+    from graphkit_core.rpc.mcp import Bridge
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+
+    def start(directory):
+        raise OSError("graphkit-core cannot listen: AF_UNIX path too long")
+
+    bridge = Bridge(tmp_path, io.StringIO(), start=start)
+    listed = bridge.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert [t["name"] for t in listed["result"]["tools"]] == ["graphkit_status"]
+    status = bridge.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "graphkit_status", "arguments": {}},
+        }
+    )["result"]
+    assert status["isError"] and "path too long" in status["content"][0]["text"]
