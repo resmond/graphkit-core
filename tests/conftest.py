@@ -8,6 +8,7 @@ import pytest
 def no_user_files(tmp_path, monkeypatch):
     """Tests never read or write the developer's own config, settings, state or cache."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("QT_GRAPHKIT_APP_CONFIG", str(tmp_path / "none.toml"))
     monkeypatch.setenv("QT_GRAPHKIT_APP_SETTINGS", str(tmp_path / "settings.toml"))
     monkeypatch.setenv("QT_GRAPHKIT_APP_STATE", str(tmp_path / "state.json"))

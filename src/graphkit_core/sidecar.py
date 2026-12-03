@@ -9,6 +9,11 @@ under ``$XDG_RUNTIME_DIR/graphkit-core/`` (``rpc.discovery``, ``CORE_DIR``): the
 extension, the MCP bridge and scripts. Graph tools stay with qt-graphkit-app, which shows the
 graph.
 
+**Projections (B3).** Hosts draw the core's panels from data: ``describe.tree`` {panel, node?}
+gives a panel's rows (``graphkit_core.projection``), ``events.select`` and ``events.action``
+say what the person did, and ``session.state`` gives the version and the target work item.
+Whenever something shown changes, every client gets ``describe.changed`` {panels, version}.
+
 **One per repository.** A lock file (named after the work items directory) makes a second
 start find the first and exit, printing where it listens. So every VS Code window on the
 repository, and Claude Code's bridge, share one core and one writer.
@@ -31,7 +36,6 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import hashlib
 import json
 import logging
 import os
@@ -46,9 +50,11 @@ from typing import IO, Any
 from graphkit_core import tool_profiles
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
 from graphkit_core.job_builder.tools import part_tools
+from graphkit_core.projection.session import SessionState, directory_key
+from graphkit_core.projection.work_items import WorkItemsPanel
 from graphkit_core.rpc import discovery
 from graphkit_core.rpc.focus import EditorFocus
-from graphkit_core.rpc.protocol import Dispatcher
+from graphkit_core.rpc.protocol import INVALID_PARAMS, Dispatcher, RpcError
 from graphkit_core.rpc.server import SocketServer
 from graphkit_core.settings.store import Settings, load_settings
 from graphkit_core.tools import ToolOutcome, ToolSpec
@@ -70,10 +76,22 @@ MADE_WITH = {"host-agent": "Claude Code (MCP bridge)", "agent": "a model (editor
 class Core:
     """The core's tools and its link for one work items directory (no process handling)."""
 
-    def __init__(self, work_items_dir: Path, settings: Settings | None = None) -> None:
+    def __init__(
+        self,
+        work_items_dir: Path,
+        settings: Settings | None = None,
+        state_dir: Path | None = None,
+    ) -> None:
         self.work_items_dir = Path(work_items_dir)
         self.settings = settings if settings is not None else load_settings()
         self.focus = EditorFocus()
+        self.session = SessionState(self.work_items_dir, state_dir)
+        self.session.on_change = self.changed
+        self.panels = {
+            WorkItemsPanel.id: WorkItemsPanel(
+                self.store, lambda: Materials(self.work_items_dir), self.session
+            )
+        }
         self.views = Views(lambda: self.work_items_dir)
         self.caller: str | None = None  # the initiator of the call running now
         self.specs: list[ToolSpec] = [
@@ -93,6 +111,10 @@ class Core:
             calling=self.calling,
         )
         self.dispatcher.add_method("editor.focus", self.focus.set)
+        self.dispatcher.add_method("session.state", self.state)
+        self.dispatcher.add_method("describe.tree", self.describe_tree)
+        self.dispatcher.add_method("events.select", self.select)
+        self.dispatcher.add_method("events.action", self.action)
         self.server: SocketServer | None = None
 
     # ---- what the tools need -----------------------------------------------------------------
@@ -109,6 +131,67 @@ class Core:
         return PartsCatalog(
             project_places(self.work_items_dir, None, self.settings.shared_parts_dir)
         )
+
+    # ---- projections (B3): panels described as data, events from the hosts ------------------
+    def panel(self, params: Any) -> WorkItemsPanel:
+        panel = self.panels.get(str(params.get("panel", "")))
+        if panel is None:
+            raise RpcError(INVALID_PARAMS, f"panel is one of {', '.join(self.panels)}")
+        return panel
+
+    def state(self, _params: Any) -> dict[str, Any]:
+        """``session.state``: the version and the target work item (with its title)."""
+        target = self.session.target
+        title = ""
+        if target:
+            try:
+                title = self.store().item(target).title
+            except ValueError:
+                target = None  # deleted or renamed since: as if none was chosen
+        return {"version": self.session.version, "target": target, "target_title": title}
+
+    def describe_tree(self, params: Any) -> dict[str, Any]:
+        """``describe.tree`` {panel, node?}: the top rows, or a lazy node's children."""
+        panel = self.panel(params)
+        node = params.get("node")
+        try:
+            nodes = panel.tree(str(node) if node else None)
+        except (KeyError, ValueError) as exc:
+            raise RpcError(INVALID_PARAMS, f"no node {node!r}: {exc}") from None
+        return {
+            "panel": panel.id,
+            "version": self.session.version,
+            "nodes": [n.to_dict() for n in nodes],
+        }
+
+    def select(self, params: Any) -> dict[str, Any]:
+        """``events.select`` {panel, node}: the person selected a row. It becomes the editor
+        focus; the reply carries it, for a host that passes it on (the app, until B5)."""
+        panel = self.panel(params)
+        try:
+            focus = panel.focus(str(params.get("node", "")))
+        except (KeyError, ValueError):
+            focus = {}  # gone meanwhile: nothing selected
+        self.focus.set(focus)
+        return {"focus": focus}
+
+    def action(self, params: Any) -> dict[str, Any]:
+        """``events.action`` {panel, node, action}: the core does it and says what the host does
+        next (``{"open": path}``), or nothing."""
+        panel = self.panel(params)
+        node, act = str(params.get("node", "")), str(params.get("action", ""))
+        log.info("action %s on %s", act, node.split(":", 1)[0])
+        try:
+            return panel.action(node, act)
+        except (KeyError, ValueError) as exc:
+            raise RpcError(INVALID_PARAMS, str(exc)) from None
+
+    def changed(self, version: int) -> None:
+        """A new version: every host redraws its panels."""
+        if self.server is not None:
+            self.server.notify(
+                "describe.changed", {"panels": list(self.panels), "version": version}
+            )
 
     # ---- the link --------------------------------------------------------------------------
     def offered(self, spec: ToolSpec, initiator: str) -> bool:
@@ -143,7 +226,11 @@ class Core:
                 len(outcome.content),
                 ms,
             )
-        if outcome.is_error or self.server is None:
+        if outcome.is_error:
+            return
+        if name in WORK_ITEM_WRITES | MATERIAL_WRITES:
+            self.session.bump()
+        if self.server is None:
             return
         if name in WORK_ITEM_WRITES | MATERIAL_WRITES:
             self.server.notify("workItems.changed", {"tool": name})
@@ -154,7 +241,7 @@ class Core:
 
 
 def lock_path(work_items_dir: Path) -> Path:
-    key = hashlib.sha1(str(Path(work_items_dir).resolve()).encode()).hexdigest()[:16]
+    key = directory_key(work_items_dir)
     return discovery.ensure_runtime_dir(discovery.CORE_DIR) / f"{key}.lock"
 
 

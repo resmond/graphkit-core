@@ -158,6 +158,19 @@ forbidden_modules = [
     "graphkit_core.work_items",
     "graphkit_core.job_builder",
     "graphkit_core.viewer",
+    "graphkit_core.projection",
+]
+
+[[tool.importlinter.contracts]]
+name = "Projections describe panels from the stores; they know no transport and no backend"
+type = "forbidden"
+source_modules = ["graphkit_core.projection"]
+forbidden_modules = [
+    "graphkit_core.rpc",
+    "graphkit_core.chat",
+    "graphkit_core.claude_chat",
+    "graphkit_core.local_llm",
+    "graphkit_core.sources",
 ]
 
 [[tool.importlinter.contracts]]
@@ -172,6 +185,7 @@ source_modules = [
     "graphkit_core.work_items",
     "graphkit_core.job_builder",
     "graphkit_core.viewer",
+    "graphkit_core.projection",
     "graphkit_core.rpc",
     "graphkit_core.chat",
     "graphkit_core.claude_chat",
