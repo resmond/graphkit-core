@@ -12,6 +12,10 @@ dependencies = [
     "pyyaml>=6",
 ]
 
+[project.optional-dependencies]
+# graphkit_core.sources.Neo4jSource (the driver loads on first use).
+neo4j = ["neo4j>=6.4"]
+
 [project.scripts]
 # Claude Code starts it as a stdio MCP server (D18).
 qt-graphkit-mcp = "graphkit_core.rpc.mcp:main"
@@ -21,6 +25,8 @@ dev = [
     "import-linter>=2.1",
     "pytest>=8",
     "ruff>=0.11",
+    # The [neo4j] extra's driver, for the adapter's tests and live checks.
+    "neo4j>=6.4",
 ]
 
 [build-system]
@@ -29,6 +35,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["live: needs a live database (QT_GRAPHKIT_NEO4J_URI); skipped otherwise"]
 
 [tool.ruff]
 line-length = 100
@@ -54,6 +61,33 @@ forbidden_modules = [
     "PyQt6",
     "pyqtgraph",
     "NodeGraphQt",
+]
+
+[[tool.importlinter.contracts]]
+name = "The graph model is the bottom layer: it imports nothing else from the core"
+type = "forbidden"
+source_modules = ["graphkit_core.model"]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.tools",
+    "graphkit_core.versioned",
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
+name = "Sources know the model, not the stores, tools or the link"
+type = "forbidden"
+source_modules = ["graphkit_core.sources"]
+forbidden_modules = [
+    "graphkit_core.tools",
+    "graphkit_core.versioned",
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
 ]
 
 [[tool.importlinter.contracts]]

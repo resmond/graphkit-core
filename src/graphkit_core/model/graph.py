@@ -1,0 +1,229 @@
+"""The graph held by a view: nodes, edges, and change events for incremental view updates.
+
+A ``Graph`` is what a view shows - a bounded part of some source, never the whole source
+(see ``sources.GraphQuery``). Every mutation emits a ``GraphChange``; inside ``batch()`` the
+changes are merged into one event, so the view applies a query result in one pass.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
+from typing import Any, Literal
+
+Direction = Literal["out", "in", "both"]
+
+
+@dataclass(frozen=True)
+class Node:
+    id: str
+    type: str
+    label: str = ""
+    properties: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "properties", MappingProxyType(dict(self.properties)))
+        if not self.label:
+            object.__setattr__(self, "label", self.id)
+
+
+@dataclass(frozen=True)
+class Edge:
+    id: str
+    type: str
+    source: str  # node id
+    target: str  # node id
+    properties: Mapping[str, Any] = field(default_factory=dict)
+    source_port: str | None = None  # None = the node type's default output port
+    target_port: str | None = None  # None = the node type's default input port
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "properties", MappingProxyType(dict(self.properties)))
+
+
+@dataclass(frozen=True)
+class Subgraph:
+    """A query result: what to show, and whether the source held back more."""
+
+    nodes: tuple[Node, ...] = ()
+    edges: tuple[Edge, ...] = ()
+    truncated: bool = False  # the query's limit cut the result short
+    note: str = ""  # e.g. "limit 300 reached; 1,204 callers in total"
+    total: int | None = None  # candidates the query matched, when the source knows it
+
+
+@dataclass
+class GraphChange:
+    added_nodes: list[Node] = field(default_factory=list)
+    updated_nodes: list[Node] = field(default_factory=list)
+    removed_nodes: list[str] = field(default_factory=list)
+    added_edges: list[Edge] = field(default_factory=list)
+    removed_edges: list[str] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return any(
+            (
+                self.added_nodes,
+                self.updated_nodes,
+                self.removed_nodes,
+                self.added_edges,
+                self.removed_edges,
+            )
+        )
+
+    def merge(self, other: GraphChange) -> None:
+        self.added_nodes += other.added_nodes
+        self.updated_nodes += other.updated_nodes
+        self.removed_nodes += other.removed_nodes
+        self.added_edges += other.added_edges
+        self.removed_edges += other.removed_edges
+
+
+Listener = Callable[[GraphChange], None]
+
+
+class Graph:
+    def __init__(self) -> None:
+        self._nodes: dict[str, Node] = {}
+        self._edges: dict[str, Edge] = {}
+        self._out: dict[str, set[str]] = {}  # node id -> outgoing edge ids
+        self._in: dict[str, set[str]] = {}  # node id -> incoming edge ids
+        self._listeners: list[Listener] = []
+        self._pending: GraphChange | None = None
+
+    # ---- reading ---------------------------------------------------------------------
+    def __len__(self) -> int:
+        return len(self._nodes)
+
+    def __contains__(self, node_id: object) -> bool:
+        return node_id in self._nodes
+
+    @property
+    def nodes(self) -> Mapping[str, Node]:
+        return MappingProxyType(self._nodes)
+
+    @property
+    def edges(self) -> Mapping[str, Edge]:
+        return MappingProxyType(self._edges)
+
+    def node(self, node_id: str) -> Node:
+        return self._nodes[node_id]
+
+    def edges_of(
+        self, node_id: str, direction: Direction = "both", types: Iterable[str] | None = None
+    ) -> list[Edge]:
+        ids: set[str] = set()
+        if direction in ("out", "both"):
+            ids |= self._out.get(node_id, set())
+        if direction in ("in", "both"):
+            ids |= self._in.get(node_id, set())
+        wanted = set(types) if types is not None else None
+        edges = (self._edges[i] for i in sorted(ids))
+        return [e for e in edges if wanted is None or e.type in wanted]
+
+    def neighbors(
+        self, node_id: str, direction: Direction = "both", types: Iterable[str] | None = None
+    ) -> list[str]:
+        """Ids of nodes one edge away, in a stable order."""
+        out: dict[str, None] = {}
+        for e in self.edges_of(node_id, direction, types):
+            out[e.target if e.source == node_id else e.source] = None
+        return list(out)
+
+    # ---- changing --------------------------------------------------------------------
+    def subscribe(self, listener: Listener) -> Callable[[], None]:
+        """Call ``listener`` with every change; returns a function that unsubscribes."""
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener) if listener in self._listeners else None
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Merge every change made inside into one event (nested batches join the outer)."""
+        if self._pending is not None:
+            yield
+            return
+        self._pending = GraphChange()
+        try:
+            yield
+        finally:
+            change, self._pending = self._pending, None
+            if change:
+                self._emit(change)
+
+    def _record(self, change: GraphChange) -> None:
+        if self._pending is not None:
+            self._pending.merge(change)
+        else:
+            self._emit(change)
+
+    def _emit(self, change: GraphChange) -> None:
+        for listener in list(self._listeners):
+            listener(change)
+
+    def add_node(self, node: Node) -> None:
+        """Add a node, or replace one with the same id (reported as an update)."""
+        existed = node.id in self._nodes
+        self._nodes[node.id] = node
+        self._out.setdefault(node.id, set())
+        self._in.setdefault(node.id, set())
+        self._record(
+            GraphChange(updated_nodes=[node]) if existed else GraphChange(added_nodes=[node])
+        )
+
+    def update_node(self, node_id: str, **properties: Any) -> Node:
+        node = self._nodes[node_id]
+        new = replace(node, properties={**node.properties, **properties})
+        self._nodes[node_id] = new
+        self._record(GraphChange(updated_nodes=[new]))
+        return new
+
+    def add_edge(self, edge: Edge) -> None:
+        for end in (edge.source, edge.target):
+            if end not in self._nodes:
+                raise KeyError(f"edge {edge.id!r}: node {end!r} is not in the graph")
+        if edge.id in self._edges:
+            self._unlink(self._edges[edge.id])
+        self._edges[edge.id] = edge
+        self._out[edge.source].add(edge.id)
+        self._in[edge.target].add(edge.id)
+        self._record(GraphChange(added_edges=[edge]))
+
+    def remove_edge(self, edge_id: str) -> None:
+        edge = self._edges.pop(edge_id)
+        self._unlink(edge)
+        self._record(GraphChange(removed_edges=[edge_id]))
+
+    def remove_node(self, node_id: str) -> None:
+        """Remove a node and every edge touching it."""
+        with self.batch():
+            for e in self.edges_of(node_id):
+                self.remove_edge(e.id)
+            del self._nodes[node_id]
+            self._out.pop(node_id, None)
+            self._in.pop(node_id, None)
+            self._record(GraphChange(removed_nodes=[node_id]))
+
+    def merge(self, sub: Subgraph) -> None:
+        """Add a query result, skipping edges whose ends are not present. One change event."""
+        with self.batch():
+            for n in sub.nodes:
+                if self._nodes.get(n.id) != n:
+                    self.add_node(n)
+            for e in sub.edges:
+                if (
+                    e.source in self._nodes
+                    and e.target in self._nodes
+                    and self._edges.get(e.id) != e
+                ):
+                    self.add_edge(e)
+
+    def clear(self) -> None:
+        with self.batch():
+            for node_id in list(self._nodes):
+                self.remove_node(node_id)
+
+    def _unlink(self, edge: Edge) -> None:
+        self._out.get(edge.source, set()).discard(edge.id)
+        self._in.get(edge.target, set()).discard(edge.id)

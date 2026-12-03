@@ -1,0 +1,175 @@
+"""Layered graph layout (Sugiyama-style), pure Python and linear-ish in nodes + edges.
+
+NodeGraphQt's own ``auto_layout_nodes`` grows roughly quadratically (16.6 s for 1,000 nodes,
+75 s for 2,000; Phase 1b timing), so the view uses this instead and sets positions directly.
+
+Steps, each about O(V + E):
+  1. connected components (laid out separately, then stacked top to bottom, largest first)
+  2. cycle breaking: edges that close a cycle in a depth-first walk are treated as reversed
+  3. layers by longest path from the sources, so every edge points to a later layer
+  4. order within each layer by barycentre sweeps (down, then up), to cut crossings
+  5. coordinates: layers left to right (edges flow from output ports on the right to input
+     ports on the left), nodes top to bottom, each layer centred on its component
+
+Positions are the top-left corner of each node, in scene units.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from collections.abc import Callable, Iterable
+
+Size = Callable[[str], tuple[float, float]]
+
+
+def _default_size(_: str) -> tuple[float, float]:
+    return 160.0, 60.0
+
+
+def layered_layout(
+    nodes: Iterable[str],
+    edges: Iterable[tuple[str, str]],
+    size: Size | None = None,
+    layer_gap: float = 80.0,
+    node_gap: float = 30.0,
+    component_gap: float = 80.0,
+    sweeps: int = 4,
+) -> dict[str, tuple[float, float]]:
+    """Positions for ``nodes``; ``edges`` are (source, target) pairs, others are ignored."""
+    size = size or _default_size
+    order = list(dict.fromkeys(nodes))
+    present = set(order)
+    succ: dict[str, list[str]] = defaultdict(list)
+    und: dict[str, set[str]] = defaultdict(set)
+    for a, b in edges:
+        if a in present and b in present and a != b and b not in succ[a]:
+            succ[a].append(b)
+            und[a].add(b)
+            und[b].add(a)
+
+    positions: dict[str, tuple[float, float]] = {}
+    y_offset = 0.0
+    for comp in sorted(_components(order, und), key=len, reverse=True):
+        layers = _layers(comp, succ)
+        _order_layers(layers, succ, sweeps)
+        height = _place(layers, size, layer_gap, node_gap, y_offset, positions)
+        y_offset += height + component_gap
+    return positions
+
+
+def _components(order: list[str], und: dict[str, set[str]]) -> list[list[str]]:
+    seen: set[str] = set()
+    comps = []
+    for start in order:
+        if start in seen:
+            continue
+        comp, queue = [], deque([start])
+        seen.add(start)
+        while queue:
+            v = queue.popleft()
+            comp.append(v)
+            for w in sorted(und[v]):
+                if w not in seen:
+                    seen.add(w)
+                    queue.append(w)
+        comps.append(comp)
+    return comps
+
+
+def _acyclic_edges(comp: list[str], succ: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Successor lists with cycle-closing (back) edges reversed, via iterative DFS."""
+    members = set(comp)
+    state: dict[str, int] = {}  # 1 = on the stack, 2 = done
+    dag: dict[str, list[str]] = defaultdict(list)
+    for root in comp:
+        if root in state:
+            continue
+        state[root] = 1
+        stack = [(root, iter(succ.get(root, ())))]
+        while stack:
+            v, it = stack[-1]
+            w = next(it, None)
+            if w is None:
+                state[v] = 2
+                stack.pop()
+                continue
+            if w not in members:
+                continue
+            if state.get(w) == 1:  # back edge: closes a cycle, keep it reversed
+                dag[w].append(v)
+            else:
+                dag[v].append(w)
+                if w not in state:
+                    state[w] = 1
+                    stack.append((w, iter(succ.get(w, ()))))
+    return dag
+
+
+def _layers(comp: list[str], succ: dict[str, list[str]]) -> list[list[str]]:
+    dag = _acyclic_edges(comp, succ)
+    indeg = {v: 0 for v in comp}
+    for v in comp:
+        for w in dag[v]:
+            indeg[w] += 1
+    layer = {v: 0 for v in comp}
+    queue = deque(v for v in comp if indeg[v] == 0)
+    while queue:  # Kahn's order; longest path from the sources
+        v = queue.popleft()
+        for w in dag[v]:
+            layer[w] = max(layer[w], layer[v] + 1)
+            indeg[w] -= 1
+            if indeg[w] == 0:
+                queue.append(w)
+    out: list[list[str]] = [[] for _ in range(max(layer.values(), default=0) + 1)]
+    for v in comp:
+        out[layer[v]].append(v)
+    return out
+
+
+def _order_layers(layers: list[list[str]], succ: dict[str, list[str]], sweeps: int) -> None:
+    """Barycentre sweeps: sort each layer by the mean position of its neighbours in the
+    previous (down sweep) or next (up sweep) layer. Ties keep the current order."""
+    pred: dict[str, list[str]] = defaultdict(list)
+    for v, ws in succ.items():
+        for w in ws:
+            pred[w].append(v)
+    neighbours = {v: pred[v] + succ.get(v, []) for layer in layers for v in layer}
+
+    def sweep(seq: Iterable[int], ref_step: int) -> None:
+        for i in seq:
+            ref = {v: k for k, v in enumerate(layers[i + ref_step])}
+            keys: dict[str, tuple[float, int]] = {}
+            for k, v in enumerate(layers[i]):
+                ks = [ref[w] for w in neighbours[v] if w in ref]
+                keys[v] = (sum(ks) / len(ks) if ks else k, k)  # ties keep the current order
+            layers[i].sort(key=keys.__getitem__)
+
+    n = len(layers)
+    for _ in range(sweeps):
+        sweep(range(1, n), -1)
+        sweep(range(n - 2, -1, -1), +1)
+
+
+def _place(
+    layers: list[list[str]],
+    size: Size,
+    layer_gap: float,
+    node_gap: float,
+    y_offset: float,
+    positions: dict[str, tuple[float, float]],
+) -> float:
+    columns = []
+    for layer in layers:
+        sizes = [size(v) for v in layer]
+        width = max((w for w, _ in sizes), default=0.0)
+        height = sum(h for _, h in sizes) + node_gap * max(len(layer) - 1, 0)
+        columns.append((layer, sizes, width, height))
+    total = max((h for *_, h in columns), default=0.0)
+    x = 0.0
+    for layer, sizes, width, height in columns:
+        y = y_offset + (total - height) / 2
+        for v, (_, h) in zip(layer, sizes, strict=True):
+            positions[v] = (x, y)
+            y += h + node_gap
+        x += width + layer_gap
+    return total

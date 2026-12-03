@@ -1,0 +1,51 @@
+# A generic Neo4j mapping: Neo4j's "movies" sample graph (:play movies in Neo4j Browser).
+# Load: graphkit_core.sources.load_mapping("examples/mappings/movies.toml").
+
+format = "qt-graphkit/neo4j-mapping/1"
+name = "movies"
+
+[[labels]]
+label = "Person"
+key = "name"
+color = "#3a6ea5"
+
+[[labels]]
+label = "Movie"
+key = "title"
+color = "#a06030"
+
+[[relationships]]
+relationship = "ACTED_IN"
+title = "acted in"
+
+[[relationships]]
+relationship = "DIRECTED"
+title = "directed"
+
+[[relationships]]
+relationship = "REVIEWED"
+type = "REVIEWED"
+title = "reviewed"
+
+[[queries]]
+name = "person"
+title = "Person and their films"
+params = ["name"]
+doc = "A person and every film they are linked to."
+cypher = '''
+MATCH (p:Person {name: $name})
+OPTIONAL MATCH (p)--(m:Movie)
+WITH collect(DISTINCT p) + collect(DISTINCT m) AS ns
+UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+
+[[queries]]
+name = "released"
+title = "Films released in a year"
+params = ["year"]
+cypher = '''
+MATCH (n:Movie) WHERE n.released = toInteger($year) RETURN n ORDER BY n.title LIMIT $limit'''
+
+# Opt-in write-back: these properties may be set when the source is opened writable.
+[write]
+Movie = ["tagline"]
+Person = ["born"]

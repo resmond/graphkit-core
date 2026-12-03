@@ -3,6 +3,8 @@
 Hosts (qt-graphkit-app, the VS Code extension, later FreeCAD and LinuxCNC) render what this
 package describes and pass the person's events back (programme ADR 0006, qt-graphkit D20).
 
+- ``model``: the graph model (nodes, edges, ports, types, layout).
+- ``sources``: the ``GraphSource`` protocol and its adapters (in-memory, Neo4j, mapping files).
 - ``tools``: the tool registry (``ToolSpec``, ``Tools``, ``DirectTools``).
 - ``tool_profiles``: which tools each engine is offered.
 - ``versioned``: immutable version files (``v<n>-<hex>``).

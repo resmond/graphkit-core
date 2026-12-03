@@ -1,0 +1,261 @@
+# codegraph's Neo4j as qt-graphkit sees it (format: graphkit_core/sources/mapping_file.py).
+# Schema: codegraph's graph model (codegraph packages/store/src/codegraph_store/model.py) and
+# its FreeCAD type lift (packages/freecad-types).
+# Checked against the live database 2026-11-30: every label below has its key and text.
+# Read-only: no [write] table (codegraph's facts are rebuilt by each cg-load).
+# Schema 0.4 (2026-12-01): several projects share the database (freecad, openscad,
+# nodegraphqt); fact nodes are keyed by uid ("<project>:<usr|id|path|name>") and the code
+# queries take $project (default below; a source can set another, e.g. openscad).
+
+format = "qt-graphkit/neo4j-mapping/1"
+name = "codegraph"
+exclude_labels = ["KgDoc"]  # documentation nodes some deployments load beside the facts
+
+[defaults]
+project = "freecad"
+
+[[labels]]
+label = "Function"
+key = "uid"
+text = "qname"
+color = "#a06030"
+
+[[labels]]
+label = "Class"
+key = "uid"
+text = "qname"
+color = "#b0703a"
+
+[[labels]]
+label = "Namespace"
+key = "uid"
+text = "qname"
+color = "#7a6040"
+
+[[labels]]
+label = "Field"
+key = "uid"
+text = "qname"
+color = "#906848"
+
+[[labels]]
+label = "Variable"
+key = "uid"
+text = "qname"
+color = "#906848"
+
+[[labels]]
+label = "Type"
+key = "uid"
+text = "qname"
+color = "#906848"
+
+[[labels]]
+label = "Enum"
+key = "uid"
+text = "qname"
+color = "#906848"
+
+[[labels]]
+label = "External"
+key = "uid"
+text = "name"
+color = "#5a5a5a"
+
+[[labels]]
+label = "Symbol"
+key = "uid"
+text = "qname"
+color = "#a06030"
+
+[[labels]]
+label = "DocumentObjectType"
+key = "type_name"
+color = "#3a6ea5"
+
+[[labels]]
+label = "ExtensionType"
+key = "type_name"
+color = "#4a8aa5"
+
+[[labels]]
+label = "ViewProviderType"
+key = "type_name"
+color = "#3a8a7a"
+
+[[labels]]
+label = "PropertyType"
+key = "type_name"
+color = "#5a8a3a"
+
+[[labels]]
+label = "Workbench"
+key = "name"
+text = "menu_text"
+color = "#2a5a95"
+
+[[labels]]
+label = "PyFunc"
+key = "uid"
+color = "#5a7ab0"
+
+[[labels]]
+label = "PyClass"
+key = "uid"
+color = "#4a6aa0"
+
+[[labels]]
+label = "PyModule"
+key = "uid"
+color = "#3a5a90"
+
+[[labels]]
+label = "PyExternal"
+key = "uid"
+color = "#5a5a5a"
+
+[[labels]]
+label = "File"
+key = "uid"
+color = "#6a6a6a"
+
+[[labels]]
+label = "Module"
+key = "uid"
+color = "#6a6a6a"
+
+[[labels]]
+label = "Run"
+key = "id"
+color = "#8a5a9a"
+
+[[labels]]
+label = "RefactorProposal"
+key = "id"
+text = "symbol"
+color = "#8a5a9a"
+
+[[relationships]]
+relationship = "CALLS"
+
+[[relationships]]
+relationship = "CONTAINS"
+
+[[relationships]]
+relationship = "INHERITS"
+
+[[relationships]]
+relationship = "OVERRIDES"
+
+[[relationships]]
+relationship = "USES_TYPE"
+
+[[relationships]]
+relationship = "DECLARED_IN"
+
+[[relationships]]
+relationship = "INCLUDES"
+
+[[relationships]]
+relationship = "IMPORTS"
+
+[[relationships]]
+relationship = "CO_CHANGED"
+
+[[relationships]]
+relationship = "DERIVES_FROM"
+
+[[relationships]]
+relationship = "HAS_EXTENSION"
+
+[[relationships]]
+relationship = "DECLARES_PROPERTY"
+
+[[relationships]]
+relationship = "HAS_VIEW_PROVIDER"
+
+[[relationships]]
+relationship = "IMPLEMENTED_BY"
+
+[[relationships]]
+relationship = "BASED_ON"
+
+[[relationships]]
+relationship = "PROVIDES_TYPE"
+
+[[relationships]]
+relationship = "PROPOSAL_TARGETS"
+
+[[relationships]]
+relationship = "GUI_CLASS"
+
+[[queries]]
+name = "class"
+title = "Class by name"
+params = ["name"]
+doc = "A defined C++ class by qualified name."
+cypher = '''
+MATCH (n:Class {project: $project}) WHERE n.qname = $name AND n.def RETURN n LIMIT $limit'''
+
+[[queries]]
+name = "search"
+title = "Find symbols"
+params = ["text"]
+doc = "Defined C++ symbols whose name contains text."
+cypher = '''
+MATCH (n:Symbol {project: $project}) WHERE n.def AND n.qname CONTAINS $text
+RETURN n ORDER BY size(n.qname), n.qname LIMIT $limit'''
+
+[[queries]]
+name = "callers"
+title = "Callers of a function"
+params = ["qname"]
+doc = "A function (all overloads) and its callers."
+cypher = '''
+MATCH (f:Function {project: $project}) WHERE f.qname = $qname
+OPTIONAL MATCH (c:Function)-[:CALLS]->(f)
+WITH collect(DISTINCT f) + collect(DISTINCT c) AS ns
+UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+
+[[queries]]
+name = "class_callers"
+title = "A class, its methods and their callers"
+params = ["name"]
+doc = "The Phase 1d milestone view: a class, its member functions and who calls them."
+cypher = '''
+MATCH (k:Class {project: $project}) WHERE k.qname = $name AND k.def
+OPTIONAL MATCH (k)-[:CONTAINS]->(m:Function)
+OPTIONAL MATCH (c:Function)-[:CALLS]->(m)
+WITH collect(DISTINCT k) + collect(DISTINCT m) + collect(DISTINCT c) AS ns
+UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+
+[[queries]]
+name = "type_hierarchy"
+title = "FreeCAD type hierarchy"
+params = ["type"]
+doc = "A FreeCAD object type and its DERIVES_FROM ancestors."
+cypher = '''
+MATCH p = (t:DocumentObjectType {type_name: $type})-[:DERIVES_FROM*0..]->(:DocumentObjectType)
+UNWIND nodes(p) AS n RETURN DISTINCT n LIMIT $limit'''
+
+[[queries]]
+name = "properties"
+title = "Properties of a FreeCAD type"
+params = ["type"]
+doc = "A FreeCAD type and the property types it and its ancestors declare."
+cypher = '''
+MATCH (t {type_name: $type}) WHERE t:DocumentObjectType OR t:ViewProviderType OR t:ExtensionType
+OPTIONAL MATCH (t)-[:DERIVES_FROM*0..]->()-[:DECLARES_PROPERTY]->(p:PropertyType)
+WITH collect(DISTINCT t) + collect(DISTINCT p) AS ns
+UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+
+[[queries]]
+name = "workbench"
+title = "Workbench and its object types"
+params = ["name"]
+doc = "A workbench (registered name, e.g. PartDesignWorkbench) and the types it provides."
+cypher = '''
+MATCH (w:Workbench {name: $name})
+OPTIONAL MATCH (w)-[:PROVIDES_TYPE]->(t)
+WITH collect(DISTINCT w) + collect(DISTINCT t) AS ns
+UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
