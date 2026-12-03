@@ -112,3 +112,16 @@ def test_query_defaults_choose_the_project(tmp_path):
         src.close()
     with pytest.raises(ConfigError, match="query_defaults is a table"):
         load_config(write(tmp_path, CONFIG + 'query_defaults = "openscad"\n'))
+
+
+def test_lenient_lists_kinds_it_cannot_open(tmp_path):
+    from graphkit_core import source_config as sc
+
+    cfg = tmp_path / "s.toml"
+    cfg.write_text('[sources.mill]\nkind = "nowhere"\n')
+    with pytest.raises(sc.ConfigError):
+        sc.load_config(cfg)
+    entry = sc.load_config(cfg, lenient=True)["mill"]
+    assert entry.describe is None
+    with pytest.raises(sc.ConfigError, match="unknown kind"):
+        entry.factory()

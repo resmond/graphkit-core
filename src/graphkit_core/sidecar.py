@@ -162,7 +162,7 @@ class Core:
         """What the Job Builder's rules know of a source: read from the source config and its
         mapping, never by connecting (no password is asked for)."""
         try:
-            entries = source_config.registry()
+            entries = source_config.registry(lenient=True)
         except (source_config.ConfigError, OSError, ValueError) as exc:
             return Facts(source, problem=f"the source config cannot be read: {exc}")
         names = tuple(entries)

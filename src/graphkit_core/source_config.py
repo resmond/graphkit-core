@@ -224,7 +224,9 @@ def register_kind(kind: str, reader: Callable[[str, Mapping[str, Any]], SourceEn
     KINDS[kind] = reader
 
 
-def load_config(path: Path | None = None) -> dict[str, SourceEntry]:
+def load_config(path: Path | None = None, lenient: bool = False) -> dict[str, SourceEntry]:
+    """The config's sources. ``lenient``: a kind no plug-in has registered here (graphkit-core
+    alone does not know LinuxCNC's ``hal``) is listed, but cannot be opened or described."""
     path = path or config_path()
     if not path.exists():
         return {}
@@ -233,16 +235,25 @@ def load_config(path: Path | None = None) -> dict[str, SourceEntry]:
     for name, cfg in data.get("sources", {}).items():
         kind = cfg.get("kind", "neo4j")
         if kind not in KINDS:
-            raise ConfigError(
-                f"[sources.{name}]: unknown kind {kind!r} (known: {', '.join(KINDS)})"
-            )
+            problem = f"[sources.{name}]: unknown kind {kind!r} (known: {', '.join(KINDS)})"
+            if not lenient:
+                raise ConfigError(problem)
+            entries[name] = SourceEntry(_refuse(problem))
+            continue
         entries[name] = KINDS[kind](name, cfg)
     return entries
 
 
-def registry(path: Path | None = None) -> dict[str, SourceEntry]:
+def _refuse(problem: str) -> Callable[[], GraphSource]:
+    def factory() -> GraphSource:
+        raise ConfigError(problem)
+
+    return factory
+
+
+def registry(path: Path | None = None, lenient: bool = False) -> dict[str, SourceEntry]:
     """Built-in sources, then the config's (a config entry may replace a built-in)."""
-    return BUILTIN | load_config(path)
+    return BUILTIN | load_config(path, lenient)
 
 
 def load_llms(path: Path | None = None) -> dict[str, LocalLLMConfig]:
