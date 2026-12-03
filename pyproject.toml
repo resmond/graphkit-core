@@ -10,11 +10,16 @@ requires-python = ">=3.11"
 # No UI toolkit, ever (programme ADR 0006): hosts render what this package describes.
 dependencies = [
     "pyyaml>=6",
+    # settings: choices in a TOML file, keys in the user's keyring
+    "tomli-w>=1.0",
+    "keyring>=25",
 ]
 
 [project.optional-dependencies]
 # graphkit_core.sources.Neo4jSource (the driver loads on first use).
 neo4j = ["neo4j>=6.4"]
+# graphkit_core.claude_chat (Claude through the Anthropic API)
+claude = ["anthropic>=2.16.0"]
 
 [project.scripts]
 # Claude Code starts it as a stdio MCP server (D18).
@@ -27,6 +32,7 @@ dev = [
     "ruff>=0.11",
     # The [neo4j] extra's driver, for the adapter's tests and live checks.
     "neo4j>=6.4",
+    "anthropic>=2.16.0",
 ]
 
 [build-system]
@@ -89,6 +95,46 @@ forbidden_modules = [
     "graphkit_core.viewer",
     "graphkit_core.rpc",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Model backends know the tool registry and the chat protocol, not the stores or the link"
+type = "forbidden"
+source_modules = [
+    "graphkit_core.chat",
+    "graphkit_core.claude_chat",
+    "graphkit_core.local_llm",
+]
+forbidden_modules = [
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+    "graphkit_core.settings",
+    "graphkit_core.source_config",
+]
+
+[[tool.importlinter.contracts]]
+name = "Each model backend stands alone"
+type = "independence"
+modules = ["graphkit_core.claude_chat", "graphkit_core.local_llm"]
+
+[[tool.importlinter.contracts]]
+name = "Only claude_chat may import the Anthropic SDK"
+type = "forbidden"
+source_modules = [
+    "graphkit_core.model",
+    "graphkit_core.sources",
+    "graphkit_core.tools",
+    "graphkit_core.chat",
+    "graphkit_core.local_llm",
+    "graphkit_core.settings",
+    "graphkit_core.source_config",
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+]
+forbidden_modules = ["anthropic"]
 
 [[tool.importlinter.contracts]]
 name = "Stores below tools: versioned files know nothing of the stores that use them"

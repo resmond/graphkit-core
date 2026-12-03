@@ -12,4 +12,9 @@ package describes and pass the person's events back (programme ADR 0006, qt-grap
 - ``job_builder``: the parts catalog, the job draft and their tools.
 - ``viewer``: Markdown pages a model publishes, and their tools.
 - ``rpc``: the editor link (dispatcher, discovery, client, focus, MCP server).
+- ``chat``: the chat backend protocol and its events; ``echo``, a backend with no model.
+- ``claude_chat``, ``local_llm``: model backends (Claude through the Anthropic API, extra
+  ``[claude]``; OpenAI-compatible local servers, with an SSH tunnel).
+- ``settings``: per-user choices (``store``) and keys in the keyring (``keys``).
+- ``source_config``: the user's sources and local model servers, from ``sources.toml``.
 """
