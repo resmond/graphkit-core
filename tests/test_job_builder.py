@@ -241,7 +241,9 @@ def test_fill_pins_parts_and_checks_fields(project):
     assert changed == ["prompt", "max_tokens"]
     d3, changed = fill(d2, "task", {"prompt": ""}, catalog)
     assert d3.prompt == "" and changed == ["prompt"]
-    with pytest.raises(ValueError, match="step traversal takes traversal_plan, name, notes"):
+    with pytest.raises(
+        ValueError, match="step traversal takes traversal_plan, passes, name, notes"
+    ):
         fill(d, "traversal", {"prompt": "explain"}, catalog)
     with pytest.raises(PartsError, match="no prompt 'missing'"):
         fill(d, "task", {"prompt": "missing"}, catalog)

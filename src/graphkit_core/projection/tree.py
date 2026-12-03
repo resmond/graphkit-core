@@ -41,6 +41,7 @@ class Node:
     tooltip: str = ""  # Markdown, untrusted text escaped
     state: str = ""  # STATES: empty, filled or problem (the builder's steps), or nothing
     open: str = ""  # the file a click opens, if any
+    form: str = ""  # or the form a click asks for: describe.form {form, facts: {panel, node}}
     decoration: Decoration | None = None
     actions: list[Action] = field(default_factory=list)
     children: list[Node] | None = None  # None: a leaf, unless ``lazy``
@@ -53,7 +54,7 @@ class Node:
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.id, "label": self.label}
-        for key in ("description", "icon", "tooltip", "state", "open"):
+        for key in ("description", "icon", "tooltip", "state", "open", "form"):
             if getattr(self, key):
                 out[key] = getattr(self, key)
         if self.decoration is not None:

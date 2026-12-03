@@ -2,6 +2,10 @@
 limits. The host draws them (VS Code: one quick pick or input box per field; later a webview
 for forms with many fields) and sends the values back with ``events.submit``. It checks
 ``required`` and ``max`` as the person types; the core checks everything again on submit.
+
+Kinds: ``text``; ``choice`` (one of ``choices``; an empty value means none, when the field is
+not required); ``number`` (a whole number from ``min`` to ``max``; empty: none); ``flag``
+(``true`` or ``false``); ``readonly`` (shown, never asked, never sent back).
 """
 
 from __future__ import annotations
@@ -9,7 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-KINDS = ("text", "choice")
+KINDS = ("text", "choice", "number", "flag", "readonly")
+FLAG = ("true", "false")
 
 
 @dataclass
@@ -28,8 +33,9 @@ class Field:
     value: str = ""  # the default
     choices: list[Choice] = field(default_factory=list)  # kind "choice"
     required: bool = False
-    max: int = 0  # characters, 0: no limit
+    max: int = 0  # text: characters, number: the largest value; 0: no limit
     placeholder: str = ""
+    min: int = 0  # number: the smallest value
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -50,6 +56,8 @@ class Field:
             out["max"] = self.max
         if self.placeholder:
             out["placeholder"] = self.placeholder
+        if self.kind == "number":
+            out["min"] = self.min
         return out
 
     def check(self, value: Any) -> str:
@@ -57,6 +65,19 @@ class Field:
         text = "" if value is None else str(value)
         if self.required and not text.strip():
             return f"{self.label}: required"
+        if self.kind == "number":
+            if not text.strip():
+                return ""
+            try:
+                n = int(text.strip())
+            except ValueError:
+                return f"{self.label}: a whole number, not {text!r}"
+            if n < self.min or (self.max and n > self.max):
+                top = f" to {self.max}" if self.max else " or more"
+                return f"{self.label}: from {self.min}{top}"
+            return ""
+        if self.kind == "flag" and text not in FLAG:
+            return f"{self.label}: true or false, not {text!r}"
         if self.max and len(text.strip()) > self.max:
             return f"{self.label}: at most {self.max} characters ({len(text.strip())})"
         if self.kind == "choice" and text and text not in {c.value for c in self.choices}:
@@ -84,8 +105,10 @@ class Form:
         return out
 
     def values(self, given: dict[str, Any]) -> dict[str, str]:
-        """The submitted values, each checked; raises ValueError naming every problem."""
-        problems = [p for f in self.fields if (p := f.check(given.get(f.key, f.value)))]
+        """The submitted values, each checked; raises ValueError naming every problem. A
+        ``readonly`` field is neither checked nor returned."""
+        asked = [f for f in self.fields if f.kind != "readonly"]
+        problems = [p for f in asked if (p := f.check(given.get(f.key, f.value)))]
         if problems:
             raise ValueError("; ".join(problems))
-        return {f.key: str(given.get(f.key, f.value) or "").strip() for f in self.fields}
+        return {f.key: str(given.get(f.key, f.value) or "").strip() for f in asked}

@@ -48,7 +48,7 @@ from typing import Any
 
 from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
 from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry
-from graphkit_core.sources import GraphSource, InMemorySource
+from graphkit_core.sources import GraphSource, InMemorySource, SourceDescription
 
 DEMO_TYPES = TypeRegistry(
     [
@@ -122,10 +122,14 @@ class SourceEntry:
     factory: Callable[[], GraphSource]  # called when chosen, so nothing connects at start-up
     start: Start = Start()
     home: Path | None = None  # the source's own files, if any (where work items are looked for)
+    # what it offers (named queries, types), read without connecting; None: only by opening it
+    describe: Callable[[], SourceDescription] | None = None
 
 
 BUILTIN: dict[str, SourceEntry] = {
-    "demo": SourceEntry(demo_source, Start(seeds=("PartDesign::Pad",))),
+    "demo": SourceEntry(
+        demo_source, Start(seeds=("PartDesign::Pad",)), describe=lambda: demo_source().describe()
+    ),
 }
 
 
@@ -172,25 +176,33 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
             f'[sources.{name}]: query_defaults is a table, e.g. {{project = "freecad"}}'
         )
 
-    def factory() -> GraphSource:
-        from graphkit_core.sources import Neo4jSource, load_mapping
+    def mapping() -> Any:
+        from graphkit_core.sources import load_mapping
         from graphkit_core.sources.presets import PRESETS
 
         if "mapping" in cfg:
-            mapping = load_mapping(Path(cfg["mapping"]).expanduser())
-        else:
-            mapping = PRESETS[cfg["preset"]]
+            return load_mapping(Path(cfg["mapping"]).expanduser())
+        return PRESETS[cfg["preset"]]
+
+    def describe() -> SourceDescription:
+        """The mapping's queries and types: no connection, no password."""
+        m = mapping()
+        return SourceDescription(m.name, m.types(), queries=tuple(q.spec for q in m.queries))
+
+    def factory() -> GraphSource:
+        from graphkit_core.sources import Neo4jSource
+
         auth = command_auth(cfg["auth_command"], cfg.get("user"))
         return Neo4jSource(
             cfg["uri"],
             auth,
-            mapping,
+            mapping(),
             cfg.get("database", "neo4j"),
             writable=cfg.get("write", False),
             defaults=cfg.get("query_defaults"),
         )
 
-    return SourceEntry(factory, start_of(cfg))
+    return SourceEntry(factory, start_of(cfg), describe=describe)
 
 
 def start_of(cfg: Mapping[str, Any], default: Start = Start()) -> Start:

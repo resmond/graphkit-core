@@ -17,6 +17,11 @@ and 14), so a saved job always means the same parts::
     prompt: explain-override@v3-7c1e
     output_schema: finding@v1-55aa
     model: {thinking: false, max_tokens: 4096}
+
+Proposal B4 adds the scan model's fields (``scan.py`` holds its rules), each written only when
+set: the ``source`` whose named queries and relationship types the job uses, a ``sample`` of
+targets to try (under ``selection``), ``traversal_passes`` (provisional, codegraph owns the final
+schema), ``context_budget_tokens`` and ``pilot_targets``.
 """
 
 from __future__ import annotations
@@ -67,6 +72,57 @@ QUESTIONS = {
 }
 
 
+DIRECTIONS = ("up", "down", "both")
+MAX_DEPTH = 5
+
+
+@dataclass(frozen=True)
+class Pass:
+    """One traversal pass: from the nodes reached so far, along ``edge`` (provisional)."""
+
+    direction: str = "up"
+    edge: str = ""
+    depth: int = 1
+    stop_at: tuple[str, ...] = ()
+
+    def to_spec(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"direction": self.direction, "edge": self.edge, "depth": self.depth}
+        if self.stop_at:
+            out["stop_at"] = list(self.stop_at)
+        return out
+
+    @classmethod
+    def from_value(cls, value: Any) -> Pass:
+        """A pass from a mapping (a tool call, a saved spec), checked."""
+        if isinstance(value, Pass):
+            value = value.to_spec()
+        if not isinstance(value, Mapping):
+            raise ValueError("a pass is a mapping: direction, edge, depth, stop_at")
+        wrong = sorted(set(value) - {"direction", "edge", "depth", "stop_at"})
+        if wrong:
+            raise ValueError(
+                f"a pass takes direction, edge, depth, stop_at; not {', '.join(wrong)}"
+            )
+        direction = str(value.get("direction", "up"))
+        if direction not in DIRECTIONS:
+            raise ValueError(f"a pass's direction is one of {', '.join(DIRECTIONS)}")
+        depth = value.get("depth", 1)
+        if isinstance(depth, bool) or not isinstance(depth, int) or not 1 <= depth <= MAX_DEPTH:
+            raise ValueError(f"a pass's depth is a whole number from 1 to {MAX_DEPTH}")
+        return cls(direction, str(value.get("edge", "")).strip(), depth, ids(value.get("stop_at")))
+
+
+def ids(value: Any) -> tuple[str, ...]:
+    """Node ids from a list or a comma-separated string, without blanks or repeats."""
+    items = value.split(",") if isinstance(value, str) else list(value or ())
+    out: list[str] = []
+    for x in items:
+        x = str(x).strip()
+        if x and x not in out:
+            out.append(x)
+    return tuple(out)
+
+
 @dataclass
 class JobDraft:
     work_item: str = ""
@@ -83,6 +139,12 @@ class JobDraft:
     thinking: bool = False
     max_tokens: int = 4096
     notes: str = ""  # the job's notes when saved (not part of its spec)
+    # B4: the scan model's fields
+    source: str = ""  # the source config's name; its named queries and relationship types
+    sample: tuple[str, ...] = ()  # targets to try the selection on
+    passes: tuple[Pass, ...] = ()  # traversal passes, in order (provisional)
+    budget_tokens: int = 0  # the context budget for one target; 0: none set
+    pilot_targets: tuple[str, ...] = ()
 
     def step_state(self, step: str) -> tuple[bool, str]:
         """(ready, what is there or missing) for one step."""
@@ -93,12 +155,18 @@ class JobDraft:
                 f"work item {self.work_item} {self.work_item_version}" if ok else "no work item",
             )
         if step == "selection":
+            if self.source_query and self.query:
+                return False, "a named query or a query part, not both"
             if self.source_query:
                 return True, f"source query {self.source_query}"
             if self.query:
                 return True, f"query {self.query}"
             return False, "no targets chosen"
         if step == "traversal":
+            if self.traversal_plan and self.passes:
+                return False, "a traversal plan or passes, not both"
+            if self.passes:
+                return True, f"{len(self.passes)} pass(es)"
             return True, self.traversal_plan or "none: each target on its own"
         if step == "context":
             return True, self.context_policy or "none: the job's context templates only"
@@ -136,14 +204,24 @@ class JobDraft:
             selection["query"] = self.query
         if self.parameter_set:
             selection["parameter_set"] = self.parameter_set
+        if self.sample:
+            selection["sample"] = list(self.sample)
         spec: dict[str, Any] = {
             "work_item": {"id": self.work_item, "version": self.work_item_version},
-            "selection": selection,
         }
+        if self.source:
+            spec["source"] = self.source
+        spec["selection"] = selection
         for key in ("traversal_plan", "context_policy", "prompt", "output_schema"):
             if getattr(self, key):
                 spec[key] = getattr(self, key)
+        if self.passes:
+            spec["traversal_passes"] = [p.to_spec() for p in self.passes]
+        if self.budget_tokens:
+            spec["context_budget_tokens"] = self.budget_tokens
         spec["model"] = {"thinking": self.thinking, "max_tokens": self.max_tokens}
+        if self.pilot_targets:
+            spec["pilot_targets"] = list(self.pilot_targets)
         return spec
 
     @classmethod
@@ -166,6 +244,11 @@ class JobDraft:
             output_schema=str(spec.get("output_schema", "")),
             thinking=bool(model.get("thinking", False)),
             max_tokens=int(model.get("max_tokens", 4096)),
+            source=str(spec.get("source", "")),
+            sample=ids(sel.get("sample")),
+            passes=tuple(Pass.from_value(p) for p in spec.get("traversal_passes") or ()),
+            budget_tokens=int(spec.get("context_budget_tokens", 0)),
+            pilot_targets=ids(spec.get("pilot_targets")),
         )
 
     def describe(self) -> str:
@@ -199,13 +282,14 @@ DRAFT_FIELDS = tuple(f.name for f in fields(JobDraft))
 
 # What a step may fill (``fill``); the job's name and notes may be given at any step.
 STEP_FIELDS: dict[str, tuple[str, ...]] = {
-    "selection": ("source_query", "source_params", "query", "parameter_set"),
-    "traversal": ("traversal_plan",),
-    "context": ("context_policy",),
+    "selection": ("source_query", "source_params", "query", "parameter_set", "sample"),
+    "traversal": ("traversal_plan", "passes"),
+    "context": ("context_policy", "budget_tokens"),
     "task": ("prompt", "output_schema", "thinking", "max_tokens"),
+    "pilot": ("pilot_targets",),
     "save": (),
 }
-ANY_STEP = ("name", "notes")
+ANY_STEP = ("name", "notes", "source")
 _PART_FIELDS = {attr: kind for pairs in STEP_PARTS.values() for kind, attr in pairs}
 
 
@@ -244,6 +328,16 @@ def fill(
             new[key] = value
         elif key == "thinking":
             new[key] = bool(value)
+        elif key in ("sample", "pilot_targets"):
+            new[key] = ids(value)
+        elif key == "passes":
+            if not isinstance(value, Sequence) or isinstance(value, str):
+                raise ValueError("passes is a list of passes")
+            new[key] = tuple(Pass.from_value(p) for p in value)
+        elif key == "budget_tokens":
+            if isinstance(value, bool) or not isinstance(value, int) or (value and value < 1000):
+                raise ValueError("budget_tokens is a whole number of at least 1000 (0: none)")
+            new[key] = value
         elif key == "source_params":
             new[key] = {str(k): str(v) for k, v in dict(value).items()}
         else:

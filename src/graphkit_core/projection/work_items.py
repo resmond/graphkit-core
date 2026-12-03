@@ -11,7 +11,8 @@ Node ids, stable across refreshes::
     category:<id>:<key>            materials of one category (CATEGORIES)
     material:<id>:<material id>    one material
 
-Actions: ``set-target`` on a work item, ``open-provenance`` on a material.
+Actions: ``set-target`` and ``open-in-builder`` on a work item, ``open-provenance`` on a
+material. An action's result may ask the host to show another panel (``{"show": "builder"}``).
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ _TITLE_PREFIX = re.compile(
 )
 SET_TARGET = Action("set-target", "Set as Target for New Materials")
 OPEN_PROVENANCE = Action("open-provenance", "Open Provenance")
+OPEN_IN_BUILDER = Action("open-in-builder", "Open in Job Builder")
 PRIVATE = Decoration("🔴", "Private: kept out of git")
 
 
@@ -142,10 +144,12 @@ class WorkItemsPanel:
         store: Callable[[], WorkItemStore],
         materials: Callable[[], Materials],
         session: SessionState,
+        open_job: Callable[[str], str] | None = None,
     ) -> None:
         self.store = store
         self.materials = materials
         self.session = session
+        self.open_job = open_job  # opens a work item's job in the Job Builder
 
     # describe.tree
     def tree(self, node_id: str | None = None) -> list[Node]:
@@ -179,7 +183,12 @@ class WorkItemsPanel:
 
     def _item(self, item: WorkItem) -> Node:
         target = self.session.target == item.id
-        hint = "New materials go here" if target else "Actions: Set as Target for new materials"
+        offered = ([] if target else ["Set as Target for new materials"]) + (
+            ["Open in Job Builder"] if self.open_job else []
+        )
+        hint = ("New materials go here. " if target else "") + (
+            f"Actions: {', '.join(offered)}" if offered else ""
+        )
         revisions = len(item.charters)
         iterations = [
             Node(
@@ -201,7 +210,7 @@ class WorkItemsPanel:
                 f"{item.id}\n{len(item.iterations)} iteration(s), updated {item.updated}"
             )
             + f"\n\n{hint}",
-            actions=[] if target else [SET_TARGET],
+            actions=([] if target else [SET_TARGET]) + ([OPEN_IN_BUILDER] if self.open_job else []),
             children=[
                 Node(
                     f"charter:{item.id}",
@@ -305,6 +314,9 @@ class WorkItemsPanel:
             self._find(item_id)  # it exists
             self.session.set_target(item_id)
             return {}
+        if kind == "item" and action == OPEN_IN_BUILDER.id and self.open_job:
+            self._find(item_id)
+            return {"message": self.open_job(item_id), "show": "builder"}
         if kind == "material" and action == OPEN_PROVENANCE.id:
             m = self.materials().material(item_id, rest)
             return {"open": str(m.latest.path), "as": "text"}

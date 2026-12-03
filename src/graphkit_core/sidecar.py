@@ -16,6 +16,13 @@ say what the person did, ``session.state`` gives the version and the target work
 target) and ``events.submit`` checks the values and writes.
 Whenever something shown changes, every client gets ``describe.changed`` {panels, version}.
 
+**The Job Builder (B4).** Panel ``builder``: the job open in the builder, as the scan model's
+tree (``job_builder.scan`` holds the rules). A work item's ``open-in-builder`` action opens its
+job; each node's form is ``job-node`` with facts ``{panel, node}``. Claude reads and fills the
+same job with ``read_job_draft`` and ``fill_job_step``, offered while a job is open; only the
+person saves. The rules' facts about a source (named queries, relationship types) come from the
+source config and its mapping, without connecting.
+
 **One per repository.** A lock file (named after the work items directory) makes a second
 start find the first and exit, printing where it listens. So every VS Code window on the
 repository, and Claude Code's bridge, share one core and one writer.
@@ -49,9 +56,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Any
 
-from graphkit_core import tool_profiles
+from graphkit_core import source_config, tool_profiles
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
-from graphkit_core.job_builder.tools import part_tools
+from graphkit_core.job_builder.scan import Facts
+from graphkit_core.job_builder.tools import draft_tools, part_tools
+from graphkit_core.projection import builder as job_panel
+from graphkit_core.projection.builder import BuilderPanel, JobBuilder
 from graphkit_core.projection.capture import capture_call, capture_form, target_form
 from graphkit_core.projection.forms import Form
 from graphkit_core.projection.session import SessionState, directory_key
@@ -91,10 +101,12 @@ class Core:
         self.focus = EditorFocus()
         self.session = SessionState(self.work_items_dir, state_dir)
         self.session.on_change = self.changed
-        self.panels = {
+        self.builder = JobBuilder(self.store, self.catalog, self.facts, self.session, self.author)
+        self.panels: dict[str, Any] = {
             WorkItemsPanel.id: WorkItemsPanel(
-                self.store, lambda: Materials(self.work_items_dir), self.session
-            )
+                self.store, lambda: Materials(self.work_items_dir), self.session, self.builder.open
+            ),
+            BuilderPanel.id: BuilderPanel(self.builder),
         }
         self.views = Views(lambda: self.work_items_dir)
         self.caller: str | None = None  # the initiator of the call running now
@@ -102,6 +114,13 @@ class Core:
             *work_item_tools(self.store, self.author, self.made_with),
             *material_tools(lambda: Materials(self.work_items_dir), self.author, self.made_with),
             *part_tools(self.catalog, self.author, self.made_with),
+            *draft_tools(
+                lambda: self.builder.draft,
+                self.builder.set,
+                self.builder.catalog,
+                lambda: self.builder.facts().queries,
+                self.builder.states,
+            ),
             *view_tools(lambda: self.views, self.author, self.made_with),
             self.focus.spec(),
         ]
@@ -133,13 +152,36 @@ class Core:
     def made_with(self) -> str:
         return MADE_WITH.get(self.caller or "", "")  # the person, in an editor: no model
 
-    def catalog(self) -> PartsCatalog:
+    def catalog(self, item_id: str | None = None) -> PartsCatalog:
+        """The parts catalog; with a work item, its own parts come first."""
         return PartsCatalog(
-            project_places(self.work_items_dir, None, self.settings.shared_parts_dir)
+            project_places(self.work_items_dir, item_id or None, self.settings.shared_parts_dir)
         )
 
+    def facts(self, source: str) -> Facts:
+        """What the Job Builder's rules know of a source: read from the source config and its
+        mapping, never by connecting (no password is asked for)."""
+        try:
+            entries = source_config.registry()
+        except (source_config.ConfigError, OSError, ValueError) as exc:
+            return Facts(source, problem=f"the source config cannot be read: {exc}")
+        names = tuple(entries)
+        if not source:
+            return Facts(sources=names, problem="the job names no source")
+        entry = entries.get(source)
+        if entry is None:
+            return Facts(source, sources=names, problem=f"no source {source!r} in the config")
+        if entry.describe is None:
+            return Facts(source, sources=names, problem=f"{source} is described only when opened")
+        try:
+            desc = entry.describe()
+        except Exception as exc:  # a mapping file that cannot be read: say so, go on
+            return Facts(source, sources=names, problem=f"{source}: {exc}")
+        edges = tuple(t.name for t in desc.types.edge_types)
+        return Facts(source, True, desc.queries, edges, names)
+
     # ---- projections (B3): panels described as data, events from the hosts ------------------
-    def panel(self, params: Any) -> WorkItemsPanel:
+    def panel(self, params: Any) -> Any:
         panel = self.panels.get(str(params.get("panel", "")))
         if panel is None:
             raise RpcError(INVALID_PARAMS, f"panel is one of {', '.join(self.panels)}")
@@ -193,12 +235,18 @@ class Core:
             raise RpcError(INVALID_PARAMS, str(exc)) from None
 
     def form(self, name: str, context: Any) -> Form:
+        if name == job_panel.FORM:
+            node = str(context.get("node", "")) if isinstance(context, dict) else ""
+            try:
+                return self.panels[BuilderPanel.id].form(node)
+            except KeyError:
+                raise ValueError(f"no node {node!r} in the Job Builder") from None
         items, target = self.store().items(), self.session.target
         if name == "target":
             return target_form(items, target)
         if name == "capture":
             return capture_form(context if isinstance(context, dict) else {}, items, target)
-        raise ValueError(f"no form {name!r}: capture or target")
+        raise ValueError(f"no form {name!r}: capture, target or {job_panel.FORM}")
 
     def describe_form(self, params: Any) -> dict[str, Any]:
         """``describe.form`` {form, facts?}: the fields to ask for, with their defaults."""
@@ -217,6 +265,12 @@ class Core:
         try:
             form = self.form(name, params.get("context") or {})
             checked = form.values(values if isinstance(values, dict) else {})
+            if name == job_panel.FORM:
+                node = str(form.context["node"])
+                try:
+                    return {"message": self.panels[BuilderPanel.id].submit(node, checked)}
+                except KeyError:
+                    raise ValueError(f"no node {node!r} in the Job Builder") from None
             if name == "target":
                 self.session.set_target(checked["work_item"])
                 return {"message": f"New materials go to {self.state({})['target_title']}."}
@@ -251,7 +305,7 @@ class Core:
     def offered(self, spec: ToolSpec, initiator: str) -> bool:
         if initiator == "user":
             return True
-        return tool_profiles.available(spec, tool_profiles.CLAUDE, False)
+        return tool_profiles.available(spec, tool_profiles.CLAUDE, self.builder.draft is not None)
 
     def info(self) -> dict[str, Any]:
         return {
