@@ -10,6 +10,7 @@ It counts authenticated clients, so its owner can stop when the last one leaves 
 
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import socket
@@ -20,6 +21,8 @@ from typing import Any
 
 from graphkit_core.rpc import discovery
 from graphkit_core.rpc.protocol import MAX_LINE, PROTOCOL, Dispatcher, Session, notification
+
+log = logging.getLogger("graphkit_core.link")
 
 
 class _Client:
@@ -117,6 +120,7 @@ class SocketServer:
         line = notification(method, params)
         with self._clients_lock:
             clients = [c for c in self._clients if c.session.authenticated]
+        log.info("notify %s %s -> %d client(s)", method, dict(params or {}), len(clients))
         for c in clients:
             try:
                 c.send(line)
@@ -134,6 +138,7 @@ class SocketServer:
             client = _Client(conn)
             with self._clients_lock:
                 self._clients[client] = False
+            log.debug("connection opened")
             threading.Thread(target=self._serve, args=(client,), daemon=True).start()
 
     def _serve(self, client: _Client) -> None:
@@ -163,6 +168,7 @@ class SocketServer:
                 return
             self._clients[client] = True
             n = sum(self._clients.values())
+        log.info("client %r connected (%d now)", client.session.client, n)
         self.on_clients(n)
 
     def _drop(self, client: _Client) -> None:
@@ -174,4 +180,7 @@ class SocketServer:
         except OSError:
             pass
         if counted:
+            log.info("client %r left (%d now)", client.session.client, n)
             self.on_clients(n)
+        else:
+            log.debug("connection closed before rpc.hello")

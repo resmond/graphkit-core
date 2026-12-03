@@ -33,10 +33,12 @@ import argparse
 import getpass
 import hashlib
 import json
+import logging
 import os
 import signal
 import sys
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Any
@@ -61,6 +63,7 @@ WORK_ITEM_WRITES = frozenset({"create_work_item", "save_iteration", "revise_char
 MATERIAL_WRITES = frozenset({"add_material", "import_material", "annotate_materials"})
 PART_WRITES = frozenset({"save_part"})
 VIEW_WRITES = frozenset({"publish_view"})
+log = logging.getLogger("graphkit_core.sidecar")
 MADE_WITH = {"host-agent": "Claude Code (MCP bridge)", "agent": "a model (editor link)"}
 
 
@@ -123,9 +126,23 @@ class Core:
 
     def calling(self, _name: str, initiator: str) -> None:
         self.caller = initiator
+        self._started = time.monotonic()
 
-    def called(self, name: str, _args: Any, outcome: ToolOutcome, _initiator: str) -> None:
+    def called(self, name: str, args: Any, outcome: ToolOutcome, initiator: str) -> None:
         self.caller = None
+        ms = (time.monotonic() - getattr(self, "_started", time.monotonic())) * 1000
+        keys = ", ".join(sorted(args)) if isinstance(args, dict) else ""
+        if outcome.is_error:
+            log.warning("%s by %s (%s): error: %s", name, initiator, keys, outcome.content[:200])
+        else:
+            log.info(
+                "%s by %s (%s): ok, %d chars, %.0f ms",
+                name,
+                initiator,
+                keys,
+                len(outcome.content),
+                ms,
+            )
         if outcome.is_error or self.server is None:
             return
         if name in WORK_ITEM_WRITES | MATERIAL_WRITES:
@@ -163,24 +180,30 @@ class Lifetime:
         self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
         self.ever = False
+        self.reason = ""  # why it stopped
 
     def start(self) -> None:
         with self._lock:
             if not self.ever:  # a client may have come while the server was starting
-                self._arm_locked(self.wait)
+                self._arm_locked(self.wait, "no client yet")
 
     def clients(self, n: int) -> None:
         with self._lock:
             if n:
                 self.ever = True
+                if self._timer is not None:
+                    log.info("a client is connected; staying")
                 self._cancel()
             else:
-                self._arm_locked(self.idle)
+                self._arm_locked(self.idle, "no client left")
 
-    def _arm_locked(self, seconds: float) -> None:
+    def _arm_locked(self, seconds: float, why: str) -> None:
         self._cancel()
         if self.stay:
+            log.info("%s; staying (--stay)", why)
             return
+        log.info("%s; stopping in %g s unless one comes", why, seconds)
+        self.reason = f"{why} for {seconds:g} s"
         self._timer = threading.Timer(seconds, self.done.set)
         self._timer.daemon = True
         self._timer.start()
@@ -203,6 +226,7 @@ def serve(
     wid = (work_items_dir or find_directory(directory)).resolve()
     lock = take_lock(wid)
     if lock is None:  # another core serves this repository; it may still be starting
+        log.info("another graphkit-core serves %s", wid)
         inst = None
         for _ in range(50):
             inst = discovery.for_directory(wid, discovery.runtime_dir(discovery.CORE_DIR))
@@ -215,8 +239,13 @@ def serve(
     life = Lifetime(idle, wait, stay)
     server = SocketServer(core.dispatcher, str(wid), discovery.CORE_DIR, life.clients)
     core.server = server
+
+    def stop_signal(signum: int, _frame: Any) -> None:
+        life.reason = signal.Signals(signum).name
+        life.done.set()
+
     for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: life.done.set())
+        signal.signal(sig, stop_signal)
     try:
         try:
             server.start()
@@ -224,10 +253,12 @@ def serve(
             out.write(json.dumps({"error": f"graphkit-core cannot listen: {exc}"}) + "\n")
             out.flush()
             return 1
+        log.info("graphkit-core %d serves %s on %s", os.getpid(), wid, server.socket_name)
         life.start()
         ready(out, os.getpid(), server.socket_name, wid, False)
         while not life.done.wait(0.5):
             pass
+        log.info("stopping: %s", life.reason or "asked to")
     finally:
         server.stop()
         lock.close()
@@ -251,7 +282,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--idle", type=float, default=10.0, help="seconds with no client")
     parser.add_argument("--wait", type=float, default=60.0, help="seconds for the first client")
     parser.add_argument("--stay", action="store_true", help="run until stopped")
+    parser.add_argument(
+        "--log",
+        choices=["off", "info", "debug"],
+        default="off",
+        help="log to stderr: connections, tool calls, notifications, lifetime (default off)",
+    )
     args = parser.parse_args(argv)
+    if args.log != "off":
+        logging.basicConfig(
+            level=logging.DEBUG if args.log == "debug" else logging.INFO,
+            format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+            stream=sys.stderr,
+        )
     sys.exit(serve(args.directory.resolve(), args.work_items, args.idle, args.wait, args.stay))
 
 
