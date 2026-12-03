@@ -24,6 +24,8 @@ claude = ["anthropic>=2.16.0"]
 [project.scripts]
 # Claude Code starts it as a stdio MCP server (D18).
 qt-graphkit-mcp = "graphkit_core.rpc.mcp:main"
+# The core as a sidecar for one repository (B2).
+graphkit-core = "graphkit_core.sidecar:main"
 
 [dependency-groups]
 dev = [
@@ -157,3 +159,24 @@ forbidden_modules = [
     "graphkit_core.job_builder",
     "graphkit_core.viewer",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The sidecar is on top: it assembles the core, nothing in the core imports it"
+type = "forbidden"
+source_modules = [
+    "graphkit_core.model",
+    "graphkit_core.sources",
+    "graphkit_core.tools",
+    "graphkit_core.tool_profiles",
+    "graphkit_core.versioned",
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+    "graphkit_core.chat",
+    "graphkit_core.claude_chat",
+    "graphkit_core.local_llm",
+    "graphkit_core.settings",
+    "graphkit_core.source_config",
+]
+forbidden_modules = ["graphkit_core.sidecar"]

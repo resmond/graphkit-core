@@ -1,0 +1,253 @@
+"""The core as a sidecar: one process per repository that serves the editor link (B2, D20).
+
+    graphkit-core --directory <repository> [--idle 10] [--wait 60] [--stay]
+
+It finds the repository's work items directory and offers the core's tools over the editor
+link's protocol (``rpc.protocol``) on a local socket. The tools cover work items, materials,
+parts, viewer pages and the editor focus. Clients find the socket through a discovery file
+under ``$XDG_RUNTIME_DIR/graphkit-core/`` (``rpc.discovery``, ``CORE_DIR``): the VS Code
+extension, the MCP bridge and scripts. Graph tools stay with qt-graphkit-app, which shows the
+graph.
+
+**One per repository.** A lock file (named after the work items directory) makes a second
+start find the first and exit, printing where it listens. So every VS Code window on the
+repository, and Claude Code's bridge, share one core and one writer.
+
+**Lifetime.** It stops when the last client has gone and ``--idle`` seconds pass with none, or
+when no client arrives within ``--wait`` seconds of the start. ``--stay`` keeps it running
+until it is stopped (SIGTERM, Ctrl+C).
+
+**Who asks.** ``user`` (the person, in an editor) gets every tool. ``host-agent`` (Claude Code
+through the bridge, which asks the person before each call) gets Claude's profile. ``agent``
+gets Claude's profile too, but the core has no window to ask in, so it refuses tools that need
+approval.
+
+When it is ready it prints one JSON line on stdout: ``{"pid", "socket", "work_items_dir",
+"already_running"}``. The token is only in the discovery file, which only this user can read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import hashlib
+import json
+import os
+import signal
+import sys
+import threading
+from collections.abc import Sequence
+from pathlib import Path
+from typing import IO, Any
+
+from graphkit_core import tool_profiles
+from graphkit_core.job_builder.parts import PartsCatalog, project_places
+from graphkit_core.job_builder.tools import part_tools
+from graphkit_core.rpc import discovery
+from graphkit_core.rpc.focus import EditorFocus
+from graphkit_core.rpc.protocol import Dispatcher
+from graphkit_core.rpc.server import SocketServer
+from graphkit_core.settings.store import Settings, load_settings
+from graphkit_core.tools import ToolOutcome, ToolSpec
+from graphkit_core.viewer.model import Views
+from graphkit_core.viewer.tools import view_tools
+from graphkit_core.work_items.materials import Materials
+from graphkit_core.work_items.store import WorkItemStore, find_directory
+from graphkit_core.work_items.tools import material_tools, work_item_tools
+
+# Successful calls of these tell every client to refresh (as the app does).
+WORK_ITEM_WRITES = frozenset({"create_work_item", "save_iteration", "revise_charter"})
+MATERIAL_WRITES = frozenset({"add_material", "import_material", "annotate_materials"})
+PART_WRITES = frozenset({"save_part"})
+VIEW_WRITES = frozenset({"publish_view"})
+MADE_WITH = {"host-agent": "Claude Code (MCP bridge)", "agent": "a model (editor link)"}
+
+
+class Core:
+    """The core's tools and its link for one work items directory (no process handling)."""
+
+    def __init__(self, work_items_dir: Path, settings: Settings | None = None) -> None:
+        self.work_items_dir = Path(work_items_dir)
+        self.settings = settings if settings is not None else load_settings()
+        self.focus = EditorFocus()
+        self.views = Views(lambda: self.work_items_dir)
+        self.caller: str | None = None  # the initiator of the call running now
+        self.specs: list[ToolSpec] = [
+            *work_item_tools(self.store, self.author, self.made_with),
+            *material_tools(lambda: Materials(self.work_items_dir), self.author, self.made_with),
+            *part_tools(self.catalog, self.author, self.made_with),
+            *view_tools(lambda: self.views, self.author, self.made_with),
+            self.focus.spec(),
+        ]
+        self.dispatcher = Dispatcher(
+            SocketServer.new_token(),
+            lambda: self.specs,
+            self.offered,
+            approver=lambda spec, args: False,  # no window to ask in: agents get refused
+            info=self.info,
+            called=self.called,
+            calling=self.calling,
+        )
+        self.dispatcher.add_method("editor.focus", self.focus.set)
+        self.server: SocketServer | None = None
+
+    # ---- what the tools need -----------------------------------------------------------------
+    def store(self) -> WorkItemStore:
+        return WorkItemStore(self.work_items_dir)
+
+    def author(self) -> str:
+        return self.settings.author or getpass.getuser()
+
+    def made_with(self) -> str:
+        return MADE_WITH.get(self.caller or "", "")  # the person, in an editor: no model
+
+    def catalog(self) -> PartsCatalog:
+        return PartsCatalog(
+            project_places(self.work_items_dir, None, self.settings.shared_parts_dir)
+        )
+
+    # ---- the link --------------------------------------------------------------------------
+    def offered(self, spec: ToolSpec, initiator: str) -> bool:
+        if initiator == "user":
+            return True
+        return tool_profiles.available(spec, tool_profiles.CLAUDE, False)
+
+    def info(self) -> dict[str, Any]:
+        return {
+            "app": "graphkit-core",
+            "pid": os.getpid(),
+            "work_items_dir": str(self.work_items_dir),
+            "clients": self.server.clients if self.server else [],
+        }
+
+    def calling(self, _name: str, initiator: str) -> None:
+        self.caller = initiator
+
+    def called(self, name: str, _args: Any, outcome: ToolOutcome, _initiator: str) -> None:
+        self.caller = None
+        if outcome.is_error or self.server is None:
+            return
+        if name in WORK_ITEM_WRITES | MATERIAL_WRITES:
+            self.server.notify("workItems.changed", {"tool": name})
+        if name in PART_WRITES:
+            self.server.notify("parts.changed", {"tool": name})
+        if name in VIEW_WRITES:
+            self.server.notify("views.changed", {"tool": name})
+
+
+def lock_path(work_items_dir: Path) -> Path:
+    key = hashlib.sha1(str(Path(work_items_dir).resolve()).encode()).hexdigest()[:16]
+    return discovery.ensure_runtime_dir(discovery.CORE_DIR) / f"{key}.lock"
+
+
+def take_lock(work_items_dir: Path) -> IO[str] | None:
+    """The repository's lock, held while the file stays open; None if another core holds it."""
+    import fcntl  # Unix only, like the socket
+
+    f = open(lock_path(work_items_dir), "a+")  # noqa: SIM115 - held for the process's life
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        return None
+    return f
+
+
+class Lifetime:
+    """Stop when no client is left for ``idle`` seconds, or none came within ``wait``."""
+
+    def __init__(self, idle: float, wait: float, stay: bool) -> None:
+        self.idle, self.wait, self.stay = idle, wait, stay
+        self.done = threading.Event()
+        self._timer: threading.Timer | None = None
+        self._lock = threading.Lock()
+        self.ever = False
+
+    def start(self) -> None:
+        with self._lock:
+            if not self.ever:  # a client may have come while the server was starting
+                self._arm_locked(self.wait)
+
+    def clients(self, n: int) -> None:
+        with self._lock:
+            if n:
+                self.ever = True
+                self._cancel()
+            else:
+                self._arm_locked(self.idle)
+
+    def _arm_locked(self, seconds: float) -> None:
+        self._cancel()
+        if self.stay:
+            return
+        self._timer = threading.Timer(seconds, self.done.set)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _cancel(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+
+def serve(
+    directory: Path,
+    work_items_dir: Path | None = None,
+    idle: float = 10.0,
+    wait: float = 60.0,
+    stay: bool = False,
+    out: IO[str] = sys.stdout,
+) -> int:
+    """Run the core for ``directory`` until its lifetime ends. Returns the exit status."""
+    wid = (work_items_dir or find_directory(directory)).resolve()
+    lock = take_lock(wid)
+    if lock is None:  # another core serves this repository; it may still be starting
+        inst = None
+        for _ in range(50):
+            inst = discovery.for_directory(wid, discovery.runtime_dir(discovery.CORE_DIR))
+            if inst is not None:
+                break
+            threading.Event().wait(0.1)
+        ready(out, inst.pid if inst else None, inst.socket if inst else "", wid, True)
+        return 0
+    core = Core(wid)
+    life = Lifetime(idle, wait, stay)
+    server = SocketServer(core.dispatcher, str(wid), discovery.CORE_DIR, life.clients)
+    core.server = server
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: life.done.set())
+    try:
+        server.start()
+        life.start()
+        ready(out, os.getpid(), server.socket_name, wid, False)
+        while not life.done.wait(0.5):
+            pass
+    finally:
+        server.stop()
+        lock.close()
+    return 0
+
+
+def ready(out: IO[str], pid: int | None, sock: str, wid: Path, already: bool) -> None:
+    line = {"pid": pid, "socket": sock, "work_items_dir": str(wid), "already_running": already}
+    out.write(json.dumps(line) + "\n")
+    out.flush()
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="graphkit-core", description="graphkit-core as a sidecar for one repository"
+    )
+    parser.add_argument("--directory", type=Path, default=Path.cwd(), help="the repository")
+    parser.add_argument(
+        "--work-items", type=Path, help="the work items directory (default: found from it)"
+    )
+    parser.add_argument("--idle", type=float, default=10.0, help="seconds with no client")
+    parser.add_argument("--wait", type=float, default=60.0, help="seconds for the first client")
+    parser.add_argument("--stay", action="store_true", help="run until stopped")
+    args = parser.parse_args(argv)
+    sys.exit(serve(args.directory.resolve(), args.work_items, args.idle, args.wait, args.stay))
+
+
+if __name__ == "__main__":
+    main()

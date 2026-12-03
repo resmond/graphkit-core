@@ -1,0 +1,173 @@
+"""The core as a sidecar (B2): its link, one per repository, and its lifetime."""
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from graphkit_core import sidecar
+from graphkit_core.rpc import discovery
+from graphkit_core.rpc.client import Client
+from graphkit_core.rpc.server import SocketServer
+from graphkit_core.settings.store import Settings
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="the sidecar needs Unix sockets")
+
+
+@pytest.fixture
+def runtime(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+    return tmp_path / "run"
+
+
+@pytest.fixture
+def core(tmp_path, runtime):
+    c = sidecar.Core(tmp_path / "repo" / ".work-items", Settings(author="Ada"))
+    counts = []
+    c.server = SocketServer(c.dispatcher, str(c.work_items_dir), on_clients=counts.append)
+    c.server.start()
+    c.counts = counts
+    yield c
+    c.server.stop()
+
+
+def connect(core, client="test"):
+    return Client(core.server.socket_name, core.dispatcher.token, client=client, timeout=5)
+
+
+def wait_for(cond, seconds=5.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_discovery_file_is_under_the_core_directory(core, runtime):
+    (inst,) = discovery.instances(runtime / discovery.CORE_DIR)
+    assert inst.socket == core.server.socket_name and inst.pid == os.getpid()
+    assert oct(os.stat(inst.path).st_mode & 0o777) == "0o600"
+    assert discovery.instances(runtime / discovery.APP_DIR) == []  # not taken for the app
+
+
+def test_tools_by_initiator(core):
+    with connect(core) as c:
+        assert c.hello["app"] == "graphkit-core"
+        user = {t["name"] for t in c.call("tools.list", initiator="user")}
+        claude = {t["name"] for t in c.call("tools.list", initiator="host-agent")}
+    assert {"list_work_items", "create_work_item", "add_material", "publish_view"} <= user
+    assert "editor_focus" in user and "import_material" in user
+    assert "import_material" not in claude  # user-only: reads files from disk
+    assert "query" not in user  # graph tools stay with the app
+
+
+def test_writes_are_recorded_and_announced(core):
+    with connect(core, "editor") as a, connect(core, "other") as b:
+        b.call("tools.list", initiator="user")  # b is authenticated and listening
+        out = a.tool(
+            "create_work_item",
+            {"title": "Pad callers", "intent": "Find who calls Pad."},
+            initiator="host-agent",
+        )
+        assert not out["is_error"], out
+        b.call("tools.list", initiator="user")  # reads the notification that came first
+        assert {
+            "jsonrpc": "2.0",
+            "method": "workItems.changed",
+            "params": {"tool": "create_work_item"},
+        } in b.notifications
+    (item,) = core.store().items()
+    text = item.charter.path.read_text()
+    assert "Ada" in text and "Claude Code (MCP bridge)" in text
+
+
+def test_agents_are_refused_what_needs_approval(core):
+    with connect(core) as c:
+        out = c.tool("create_work_item", {"title": "x", "intent": "y"}, initiator="agent")
+    assert out["is_error"] and "approve" in out["content"]
+
+
+def test_editor_focus(core):
+    with connect(core) as c:
+        c.call("editor.focus", work_item="2026-12-03-x-0a1b")
+        got = json.loads(c.tool("editor_focus", {}, initiator="host-agent")["content"])
+    assert got["selected"]["work_item"] == "2026-12-03-x-0a1b"
+
+
+def test_clients_are_counted(core):
+    a = connect(core)  # counted once its hello is answered
+    assert wait_for(lambda: core.counts and core.counts[-1] == 1)
+    a.close()
+    assert wait_for(lambda: core.counts[-1] == 0)
+
+
+def test_one_core_per_repository(tmp_path, runtime):
+    wid = tmp_path / ".work-items"
+    held = sidecar.take_lock(wid)
+    assert held is not None and sidecar.take_lock(wid) is None
+    held.close()
+    again = sidecar.take_lock(wid)
+    assert again is not None
+    again.close()
+
+
+def test_lifetime():
+    life = sidecar.Lifetime(idle=0.1, wait=0.2, stay=False)
+    life.start()
+    assert life.done.wait(2)  # nobody came
+    life = sidecar.Lifetime(idle=0.1, wait=0.1, stay=False)
+    life.clients(1)  # came while starting
+    life.start()
+    assert not life.done.wait(0.3)
+    life.clients(0)
+    assert life.done.wait(2)
+    stay = sidecar.Lifetime(idle=0.01, wait=0.01, stay=True)
+    stay.start()
+    stay.clients(0)
+    assert not stay.done.wait(0.2)
+
+
+def _start(repo, env, *extra):
+    p = subprocess.Popen(
+        [sys.executable, "-m", "graphkit_core.sidecar", "--directory", str(repo), *extra],
+        stdout=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    line = json.loads(p.stdout.readline())
+    return p, line
+
+
+def test_the_command(tmp_path, runtime):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    env = {**os.environ, "XDG_RUNTIME_DIR": str(runtime)}
+    first, ready = _start(repo, env, "--idle", "0.5", "--wait", "20")
+    try:
+        assert not ready["already_running"]
+        assert ready["work_items_dir"] == str((repo / ".work-items").resolve())
+        second, again = _start(repo, env)
+        assert second.wait(10) == 0  # found the first and left
+        assert again["already_running"] and again["pid"] == first.pid
+        inst = discovery.for_directory(repo, runtime / discovery.CORE_DIR)
+        with Client(inst.socket, inst.token, timeout=5) as c:
+            c.call("tools.list", initiator="user")
+        assert first.wait(10) == 0  # the last client left: it stopped by itself
+        assert not list((runtime / discovery.CORE_DIR).glob("*.json"))
+    finally:
+        if first.poll() is None:
+            first.kill()
+
+
+def test_stopped_by_sigterm(tmp_path, runtime):
+    env = {**os.environ, "XDG_RUNTIME_DIR": str(runtime)}
+    p, ready = _start(tmp_path, env, "--stay")
+    threading.Event().wait(0.2)
+    p.terminate()
+    assert p.wait(10) == 0
+    assert not os.path.exists(ready["socket"])

@@ -1,8 +1,11 @@
-"""Where a running app's editor link is (no Qt): one discovery file per app instance (D18).
+"""Where a running link is (no Qt): one discovery file per process (D18).
 
-``$XDG_RUNTIME_DIR/qt-graphkit-app/<pid>.json`` (mode 0600 in a 0700 directory), holding the
-socket's name, the token, the protocol version and the work items directory. A client lists
-them, drops those whose process is gone, and picks the one for its repository.
+``$XDG_RUNTIME_DIR/<name>/<pid>.json`` (mode 0600 in a 0700 directory), holding the socket's
+name, the token, the protocol version and the work items directory. A client lists them, drops
+those whose process is gone, and picks the one for its repository.
+
+``name`` says whose links they are: ``qt-graphkit-app`` (``APP_DIR``, the default) for the app's
+editor link, ``graphkit-core`` (``CORE_DIR``) for the core running as a sidecar.
 """
 
 from __future__ import annotations
@@ -15,19 +18,20 @@ from pathlib import Path
 from typing import Any
 
 APP_DIR = "qt-graphkit-app"
+CORE_DIR = "graphkit-core"
 
 
-def runtime_dir() -> Path:
-    """The per-user directory for discovery files and sockets."""
+def runtime_dir(name: str = APP_DIR) -> Path:
+    """The per-user directory for ``name``'s discovery files and sockets."""
     base = os.environ.get("XDG_RUNTIME_DIR")
     if base:
-        return Path(base) / APP_DIR
+        return Path(base) / name
     uid = os.getuid() if hasattr(os, "getuid") else os.getlogin()  # Windows: no uid
-    return Path(tempfile.gettempdir()) / f"{APP_DIR}-{uid}"
+    return Path(tempfile.gettempdir()) / f"{name}-{uid}"
 
 
-def ensure_runtime_dir() -> Path:
-    d = runtime_dir()
+def ensure_runtime_dir(name: str = APP_DIR) -> Path:
+    d = runtime_dir(name)
     d.mkdir(parents=True, exist_ok=True)
     if hasattr(os, "chmod"):
         os.chmod(d, 0o700)
@@ -48,8 +52,10 @@ class Instance:
         return _alive(self.pid)
 
 
-def write(pid: int, socket: str, token: str, protocol: int, work_items_dir: str) -> Path:
-    path = ensure_runtime_dir() / f"{pid}.json"
+def write(
+    pid: int, socket: str, token: str, protocol: int, work_items_dir: str, name: str = APP_DIR
+) -> Path:
+    path = ensure_runtime_dir(name) / f"{pid}.json"
     data = {
         "pid": pid,
         "socket": socket,

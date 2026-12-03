@@ -43,6 +43,17 @@ tools = DirectTools(work_item_tools(store))
 print(tools.call("list_work_items", {}))
 ```
 
+## Running it as a sidecar
+
+```
+graphkit-core --directory ~/src/FreeCAD      # prints {"pid", "socket", "work_items_dir", ...}
+```
+
+One process per repository serves the core's tools over the editor link's protocol, on a local
+socket found through `$XDG_RUNTIME_DIR/graphkit-core/<pid>.json`. A second start finds the first
+and exits. It stops 10 s after its last client leaves (`--idle`), or when no client arrives within
+60 s (`--wait`); `--stay` keeps it running. See `graphkit_core/sidecar.py`.
+
 ## Development
 
 ```
