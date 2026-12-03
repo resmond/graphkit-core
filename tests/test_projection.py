@@ -6,6 +6,7 @@ import json
 import pytest
 
 from graphkit_core import sidecar
+from graphkit_core.projection.capture import capture_form
 from graphkit_core.projection.session import SessionState
 from graphkit_core.projection.tree import Node, escape
 from graphkit_core.projection.work_items import WorkItemsPanel, category, short_name
@@ -185,3 +186,64 @@ def test_over_the_link(core, repo):
             c.call("describe.tree", panel="nope")
         with pytest.raises(ClientError):
             c.call("events.action", panel="workItems", node=f"item:{pad}", action="nope")
+
+
+# ---- forms (B3b) ---------------------------------------------------------------------------
+def test_capture_form_defaults(repo):
+    store, pad, _ = repo
+    items = store.items()
+    sel = capture_form(
+        {"source": "selection", "name": "Pad.cpp", "lines": "10-20", "format": "cpp"}, items, pad
+    )
+    keys = [f.key for f in sel.fields]
+    assert keys == ["title", "label", "type", "why", "summary"]  # a target: not asked
+    assert sel.title == "Keep Pad.cpp:10-20"
+    assert {f.key: f.value for f in sel.fields}["type"] == "code"
+    clip = capture_form({"source": "clipboard", "line_count": 3, "first_line": "# Hi"}, items, None)
+    assert [f.key for f in clip.fields][:1] == ["work_item"]  # no target: asked first
+    assert "format" in [f.key for f in clip.fields] and "url" in [f.key for f in clip.fields]
+    f = capture_form({"source": "file", "name": "box.scad"}, items, pad)
+    assert {x.key: x.value for x in f.fields}["type"] == "test-case"
+    long = capture_form({"source": "file", "name": "Issue #4: " + "word " * 20}, items, pad)
+    label = {x.key: x.value for x in long.fields}["label"]
+    assert len(label) <= 40 and label.endswith("…") and not label.startswith("Issue")
+    with pytest.raises(ValueError):
+        capture_form({"source": "camera"}, items, pad)
+
+
+def test_form_values_are_checked(repo):
+    store, pad, _ = repo
+    form = capture_form({"source": "file", "name": "a.log"}, store.items(), pad)
+    with pytest.raises(ValueError, match="Title: required"):
+        form.values({"title": " "})
+    with pytest.raises(ValueError, match="at most 40"):
+        form.values({"label": "x" * 41})
+    with pytest.raises(ValueError, match="not one of the choices"):
+        form.values({"type": "poem"})
+    assert form.values({})["type"] == "log"  # defaults fill what was not sent
+    assert json.loads(json.dumps(form.to_dict()))["form"] == "capture"
+
+
+def test_capture_over_the_link(core, repo):
+    store, pad, empty = repo
+    with Client(core.server.socket_name, core.dispatcher.token, timeout=5) as c:
+        facts = {"source": "selection", "name": "Pad.cpp", "lines": "3-4", "format": "cpp"}
+        form = c.call("describe.form", form="capture", facts=facts)
+        assert form["fields"][0]["key"] == "work_item"  # no target yet
+        out = c.call(
+            "events.submit",
+            form="capture",
+            context=form["context"],
+            values={"work_item": empty, "title": "Two lines"},
+            payload={"text": "a\nb\n", "origin_file": "src/Pad.cpp", "lines": "3-4"},
+        )
+        assert out["message"] == 'Kept "Two lines" as a private material of Sketch solver.'
+        assert c.call("session.state")["target"] == empty  # the choice became the target
+        (m,) = Materials(store.root).list(empty)
+        assert m.meta["type"] == "code" and m.meta["origin"]["file"] == "src/Pad.cpp"
+        with pytest.raises(ClientError, match="no text"):
+            c.call("events.submit", form="capture", context=form["context"], values={})
+        c.call("events.submit", form="target", values={"work_item": pad})
+        assert c.call("session.state")["target"] == pad
+        with pytest.raises(ClientError, match="not one of the choices"):
+            c.call("events.submit", form="target", values={"work_item": "nope"})

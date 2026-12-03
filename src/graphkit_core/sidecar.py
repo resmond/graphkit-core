@@ -11,7 +11,9 @@ graph.
 
 **Projections (B3).** Hosts draw the core's panels from data: ``describe.tree`` {panel, node?}
 gives a panel's rows (``graphkit_core.projection``), ``events.select`` and ``events.action``
-say what the person did, and ``session.state`` gives the version and the target work item.
+say what the person did, ``session.state`` gives the version and the target work item.
+``describe.form`` {form, facts?} gives a form's fields (capturing a material, choosing the
+target) and ``events.submit`` checks the values and writes.
 Whenever something shown changes, every client gets ``describe.changed`` {panels, version}.
 
 **One per repository.** A lock file (named after the work items directory) makes a second
@@ -50,6 +52,8 @@ from typing import IO, Any
 from graphkit_core import tool_profiles
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
 from graphkit_core.job_builder.tools import part_tools
+from graphkit_core.projection.capture import capture_call, capture_form, target_form
+from graphkit_core.projection.forms import Form
 from graphkit_core.projection.session import SessionState, directory_key
 from graphkit_core.projection.work_items import WorkItemsPanel
 from graphkit_core.rpc import discovery
@@ -57,7 +61,7 @@ from graphkit_core.rpc.focus import EditorFocus
 from graphkit_core.rpc.protocol import INVALID_PARAMS, Dispatcher, RpcError
 from graphkit_core.rpc.server import SocketServer
 from graphkit_core.settings.store import Settings, load_settings
-from graphkit_core.tools import ToolOutcome, ToolSpec
+from graphkit_core.tools import ToolOutcome, ToolSpec, run_handler
 from graphkit_core.viewer.model import Views
 from graphkit_core.viewer.tools import view_tools
 from graphkit_core.work_items.materials import Materials
@@ -115,6 +119,8 @@ class Core:
         self.dispatcher.add_method("describe.tree", self.describe_tree)
         self.dispatcher.add_method("events.select", self.select)
         self.dispatcher.add_method("events.action", self.action)
+        self.dispatcher.add_method("describe.form", self.describe_form)
+        self.dispatcher.add_method("events.submit", self.submit)
         self.server: SocketServer | None = None
 
     # ---- what the tools need -----------------------------------------------------------------
@@ -185,6 +191,54 @@ class Core:
             return panel.action(node, act)
         except (KeyError, ValueError) as exc:
             raise RpcError(INVALID_PARAMS, str(exc)) from None
+
+    def form(self, name: str, context: Any) -> Form:
+        items, target = self.store().items(), self.session.target
+        if name == "target":
+            return target_form(items, target)
+        if name == "capture":
+            return capture_form(context if isinstance(context, dict) else {}, items, target)
+        raise ValueError(f"no form {name!r}: capture or target")
+
+    def describe_form(self, params: Any) -> dict[str, Any]:
+        """``describe.form`` {form, facts?}: the fields to ask for, with their defaults."""
+        try:
+            form = self.form(str(params.get("form", "")), params.get("facts") or {})
+        except ValueError as exc:
+            raise RpcError(INVALID_PARAMS, str(exc)) from None
+        return {"version": self.session.version, **form.to_dict()}
+
+    def submit(self, params: Any) -> dict[str, Any]:
+        """``events.submit`` {form, values, context?, payload?}: check the values and do what
+        the form is for. The reply is ``{"message"}`` to show, or an RPC error saying what is
+        wrong."""
+        name = str(params.get("form", ""))
+        values, payload = params.get("values") or {}, params.get("payload") or {}
+        try:
+            form = self.form(name, params.get("context") or {})
+            checked = form.values(values if isinstance(values, dict) else {})
+            if name == "target":
+                self.session.set_target(checked["work_item"])
+                return {"message": f"New materials go to {self.state({})['target_title']}."}
+            target = checked.get("work_item") or self.session.target or ""
+            tool, args = capture_call(form, checked, target, payload)
+        except ValueError as exc:
+            raise RpcError(INVALID_PARAMS, str(exc)) from None
+        out = self.run_tool(tool, args)
+        if out.is_error:
+            raise RpcError(INVALID_PARAMS, out.content)
+        if checked.get("work_item"):
+            self.session.set_target(target)
+        title = self.store().item(target).title
+        return {"message": f'Kept "{args["title"]}" as a private material of {title}.'}
+
+    def run_tool(self, name: str, args: dict[str, Any], initiator: str = "user") -> ToolOutcome:
+        """A tool called by the core for a host's event: logged and announced like any call."""
+        spec = next(s for s in self.specs if s.name == name)
+        self.calling(name, initiator)
+        out = run_handler(spec, args)
+        self.called(name, args, out, initiator)
+        return out
 
     def changed(self, version: int) -> None:
         """A new version: every host redraws its panels."""
