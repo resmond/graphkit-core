@@ -26,9 +26,9 @@ A rule lives here once, rather than once per host. Background:
 | `model`, `sources` | The graph model, and the `GraphSource` protocol with its adapters (in-memory, Neo4j through a mapping file; extra `[neo4j]`) |
 | `rpc` | The editor link (D18): the JSON-RPC dispatcher, discovery files, a client, the editor focus, and `qt-graphkit-mcp` (the MCP server for Claude Code) |
 
-Moved from qt-graphkit-app and qt-graphkit in four increments (D20). `qt_graphkit.model` and
-`qt_graphkit.sources` re-export `model` and `sources` until qt-graphkit-freecad and
-qt-graphkit-linuxcnc switch their imports.
+Moved from qt-graphkit-app and qt-graphkit in five increments (D20). Users: qt-graphkit and
+qt-graphkit-app, qt-graphkit-freecad (model and sources) and qt-graphkit-linuxcnc (its HAL
+source needs only this package).
 
 ## Use
 

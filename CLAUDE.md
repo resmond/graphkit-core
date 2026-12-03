@@ -6,8 +6,8 @@ repository). The design it is heading for is in
 `../qt-graphkit-vscode/docs/design/core-and-projectors/`.
 
 ## Rules for Claude
-1. No UI toolkit and no host: never import Qt, qtpy, NodeGraphQt, pyqtgraph, `qt_graphkit` (until
-   its `model` and `sources` move here) or `qt_graphkit_app`. An import-linter contract checks
+1. No UI toolkit and no host: never import Qt, qtpy, NodeGraphQt, pyqtgraph, `qt_graphkit` or
+   `qt_graphkit_app`. An import-linter contract checks
    this.
 2. Logic, rules and policies belong here, not in a host. When a host needs a rule, add a
    function or a message here; never re-implement it in TypeScript or in a widget.
