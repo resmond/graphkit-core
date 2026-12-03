@@ -7,11 +7,11 @@ Claude Code starts it as a stdio MCP server. It passes ``tools/list`` and ``tool
   running (``graphkit-core --directory``), and the core stays while the bridge is connected.
 - **qt-graphkit-app**, when it is open on the repository with its editor link: the graph.
 
-Each tool goes to one of them. The core's writing tools (work items, materials, parts,
-``CORE_GROUPS``) always go to the core, so files have one writer. The other tools go to the app
-while it runs: the graph, sources, the job draft, the viewer (the app shows the pages) and the
-editor focus (the extension reports it to the app until it talks to the core). Without the app,
-the core's viewer and focus tools serve. ``graphkit_status`` says what is running.
+Each tool goes to one of them. Work items, materials, parts and the editor focus
+(``CORE_GROUPS``) always go to the core: files have one writer, and the VS Code extension
+reports the focus to the core. The other tools go to the app while it runs: the graph, sources,
+the job draft and the viewer (the app shows the pages); without the app, the core's viewer
+serves. ``graphkit_status`` says what is running.
 
 Claude Code asks the person before each call, so neither process asks again; the tools offered
 are Claude's profile, so the user-only ones (reading files from disk) are not.
@@ -44,7 +44,7 @@ INITIATOR = "host-agent"
 NAME = "graphkit"
 DEFAULT_VERSION = "2025-06-18"
 POLL_SECONDS = 5.0
-CORE_GROUPS = frozenset({"work-items", "materials", "materials-files", "parts"})
+CORE_GROUPS = frozenset({"work-items", "materials", "materials-files", "parts", "editor"})
 STATUS_TOOL = {
     "name": "graphkit_status",
     "description": "What serves graphkit's tools on this repository: graphkit-core (work items, "
