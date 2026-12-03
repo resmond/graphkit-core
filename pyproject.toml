@@ -1,0 +1,64 @@
+[project]
+name = "graphkit-core"
+version = "0.0.1"
+description = "The logic, rules, state and stores behind qt-graphkit's hosts, with no UI toolkit."
+readme = "README.md"
+license = "LGPL-2.1-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Richard Esmond" }]
+requires-python = ">=3.11"
+# No UI toolkit, ever (programme ADR 0006): hosts render what this package describes.
+dependencies = [
+    "pyyaml>=6",
+]
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.1",
+    "pytest>=8",
+    "ruff>=0.11",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.importlinter]
+root_package = "graphkit_core"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "No UI toolkit and no host: the core is driven by hosts, never the other way round"
+type = "forbidden"
+source_modules = ["graphkit_core"]
+forbidden_modules = [
+    "qt_graphkit",
+    "qt_graphkit_app",
+    "qtpy",
+    "PySide6",
+    "PyQt5",
+    "PyQt6",
+    "pyqtgraph",
+    "NodeGraphQt",
+]
+
+[[tool.importlinter.contracts]]
+name = "Stores below tools: versioned files know nothing of the stores that use them"
+type = "forbidden"
+source_modules = ["graphkit_core.versioned"]
+forbidden_modules = [
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.tools",
+]
