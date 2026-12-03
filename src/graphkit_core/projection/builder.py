@@ -280,6 +280,33 @@ class BuilderPanel:
 
     # ---- describe.form and events.submit -------------------------------------------------
     def form(self, node_id: str) -> Form:
+        """A node's form. Its context keeps the values it shows (``was``), so a submit made
+        after someone else changed the node can be merged, or refused if both changed the same
+        field (``merge``)."""
+        form = self._form(node_id)
+        form.context["was"] = {f.key: f.value for f in form.fields if f.kind != "readonly"}
+        return form
+
+    def merge(self, node_id: str, given: Mapping[str, Any], was: Mapping[str, Any]) -> Form:
+        """The node's form now, with the fields the person changed (against ``was``) set to
+        their values. Raises ValueError when someone else changed one of them meanwhile."""
+        form = self._form(node_id)
+        now = {f.key: f.value for f in form.fields if f.kind != "readonly"}
+        mine = {
+            k: str(v)
+            for k, v in given.items()
+            if k in now and str(v) != str(was[k] if k in was else now[k])
+        }
+        clash = [k for k in mine if k in was and now[k] != str(was[k])]
+        if clash:
+            labels = ", ".join(f.label for f in form.fields if f.key in clash)
+            raise ValueError(f"changed meanwhile, by someone else: {labels}. Look again and redo")
+        for f in form.fields:
+            if f.key in mine:
+                f.value = mine[f.key]
+        return form
+
+    def _form(self, node_id: str) -> Form:
         b, d = self.builder, self.builder.draft
         if d is None:
             raise ValueError("no job is open in the Job Builder")

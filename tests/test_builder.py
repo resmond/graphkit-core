@@ -227,6 +227,7 @@ def test_builder_over_the_link(core, project):
             values={"name": "pad", "source": "demo"},
         )
         assert out["message"] == "Changed: name, source"
+        form = c.call("describe.form", form="job-node", facts={"panel": "builder", "node": "job"})
         with pytest.raises(ClientError, match="not one of the choices"):
             c.call(
                 "events.submit",
@@ -250,3 +251,29 @@ def test_builder_over_the_link(core, project):
             "describe.form", form="job-node", facts={"panel": "builder", "node": "selection"}
         )
         assert sel["fields"][0]["key"] == "source_query"  # the demo source is described offline
+
+
+def test_a_stale_submit_is_merged_or_refused(core, project):
+    _, item, _, _, _ = project
+    core.builder.open(item)
+    with Client(core.server.socket_name, core.dispatcher.token, timeout=5) as c:
+        facts = {"panel": "builder", "node": "job"}
+        form = c.call("describe.form", form="job-node", facts=facts)
+        assert form["context"]["was"] == {"name": "", "notes": "", "source": ""}
+        # Claude names the job meanwhile; the person, on the old form, sets only the notes
+        c.tool("fill_job_step", {"step": "save", "name": "by-claude"}, initiator="host-agent")
+        out = c.call(
+            "events.submit",
+            form="job-node",
+            context=form["context"],
+            values={"name": "", "notes": "Why.", "source": ""},
+        )
+        assert out["message"] == "Changed: notes"
+        assert core.builder.draft.name == "by-claude"  # kept, not overwritten with the old value
+        with pytest.raises(ClientError, match="changed meanwhile, by someone else: Job name"):
+            c.call(
+                "events.submit",
+                form="job-node",
+                context=form["context"],
+                values={"name": "mine", "notes": "", "source": ""},
+            )

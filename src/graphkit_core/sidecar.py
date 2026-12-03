@@ -263,14 +263,10 @@ class Core:
         name = str(params.get("form", ""))
         values, payload = params.get("values") or {}, params.get("payload") or {}
         try:
+            if name == job_panel.FORM:
+                return {"message": self.submit_node(params.get("context") or {}, values)}
             form = self.form(name, params.get("context") or {})
             checked = form.values(values if isinstance(values, dict) else {})
-            if name == job_panel.FORM:
-                node = str(form.context["node"])
-                try:
-                    return {"message": self.panels[BuilderPanel.id].submit(node, checked)}
-                except KeyError:
-                    raise ValueError(f"no node {node!r} in the Job Builder") from None
             if name == "target":
                 self.session.set_target(checked["work_item"])
                 return {"message": f"New materials go to {self.state({})['target_title']}."}
@@ -285,6 +281,17 @@ class Core:
             self.session.set_target(target)
         title = self.store().item(target).title
         return {"message": f'Kept "{args["title"]}" as a private material of {title}.'}
+
+    def submit_node(self, context: Any, values: Any) -> str:
+        """A Job Builder node's form: merged with what changed meanwhile, checked, applied."""
+        ctx = context if isinstance(context, dict) else {}
+        node, was = str(ctx.get("node", "")), ctx.get("was") or {}
+        panel = self.panels[BuilderPanel.id]
+        try:
+            form = panel.merge(node, values if isinstance(values, dict) else {}, was)
+            return panel.submit(node, form.values({}))
+        except KeyError:
+            raise ValueError(f"no node {node!r} in the Job Builder (removed meanwhile?)") from None
 
     def run_tool(self, name: str, args: dict[str, Any], initiator: str = "user") -> ToolOutcome:
         """A tool called by the core for a host's event: logged and announced like any call."""
