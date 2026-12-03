@@ -12,6 +12,10 @@ dependencies = [
     "pyyaml>=6",
 ]
 
+[project.scripts]
+# Claude Code starts it as a stdio MCP server (D18).
+qt-graphkit-mcp = "graphkit_core.rpc.mcp:main"
+
 [dependency-groups]
 dev = [
     "import-linter>=2.1",
@@ -61,4 +65,15 @@ forbidden_modules = [
     "graphkit_core.job_builder",
     "graphkit_core.viewer",
     "graphkit_core.tools",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
+name = "The editor link knows tools, not the stores: hosts hand it their registry"
+type = "forbidden"
+source_modules = ["graphkit_core.rpc"]
+forbidden_modules = [
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
 ]

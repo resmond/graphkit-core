@@ -21,9 +21,9 @@ A rule lives here once, rather than once per host. Background:
 | `work_items` | Work items, each a charter and its iterations, plus materials (with provenance) and their tools |
 | `job_builder` | The parts catalog, the job draft and its eight steps, `save_job`, and their tools |
 | `viewer` | Markdown pages that a model publishes, and `publish_view` / `read_view` |
+| `rpc` | The editor link (D18): the JSON-RPC dispatcher, discovery files, a client, the editor focus, and `qt-graphkit-mcp` (the MCP server for Claude Code) |
 
 Still to move, in increments, without copies:
-- the editor link (`rpc`: protocol, discovery, client, focus, MCP);
 - the Qt-free parts of the chat backends and settings;
 - qt-graphkit's `model` and `sources`.
 

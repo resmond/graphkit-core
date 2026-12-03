@@ -9,4 +9,5 @@ package describes and pass the person's events back (programme ADR 0006, qt-grap
 - ``work_items``: charters, iterations, materials and their tools.
 - ``job_builder``: the parts catalog, the job draft and their tools.
 - ``viewer``: Markdown pages a model publishes, and their tools.
+- ``rpc``: the editor link (dispatcher, discovery, client, focus, MCP server).
 """
