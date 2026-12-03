@@ -217,6 +217,7 @@ def test_builder_over_the_link(core, project):
         tree = c.call("describe.tree", panel="builder")["nodes"]
         assert tree[0]["id"] == "job" and tree[0]["form"] == "job-node"
         form = c.call("describe.form", form="job-node", facts={"panel": "builder", "node": "job"})
+        assert form["mode"] == "menu"
         src = next(f for f in form["fields"] if f["key"] == "source")
         assert [x["value"] for x in src["choices"]] == ["", "demo"]  # built in; no config here
         out = c.call(

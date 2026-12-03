@@ -300,7 +300,7 @@ class BuilderPanel:
                     choices=[NONE, *sources],
                 ),
             ]
-            return Form(FORM, "Job", fields, "Set", ctx)
+            return Form(FORM, "Job", fields, "Set", ctx, "menu")
         if node_id == "selection":
             fields = []
             if facts.known:
@@ -335,7 +335,7 @@ class BuilderPanel:
                     value=", ".join(d.sample),
                 ),
             ]
-            return Form(FORM, "Selection", fields, "Set", ctx)
+            return Form(FORM, "Selection", fields, "Set", ctx, "menu")
         if node_id == "traversal":
             fields = [
                 _part_field(
@@ -346,7 +346,7 @@ class BuilderPanel:
                     catalog,
                 )
             ]
-            return Form(FORM, "Traversal", fields, "Set", ctx)
+            return Form(FORM, "Traversal", fields, "Set", ctx, "menu")
         if node_id.startswith("pass:"):
             p = d.passes[_pass_number(node_id, len(d.passes)) - 1]
             if facts.known and facts.edge_types:
@@ -390,7 +390,7 @@ class BuilderPanel:
                     value=", ".join(p.stop_at),
                 ),
             ]
-            return Form(FORM, f"Traversal pass {node_id[5:]}", fields, "Set", ctx)
+            return Form(FORM, f"Traversal pass {node_id[5:]}", fields, "Set", ctx, "menu")
         if node_id == "context":
             fields = [
                 _part_field(
@@ -404,7 +404,7 @@ class BuilderPanel:
                     min=1000,
                 ),
             ]
-            return Form(FORM, "Context", fields, "Set", ctx)
+            return Form(FORM, "Context", fields, "Set", ctx, "menu")
         if node_id == "task":
             fields = [
                 _part_field("prompt", "Prompt", "prompt", d.prompt, catalog),
@@ -428,7 +428,7 @@ class BuilderPanel:
                     max=65536,
                 ),
             ]
-            return Form(FORM, "Task", fields, "Set", ctx)
+            return Form(FORM, "Task", fields, "Set", ctx, "menu")
         if node_id == "pilot":
             fields = [
                 Field(
@@ -437,7 +437,7 @@ class BuilderPanel:
                     value=", ".join(d.pilot_targets),
                 )
             ]
-            return Form(FORM, "Pilot", fields, "Set", ctx)
+            return Form(FORM, "Pilot", fields, "Set", ctx, "menu")
         raise ValueError(f"{node_id}: no form")
 
     def submit(self, node_id: str, values: Mapping[str, str]) -> str:

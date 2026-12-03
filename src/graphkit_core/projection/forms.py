@@ -92,6 +92,9 @@ class Form:
     fields: list[Field]
     submit: str = "Save"
     context: dict[str, Any] = field(default_factory=dict)  # sent back unchanged with the values
+    # "steps": ask every field in turn (a new thing); "menu": list the fields with their values
+    # and let the person change any of them (editing something that exists)
+    mode: str = "steps"
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -100,6 +103,8 @@ class Form:
             "fields": [f.to_dict() for f in self.fields],
             "submit": self.submit,
         }
+        if self.mode != "steps":
+            out["mode"] = self.mode
         if self.context:
             out["context"] = self.context
         return out
