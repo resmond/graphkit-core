@@ -23,6 +23,13 @@ same job with ``read_job_draft`` and ``fill_job_step``, offered while a job is o
 person saves. The rules' facts about a source (named queries, relationship types) come from the
 source config and its mapping, without connecting.
 
+**The presenter (B5).** When qt-graphkit-app runs on the repository with its editor link open,
+the core connects to it (``presenter.PresenterLink``) and presents: the editor focus, and the
+selected builder node's part of the job (``present.query``, ``present.select``). Pick in Graph
+asks the app for node ids (``present.input``). The app's events of note come back:
+``events.selection`` and ``events.query`` become prompt context (``editor_focus``),
+``events.input`` fills the field. ``session.state`` says whether the graph is there (``graph``).
+
 **One per repository.** A lock file (named after the work items directory) makes a second
 start find the first and exit, printing where it listens. So every VS Code window on the
 repository, and Claude Code's bridge, share one core and one writer.
@@ -44,6 +51,7 @@ file, which only this user can read.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import json
 import logging
@@ -60,8 +68,9 @@ from graphkit_core import source_config, tool_profiles
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
 from graphkit_core.job_builder.scan import Facts
 from graphkit_core.job_builder.tools import draft_tools, part_tools
+from graphkit_core.presenter import PresenterLink
 from graphkit_core.projection import builder as job_panel
-from graphkit_core.projection.builder import BuilderPanel, JobBuilder
+from graphkit_core.projection.builder import BuilderPanel, Graph, JobBuilder
 from graphkit_core.projection.capture import capture_call, capture_form, target_form
 from graphkit_core.projection.forms import Form
 from graphkit_core.projection.session import SessionState, directory_key
@@ -102,11 +111,15 @@ class Core:
         self.session = SessionState(self.work_items_dir, state_dir)
         self.session.on_change = self.changed
         self.builder = JobBuilder(self.store, self.catalog, self.facts, self.session, self.author)
+        # qt-graphkit-app as the presenter (B5), when it runs; started by serve()
+        self.presenter = PresenterLink(self.work_items_dir, self.presented, self.presenter_state)
         self.panels: dict[str, Any] = {
             WorkItemsPanel.id: WorkItemsPanel(
                 self.store, lambda: Materials(self.work_items_dir), self.session, self.builder.open
             ),
-            BuilderPanel.id: BuilderPanel(self.builder),
+            BuilderPanel.id: BuilderPanel(
+                self.builder, Graph(lambda: self.presenter.connected, self.presenter.send)
+            ),
         }
         self.views = Views(lambda: self.work_items_dir)
         self.caller: str | None = None  # the initiator of the call running now
@@ -196,7 +209,12 @@ class Core:
                 title = self.store().item(target).title
             except ValueError:
                 target = None  # deleted or renamed since: as if none was chosen
-        return {"version": self.session.version, "target": target, "target_title": title}
+        return {
+            "version": self.session.version,
+            "target": target,
+            "target_title": title,
+            "graph": self.presenter.connected,
+        }
 
     def describe_tree(self, params: Any) -> dict[str, Any]:
         """``describe.tree`` {panel, node?}: the top rows, or a lazy node's children."""
@@ -221,6 +239,10 @@ class Core:
         except (KeyError, ValueError):
             focus = {}  # gone meanwhile: nothing selected
         self.focus.set(focus)
+        if focus:
+            self.presenter.send("editor.focus", **focus)  # for the app's own chat
+        if panel.id == BuilderPanel.id:
+            panel.show(str(params.get("node", "")))
         return {"focus": focus}
 
     def action(self, params: Any) -> dict[str, Any]:
@@ -300,6 +322,39 @@ class Core:
         out = run_handler(spec, args)
         self.called(name, args, out, initiator)
         return out
+
+    # ---- the presenter (B5): qt-graphkit-app's events of note --------------------------------
+    def presented(self, method: str, params: dict[str, Any]) -> None:
+        """An event from the presenter, on its link's thread: handled like a request, one at
+        a time with them."""
+        with self.server.lock if self.server is not None else contextlib.nullcontext():
+            if method == "events.selection":
+                ids = params.get("ids") or []
+                self.focus.graph_selection(
+                    [str(i) for i in ids] if isinstance(ids, list) else [],
+                    str(params.get("source") or ""),
+                )
+            elif method == "events.focus":
+                self.focus.note("graph focus", str(params.get("id", "")))
+            elif method == "events.input":
+                ids = params.get("ids") or []
+                try:
+                    what = self.panels[BuilderPanel.id].take_input(
+                        str(params.get("node", "")),
+                        str(params.get("key", "")),
+                        [str(i) for i in ids] if isinstance(ids, list) else [],
+                    )
+                except (KeyError, ValueError) as exc:
+                    log.info("events.input refused: %s", exc)
+                    return
+                self.focus.note("graph input", what)
+            elif method == "events.query":
+                ok = "ok" if params.get("ok") else f"failed: {params.get('error', '')}"
+                self.focus.note("graph query", f"{params.get('query', '')}: {ok}")
+
+    def presenter_state(self, connected: bool) -> None:
+        self.focus.note("graph", "qt-graphkit-app " + ("connected" if connected else "closed"))
+        self.session.bump()  # the builder offers Pick in Graph, or stops offering it
 
     def changed(self, version: int) -> None:
         """A new version: every host redraws its panels."""
@@ -457,11 +512,13 @@ def serve(
             return 1
         log.info("graphkit-core %d serves %s on %s", os.getpid(), wid, server.socket_name)
         life.start()
+        core.presenter.start()
         ready(out, os.getpid(), server.socket_name, wid, False)
         while not life.done.wait(0.5):
             pass
         log.info("stopping: %s", life.reason or "asked to")
     finally:
+        core.presenter.stop()
         server.stop()
         lock.close()
     return 0

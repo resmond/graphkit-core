@@ -10,13 +10,19 @@ names it (``form = "job-node"``); the host asks for it with ``describe.form {for
 
 Actions: ``save`` and ``close`` on the job, ``add-pass`` on the traversal, ``move-up`` and
 ``remove-pass`` on a pass. Only the person saves: no tool does.
+
+**The graph (B5).** With a presenter connected (``Graph``), selecting a node shows its part of
+the job in the graph (``present``): the selection's query and sample, a pass's stops, the
+pilot's targets. ``pick-in-graph`` on the selection, a pass or the pilot asks the presenter for
+node ids (``present.input``); its answer (``events.input``) fills the field (``take_input``).
+Without a presenter these actions are not offered and nothing is shown.
 """
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from graphkit_core.job_builder.draft import (
@@ -48,6 +54,22 @@ ADD_PASS = Action("add-pass", "Add Traversal Pass")
 MOVE_UP = Action("move-up", "Move Pass Up")
 REMOVE_PASS = Action("remove-pass", "Remove Pass", "Remove this pass?")
 NONE = Choice("", "(none)")
+PICK = Action("pick-in-graph", "Pick in Graph...")
+# the node-id field of each node the graph can fill: node -> (field, what to ask)
+PICKS = {
+    "selection": ("sample", "Select the sample targets"),
+    "pass": ("stop_at", "Select where the pass stops"),
+    "pilot": ("pilot_targets", "Select 3 to 5 pilot targets"),
+}
+
+
+@dataclass
+class Graph:
+    """The presenter as the panel sees it: whether one is connected, and how to send to it."""
+
+    connected: Callable[[], bool] = lambda: False
+    present: Callable[..., None] = lambda method, **params: None
+
 
 # node id -> label; each row's icon is its state (empty, filled, problem)
 NODES = {
@@ -154,8 +176,9 @@ class JobBuilder:
 class BuilderPanel:
     id = PANEL
 
-    def __init__(self, builder: JobBuilder) -> None:
+    def __init__(self, builder: JobBuilder, graph: Graph | None = None) -> None:
         self.builder = builder
+        self.graph = graph or Graph()
 
     # ---- describe.tree -------------------------------------------------------------------
     def tree(self, node_id: str | None = None) -> list[Node]:
@@ -175,8 +198,9 @@ class BuilderPanel:
             about, path = version.title, str(version.path)
         except (WorkItemError, ValueError):
             about, path = d.work_item, ""
+        pick = [PICK] if self.graph.connected() else []
         passes = [
-            self._node(f"pass:{i}", f"Pass {i}", states, self._pass_actions(i))
+            self._node(f"pass:{i}", f"Pass {i}", states, self._pass_actions(i) + pick)
             for i in range(1, len(d.passes) + 1)
         ]
         intent = self._node("intent", NODES["intent"], states)
@@ -187,7 +211,7 @@ class BuilderPanel:
             states,
             children=[
                 self._node("dry-run", NODES["dry-run"], states),
-                self._node("pilot", NODES["pilot"], states),
+                self._node("pilot", NODES["pilot"], states, pick),
             ],
         )
         job = self._node(
@@ -197,7 +221,7 @@ class BuilderPanel:
             [SAVE, CLOSE],
             children=[
                 intent,
-                self._node("selection", NODES["selection"], states),
+                self._node("selection", NODES["selection"], states, pick),
                 self._node("traversal", NODES["traversal"], states, [ADD_PASS], passes),
                 self._node("context", NODES["context"], states),
                 self._node("task", NODES["task"], states),
@@ -261,7 +285,10 @@ class BuilderPanel:
         if node_id == "job" and action == CLOSE.id:
             b.based_on = None
             b.set(None)
+            self.graph.present("present.clear")
             return {}
+        if action == PICK.id:
+            return self._pick(node_id)
         passes = list(b.draft.passes)
         if node_id == "traversal" and action == ADD_PASS.id:
             last = passes[-1] if passes else Pass()
@@ -277,6 +304,62 @@ class BuilderPanel:
             b.set_passes(passes)
             return {}
         raise KeyError(f"{node_id}: no action {action!r}")
+
+    # ---- the graph (B5) -----------------------------------------------------------------
+    def _pick(self, node_id: str) -> dict[str, Any]:
+        d = self.builder.draft
+        kind = node_id.partition(":")[0]
+        if d is None or kind not in PICKS or not self.graph.connected():
+            raise KeyError(f"{node_id}: nothing to pick in the graph")
+        if kind == "pass":
+            _pass_number(node_id, len(d.passes))
+        key, prompt = PICKS[kind]
+        self.graph.present("present.input", node=node_id, key=key, kind="node-ids", prompt=prompt)
+        return {"message": f"{prompt} in qt-graphkit-app, then Done in its status bar."}
+
+    def show(self, node_id: str) -> None:
+        """The person selected a node: show its part of the job in the graph, if any."""
+        d = self.builder.draft
+        if d is None or not self.graph.connected():
+            return
+        ids: tuple[str, ...] = ()
+        if node_id == "selection":
+            if d.source and d.source_query:
+                self.graph.present(
+                    "present.query",
+                    source=d.source,
+                    query=d.source_query,
+                    params=dict(d.source_params),
+                    purpose=f"job {d.name or '(no name)'}: its selection",
+                )
+            ids = d.sample
+        elif node_id.startswith("pass:"):
+            try:
+                p = d.passes[_pass_number(node_id, len(d.passes)) - 1]
+            except KeyError:
+                return
+            ids = p.stop_at or d.sample[:1]
+        elif node_id == "pilot":
+            ids = d.pilot_targets
+        if ids:
+            self.graph.present("present.select", ids=list(ids))
+
+    def take_input(self, node_id: str, key: str, ids: list[str]) -> str:
+        """The presenter's answer to ``present.input``: the ids fill the node's field."""
+        d = self.builder.draft
+        kind = node_id.partition(":")[0]
+        if d is None or kind not in PICKS or PICKS[kind][0] != key:
+            raise KeyError(f"{node_id}: no field {key!r} to fill")
+        if kind == "selection":
+            self.builder.fill("selection", {"sample": ids})
+        elif kind == "pilot":
+            self.builder.fill("pilot", {"pilot_targets": ids})
+        else:
+            passes = list(d.passes)
+            n = _pass_number(node_id, len(passes))
+            passes[n - 1] = replace(passes[n - 1], stop_at=tuple(dict.fromkeys(ids)))
+            self.builder.set_passes(passes)
+        return f"{len(ids)} node id(s) from the graph for {node_id}"
 
     # ---- describe.form and events.submit -------------------------------------------------
     def form(self, node_id: str) -> Form:

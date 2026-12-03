@@ -168,7 +168,7 @@ def test_over_the_link(core, repo):
         assert cats["nodes"][0]["label"] == "Test cases"
         c.call("events.action", panel="workItems", node=f"item:{pad}", action="set-target")
         state = c.call("session.state")
-        assert state == {"version": 2, "target": pad, "target_title": "Pad crash"}
+        assert state == {"version": 2, "target": pad, "target_title": "Pad crash", "graph": False}
         sel = c.call("events.select", panel="workItems", node=f"charter:{pad}")
         assert sel["focus"]["kind"] == "charter"
         got = json.loads(c.tool("editor_focus", {}, initiator="host-agent")["content"])
