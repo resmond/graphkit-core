@@ -230,6 +230,7 @@ def draft_tools(
                 "notes": d.notes,
             },
             "source": d.source,
+            "spec": d.to_spec(),  # the job as it would be saved (with notes, by name)
             "step_part_kinds": {k: [kind for kind, _ in v] for k, v in STEP_PARTS.items()},
             "source_queries": [
                 {"name": q.name, "title": q.title, "params": list(q.params), "doc": q.doc}
