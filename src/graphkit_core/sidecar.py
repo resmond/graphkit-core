@@ -201,7 +201,8 @@ class Core:
         return panel
 
     def state(self, _params: Any) -> dict[str, Any]:
-        """``session.state``: the version and the target work item (with its title)."""
+        """``session.state``: the version, the target work item (with its title), whether the
+        graph is there and the job open in the builder."""
         target = self.session.target
         title = ""
         if target:
@@ -214,7 +215,15 @@ class Core:
             "target": target,
             "target_title": title,
             "graph": self.presenter.connected,
+            "job": self.job_state(),
         }
+
+    def job_state(self) -> dict[str, str] | None:
+        """The job open in the Job Builder, if any: hosts offer the draft tools while one is."""
+        d = self.builder.draft
+        if d is None:
+            return None
+        return {"name": d.name, "work_item": d.work_item, "version": d.work_item_version}
 
     def describe_tree(self, params: Any) -> dict[str, Any]:
         """``describe.tree`` {panel, node?}: the top rows, or a lazy node's children."""
@@ -528,6 +537,48 @@ def ready(out: IO[str], pid: int | None, sock: str, wid: Path, already: bool) ->
     line = {"pid": pid, "socket": sock, "work_items_dir": str(wid), "already_running": already}
     out.write(json.dumps(line) + "\n")
     out.flush()
+
+
+def ensure_running(
+    directory: Path, work_items_dir: Path | None = None, timeout: float = 15.0
+) -> discovery.Instance:
+    """The core serving ``directory``'s work items: the one running, or one started now with
+    this Python (``python -m graphkit_core.sidecar``), as the VS Code extension starts it. It
+    stops by itself once its last client leaves. Raises ``ConnectionError`` if it cannot start."""
+    import subprocess
+
+    wid = (work_items_dir or find_directory(directory)).resolve()
+    runtime = discovery.runtime_dir(discovery.CORE_DIR)
+    inst = discovery.for_directory(wid, runtime)
+    if inst is not None:
+        return inst
+    cmd = [sys.executable, "-m", "graphkit_core.sidecar", "--directory", str(directory)]
+    cmd += ["--work-items", str(wid)]
+    proc = subprocess.Popen(  # noqa: S603 - our own module, with this Python
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,  # it outlives the starter by its idle time, not a signal
+        text=True,
+    )
+    line: list[str] = []
+    reader = threading.Thread(target=lambda: line.append(proc.stdout.readline()), daemon=True)
+    reader.start()
+    reader.join(timeout)
+    if proc.stdout is not None:
+        proc.stdout.close()
+    try:
+        ready_line = json.loads(line[0]) if line and line[0] else {}
+    except ValueError:
+        ready_line = {}
+    if "error" in ready_line or not ready_line.get("socket"):
+        why = ready_line.get("error") or f"no answer within {timeout:g} s"
+        raise ConnectionError(f"graphkit-core did not start: {why}")
+    inst = discovery.for_directory(wid, runtime)
+    if inst is None:
+        raise ConnectionError("graphkit-core started but wrote no discovery file")
+    return inst
 
 
 def main(argv: Sequence[str] | None = None) -> None:

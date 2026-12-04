@@ -2,10 +2,12 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +16,7 @@ from graphkit_core.rpc import discovery
 from graphkit_core.rpc.client import Client
 from graphkit_core.rpc.server import SocketServer
 from graphkit_core.settings.store import Settings
+from graphkit_core.work_items import WorkItemStore
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the sidecar needs Unix sockets")
 
@@ -171,3 +174,16 @@ def test_stopped_by_sigterm(tmp_path, runtime):
     p.terminate()
     assert p.wait(10) == 0
     assert not os.path.exists(ready["socket"])
+
+
+def test_ensure_running_starts_one_or_finds_it(tmp_path, runtime):
+    store = WorkItemStore(tmp_path / ".work-items")
+    store.create("Pad", author="Ada")
+    inst = sidecar.ensure_running(tmp_path, store.root)
+    try:
+        assert inst.alive and Path(inst.work_items_dir) == store.root.resolve()
+        assert sidecar.ensure_running(tmp_path, store.root).pid == inst.pid  # found, not started
+        with Client(inst.socket, inst.token, timeout=5) as c:
+            assert c.hello["app"] == "graphkit-core"
+    finally:
+        os.kill(inst.pid, signal.SIGTERM)
