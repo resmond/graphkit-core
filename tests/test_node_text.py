@@ -15,9 +15,11 @@ from graphkit_core.node_text import (
     Texts,
     TextState,
     TextUnavailable,
+    cell,
     code_markdown,
     commit_of,
     fence,
+    table_markdown,
 )
 from graphkit_core.source_config import ConfigError, load_config
 from graphkit_core.sources import MappingError
@@ -200,3 +202,31 @@ def test_text_tools(repo):
     assert got == {"shown": ["Function:b"], "not_shown": {"plain": "no text"}}
     t.call("hide_text", {})
     assert view.open == []
+
+
+def test_tables_for_built_text():
+    assert cell("a|b\\c") == "a\\|b\\\\c" and cell("x\n  y") == "x y"
+    assert cell("z" * 200).endswith("...") and len(cell("z" * 200)) == 120
+    md, lines = table_markdown(
+        "Pad",
+        ["Property", "Value"],
+        [("Base", [("Label", "Pad")]), ("Empty", []), ("Pad", [("Length", "10 mm", "extra")])],
+        "Body/Pad",
+    )
+    assert md.splitlines() == [
+        "**Pad**  ",
+        "`Body/Pad`",
+        "",
+        "*Base*",
+        "",
+        "| Property | Value |",
+        "|---|---|",
+        "| Label | Pad |",
+        "",
+        "*Pad*",
+        "",
+        "| Property | Value |",
+        "|---|---|",
+        "| Length | 10 mm |",  # cells past the columns are dropped
+    ]
+    assert lines == 14

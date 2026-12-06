@@ -3,8 +3,8 @@
 Most nodes have none. Those that do are of two kinds:
 - **source text**: a range of a file at a revision, e.g. a function's body in the checkout the
   graph was read from (``SourceText``);
-- **built text**: text made from the node's own data, e.g. a FreeCAD object's properties
-  (to come: functions first, then FreeCAD object properties).
+- **built text**: text made from the node's own data, e.g. a FreeCAD object's properties as a
+  table (``table_markdown``; the provider is the host plug-in's, which can read the object).
 
 A provider answers two questions. ``state(node)`` is cheap, for menus: has the node text,
 and if it should but cannot be read, why not. ``text(node)`` reads it. Text is always Markdown,
@@ -137,6 +137,41 @@ def code_markdown(
     f = fence(body)
     head = f"**{title}**" + (f"  \n`{where}`" if where else "")
     return f"{head}\n\n{f}{language}\n{body}\n{f}\n"
+
+
+MAX_CELL = 120  # characters kept of one table cell
+
+
+def cell(value: object) -> str:
+    """A value as one Markdown table cell: one line, pipes escaped, long values cut."""
+    text = " ".join(str(value).split())
+    if len(text) > MAX_CELL:
+        text = text[: MAX_CELL - 3] + "..."
+    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
+def table_markdown(
+    title: str,
+    columns: Sequence[str],
+    sections: Sequence[tuple[str, Sequence[Sequence[object]]]],
+    where: str = "",
+) -> tuple[str, int]:
+    """Rows as Markdown tables, one per named section (e.g. a property group), under a
+    heading line. Returns the Markdown and its line count (for the viewer's size)."""
+    out = [f"**{cell(title)}**" + (f"  \n`{where}`" if where else ""), ""]
+    for name, rows in sections:
+        if not rows:
+            continue
+        if name:
+            out += [f"*{cell(name)}*", ""]
+        out.append("| " + " | ".join(cell(c) for c in columns) + " |")
+        out.append("|" + "---|" * len(columns))
+        for row in rows:
+            cells = [cell(v) for v in row] + [""] * (len(columns) - len(row))
+            out.append("| " + " | ".join(cells[: len(columns)]) + " |")
+        out.append("")
+    md = "\n".join(out)
+    return md, len(md.splitlines())
 
 
 class Git:
