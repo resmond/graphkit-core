@@ -173,3 +173,26 @@ def test_slots_wrap_into_columns_without_overlap():
     assert len(set(spots)) == len(spots)
     lone = arrange(Arrangement({"x": Axis("band", "m")}, spread="x", rows=4), g)
     assert len(set(lone.values())) == 30  # spread x, nothing else bound: columns go along y
+
+
+def test_labels_name_axes_bands_and_steps(graph):
+    looks = resolve(parse(TEST_BED).bind(), graph)
+    labels = {(lb.axis, lb.kind, lb.text): lb.position for lb in looks.labels}
+    assert ("y", "title", "y: band file") in labels and ("z", "title", "z: rank CALLS") in labels
+    app, gui = labels[("y", "step", "src/App")], labels[("y", "step", "src/Gui")]
+    assert app[1] < gui[1] == looks.nodes["c"].position[1]  # a band's name at its first row
+    assert app[0] < min(lk.position[0] for lk in looks.nodes.values())  # beside the nodes
+    steps = sorted(p[2] for (a, k, _), p in labels.items() if a == "z" and k == "step")
+    assert steps == [0.0, 260.0, 520.0]  # one per rank along CALLS
+    assert labels[("z", "step", "CALLS 1")][1] < 0  # above the nodes
+
+
+def test_edges_fade_as_they_point_at_the_viewer():
+    from graphkit_core.perspective import end_on_opacity, foreshortening
+
+    a, b = (0.0, 0.0, 0.0), (0.0, 0.0, 300.0)  # along z
+    assert foreshortening(a, b, Camera.at("face-xy")) == pytest.approx(0.0, abs=1e-9)
+    assert foreshortening(a, b, Camera.at("face-zy")) == pytest.approx(1.0)
+    assert foreshortening(a, a, Camera()) == 1.0
+    assert end_on_opacity(0.0) == pytest.approx(0.15) and end_on_opacity(1.0) == 1.0
+    assert parse({"name": "x", "camera": {"fade_end_on": False}}).camera.fade_end_on is False

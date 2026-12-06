@@ -14,8 +14,15 @@ that use them are in ``graphkit_core.graph_tools``. ``VOCABULARY`` says what exi
 people and models alike.
 """
 
-from graphkit_core.perspective.arrange import Arrangement, Axis, arrange
-from graphkit_core.perspective.camera import VIEWPOINTS, Camera, Projected, project
+from graphkit_core.perspective.arrange import Arrangement, Axis, Label, arrange, labelled
+from graphkit_core.perspective.camera import (
+    VIEWPOINTS,
+    Camera,
+    Projected,
+    end_on_opacity,
+    foreshortening,
+    project,
+)
 from graphkit_core.perspective.format import (
     EDGE_CHANNELS,
     FORMS,
@@ -42,6 +49,7 @@ __all__ = [
     "Arrangement",
     "Axis",
     "Camera",
+    "Label",
     "PerspectiveStore",
     "Projected",
     "Step",
@@ -50,6 +58,9 @@ __all__ = [
     "dumps",
     "to_dict",
     "arrange",
+    "end_on_opacity",
+    "foreshortening",
+    "labelled",
     "project",
     "EDGE_CHANNELS",
     "FORMS",

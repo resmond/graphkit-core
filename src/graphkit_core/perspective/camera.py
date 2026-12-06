@@ -32,6 +32,7 @@ class Camera:
     projection: str = "orthographic"
     distance: float = DISTANCE
     target: str | tuple[str, ...] = "focus"  # "focus", "all", or node ids
+    fade_end_on: bool = True  # edges and axis labels fade as they turn to point at the viewer
 
     @classmethod
     def at(cls, viewpoint: str, **kw) -> Camera:
@@ -87,3 +88,27 @@ def project(
     if camera.projection == "perspective":
         f = camera.distance / max(camera.distance + z2, 0.1 * camera.distance)
     return Projected(x1 * f + target[0], y2 * f + target[1], z2, f)
+
+
+END_ON_FLOOR = 0.15  # the least of an edge's opacity kept when it points straight at the viewer
+
+
+def foreshortening(
+    a: tuple[float, float, float],
+    b: tuple[float, float, float],
+    camera: Camera,
+    target: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> float:
+    """How much of the segment a-b the camera sees: its projected length over its length
+    (1 across the screen, 0 pointing at the viewer; a zero-length segment counts as 1)."""
+    length = math.dist(a, b)
+    if length < 1e-9:
+        return 1.0
+    pa, pb = project(a, camera, target), project(b, camera, target)
+    scale = (pa.scale + pb.scale) / 2
+    return min(1.0, math.hypot(pb.x - pa.x, pb.y - pa.y) / (length * scale))
+
+
+def end_on_opacity(factor: float) -> float:
+    """The opacity factor for an edge or label seen ``factor`` (foreshortening) end-on."""
+    return END_ON_FLOOR + (1.0 - END_ON_FLOOR) * factor

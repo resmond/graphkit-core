@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from graphkit_core.model import Edge, Graph, Node, TypeRegistry
-from graphkit_core.perspective.arrange import arrange
+from graphkit_core.perspective.arrange import Label, labelled
 from graphkit_core.perspective.camera import Camera
 from graphkit_core.perspective.format import LINE_STYLES, Interest, Perspective, Rule
 
@@ -56,6 +56,7 @@ class Looks:
     camera: Camera | None = None  # set when the perspective arranges the nodes
     target: tuple[float, float, float] = (0.0, 0.0, 0.0)  # the point the camera orbits
     planes: Mapping[str, str] = field(default_factory=dict)  # relation plane -> its axes
+    labels: tuple[Label, ...] = ()  # axis titles, band names, rank steps (world positions)
 
     @property
     def arranged(self) -> bool:
@@ -234,8 +235,8 @@ def resolve(
     if arrangement is None:
         return Looks(name, nodes, edges, focus)
     near = sorted(nodes, key=lambda i: (nodes[i].distance is None, nodes[i].distance or 0))
-    positions = arrange(arrangement, graph, order=near)
+    positions, labels = labelled(arrangement, graph, order=near)
     nodes = {i: replace(look, position=positions.get(i)) for i, look in nodes.items()}
     camera = perspective.camera or Camera()
     target = _target(camera, positions, focus)
-    return Looks(name, nodes, edges, focus, camera, target, arrangement.planes)
+    return Looks(name, nodes, edges, focus, camera, target, arrangement.planes, tuple(labels))

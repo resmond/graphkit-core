@@ -47,6 +47,8 @@ def camera_dict(camera: Camera) -> dict[str, Any]:
             out["distance"] = camera.distance
     if camera.target != "focus":
         out["target"] = camera.target if isinstance(camera.target, str) else list(camera.target)
+    if not camera.fade_end_on:
+        out["fade_end_on"] = False
     return out
 
 

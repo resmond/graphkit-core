@@ -99,7 +99,7 @@ AXIS_KEYS = {
     "band": ("band", "segments"),
     "measure": ("measure", "steps"),
 }
-CAMERA = ("viewpoint", "yaw", "pitch", "projection", "distance", "target")
+CAMERA = ("viewpoint", "yaw", "pitch", "projection", "distance", "target", "fade_end_on")
 
 VOCABULARY: Mapping[str, Any] = MappingProxyType(
     {
@@ -146,6 +146,8 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "projection": f"one of {', '.join(PROJECTIONS)} (default orthographic)",
             "distance": "for perspective projection: distance from the target",
             "target": "the point orbited: 'focus' (default), 'all', or a list of node ids",
+            "fade_end_on": "true (default): edges and an axis's labels fade as they turn to "
+            "point at the viewer",
         },
         "not_yet": dict(LATER),
     }
@@ -488,7 +490,10 @@ def _camera(raw: Any) -> Camera:
     if target not in ("focus", "all"):
         _str_or_list("camera.target", target)
         target = (target,) if isinstance(target, str) else tuple(target)
-    return Camera(yaw, pitch, projection, distance, target)
+    fade = raw.get("fade_end_on", True)
+    if not isinstance(fade, bool):
+        raise _fail("camera.fade_end_on", "true or false")
+    return Camera(yaw, pitch, projection, distance, target, fade)
 
 
 def _interest(raw: Any) -> Interest:
