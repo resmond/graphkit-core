@@ -8,7 +8,10 @@ It does not depend on the renderer: ``resolve`` turns a perspective and a graph 
 Steps 1-3 of the design: selection, rules and channels; interest tiers measured from a focus
 (with depth, scale and desaturation as channels); an arrangement giving each node a world
 position (x, y, z) with axes bound to ranks, bands or measures, and a camera with ``project``
-for renderers. ``VOCABULARY`` says what exists now, for people and models alike.
+for renderers. Step 4: a perspective written back to TOML (``to_dict``, ``dumps``), saved
+perspectives (``PerspectiveStore``) and the trail of a session's steps (``Trail``); the tools
+that use them are in ``graphkit_core.graph_tools``. ``VOCABULARY`` says what exists now, for
+people and models alike.
 """
 
 from graphkit_core.perspective.arrange import Arrangement, Axis, arrange
@@ -30,13 +33,22 @@ from graphkit_core.perspective.format import (
     parse,
 )
 from graphkit_core.perspective.resolve import EdgeLook, Looks, NodeLook, distances, resolve
+from graphkit_core.perspective.store import PerspectiveStore
+from graphkit_core.perspective.trail import Step, Trail
+from graphkit_core.perspective.write import camera_dict, dumps, to_dict
 
 __all__ = [
     "VIEWPOINTS",
     "Arrangement",
     "Axis",
     "Camera",
+    "PerspectiveStore",
     "Projected",
+    "Step",
+    "Trail",
+    "camera_dict",
+    "dumps",
+    "to_dict",
     "arrange",
     "project",
     "EDGE_CHANNELS",

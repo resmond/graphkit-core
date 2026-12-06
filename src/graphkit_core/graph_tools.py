@@ -1,0 +1,397 @@
+"""The view's tool surface (no Qt): what a model may do to the graph view, and to how it is shown.
+
+Moved from qt-graphkit-app (perspectives step 4, D25). The tools act on a ``View``: anything
+with these methods, such as qt-graphkit's ``Graphkit`` facade (the console's ``gk``), so the
+chat, the console and scripts change one and the same view. The view records each operation
+in its trail.
+
+- ``graph_tools``: describe the view, show, expand, select, read a node, run a named query.
+- ``perspective_tools``: the perspective language (``VOCABULARY``), use, change, turn and
+  frame, the trail and going back, saved perspectives.
+
+``PERSPECTIVE_PROMPT`` tells a model how to use the second group; a host adds it to its
+system prompt.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Protocol
+
+from graphkit_core.model import Graph, Node
+from graphkit_core.perspective import (
+    VIEWPOINTS,
+    VOCABULARY,
+    Camera,
+    Looks,
+    Perspective,
+    PerspectiveError,
+    parse,
+)
+from graphkit_core.perspective.store import PerspectiveStore
+from graphkit_core.perspective.trail import Trail
+from graphkit_core.perspective.write import camera_dict, to_dict
+from graphkit_core.tools import ToolSpec, grouped
+
+PERSPECTIVE_PROMPT = """\
+How the graph is shown is a perspective: a named recipe with rules that set each node's form \
+(dot, name, name-type, card), colours, opacity, depth, scale and desaturation, and each edge's \
+colour, line style and opacity; interest tiers (focus, context, background) measured from a \
+focus; an arrangement that places nodes in three dimensions (axes bound to a rank along edge \
+types, a band by a property, or a measure); and a camera. perspective_vocabulary lists every \
+key and value. describe_perspective shows the one in use and the trail of steps so far. \
+change_perspective edits it in place (add or remove rules, set or remove a section); an error \
+names the key at fault, so correct it and call again. turn_view pivots the camera, frame fits \
+nodes in the view, trail_back undoes steps. When the user likes what they see, offer \
+save_perspective with a short name and tags (the user approves it)."""
+
+NODE_ID = {"type": "string", "description": "A node id as shown by describe_view."}
+SECTIONS = ("selection", "interest", "arrangement", "camera")
+
+
+class View(Protocol):
+    """What the tools need of a view (qt-graphkit's ``Graphkit`` has all of it)."""
+
+    @property
+    def graph(self) -> Graph: ...
+    @property
+    def selected(self) -> list[str]: ...
+    @property
+    def perspective(self) -> Perspective | None: ...
+    @property
+    def looks(self) -> Looks | None: ...
+    @property
+    def camera(self) -> Camera | None: ...
+    @property
+    def trail(self) -> Trail: ...
+
+    def describe_source(self) -> Any: ...  # a SourceDescription, or None
+    def node(self, node_id: str) -> Node: ...
+    def show(self, *seeds: str, replace: bool = True, **kwargs: Any) -> list[str]: ...
+    def expand(self, node_id: str) -> Any: ...
+    def select(self, *node_ids: str, replace: bool = True) -> None: ...
+    def query(self, name: str, **params: Any) -> list[str]: ...
+    def use(self, perspective: Any, **params: Any) -> Looks: ...
+    def viewpoint(self, name: str) -> bool: ...
+    def pivot(self, yaw: float = 0.0, pitch: float = 0.0) -> bool: ...
+    def frame(self, *node_ids: str) -> None: ...
+    def back(self, steps: int = 1) -> Any: ...
+
+
+def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+def graph_tools(view: View) -> list[ToolSpec]:
+    def describe_view(limit: int = 50) -> dict[str, Any]:
+        nodes = list(view.graph.nodes.values())
+        source = view.describe_source()
+        return {
+            "source": source.name if source else None,
+            "named_queries": [
+                {"name": q.name, "params": list(q.params), "doc": q.doc}
+                for q in (source.queries if source else ())
+            ],
+            "shown": len(nodes),
+            "selected": view.selected,
+            "perspective": view.perspective.name if view.perspective else None,
+            "nodes": [{"id": n.id, "type": n.type, "label": n.label} for n in nodes[:limit]],
+        }
+
+    def show(node_id: str) -> list[str]:
+        return view.show(node_id, depth=1)
+
+    def expand(node_id: str) -> dict[str, Any]:
+        e = view.expand(node_id)
+        return {"added": list(e.added), "more_waiting": e.truncated, "remaining": e.remaining}
+
+    def select(node_ids: list[str]) -> list[str]:
+        view.select(*node_ids)
+        return view.selected
+
+    def node(node_id: str) -> dict[str, Any]:
+        n = view.node(node_id)
+        return {"id": n.id, "type": n.type, "label": n.label, "properties": dict(n.properties)}
+
+    def query(name: str, params: dict[str, Any] | None = None) -> list[str]:
+        return view.query(name, **(params or {}))
+
+    return grouped(
+        "graph",
+        [
+            ToolSpec(
+                "describe_view",
+                "What the graph view shows now: the open source, its named queries, the shown "
+                "nodes (up to limit), the selection and the perspective in use.",
+                describe_view,
+                _obj({"limit": {"type": "integer", "minimum": 1}}),
+            ),
+            ToolSpec(
+                "show",
+                "Show a node and its neighbours, replacing what is shown.",
+                show,
+                _obj({"node_id": NODE_ID}, ["node_id"]),
+            ),
+            ToolSpec(
+                "expand",
+                "Add the next batch of a shown node's neighbours.",
+                expand,
+                _obj({"node_id": NODE_ID}, ["node_id"]),
+            ),
+            ToolSpec(
+                "select",
+                "Select these nodes in the view (the user sees them highlighted).",
+                select,
+                _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
+            ),
+            ToolSpec(
+                "node",
+                "A shown node's type, label and properties.",
+                node,
+                _obj({"node_id": NODE_ID}, ["node_id"]),
+            ),
+            ToolSpec(
+                "query",
+                "Run one of the source's named queries (see describe_view) and show the result.",
+                query,
+                _obj({"name": {"type": "string"}, "params": {"type": "object"}}, ["name"]),
+            ),
+        ],
+    )
+
+
+def summary(view: View) -> dict[str, Any]:
+    """The perspective in use, briefly: its file form, the tiers and the relation planes."""
+    p, looks = view.perspective, view.looks
+    if p is None or looks is None:
+        return {"perspective": None}
+    out: dict[str, Any] = {"perspective": to_dict(p, view.camera)}
+    tiers = Counter(lk.tier for lk in looks.nodes.values() if lk.tier)
+    if tiers:
+        out["tiers"] = dict(tiers)
+        out["focus"] = list(looks.focus)
+    forms = Counter(lk.form for lk in looks.nodes.values())
+    out["forms"] = dict(forms)
+    if looks.arranged:
+        out["planes"] = dict(looks.planes)
+    return out
+
+
+def edited(
+    current: Mapping[str, Any] | None,
+    name: str | None = None,
+    add_rules: Sequence[Mapping[str, Any]] = (),
+    remove_rules: Sequence[int] = (),
+    set_sections: Mapping[str, Any] | None = None,
+    remove_sections: Sequence[str] = (),
+) -> Perspective:
+    """A perspective's dict form with these edits, parsed (so errors name the key at fault)."""
+    data = dict(current or {"name": "untitled"})
+    rules = list(data.get("rules", []))
+    for i in sorted(set(remove_rules), reverse=True):
+        if not 0 <= i < len(rules):
+            raise PerspectiveError(f"remove_rules: no rule {i}; rules are 0 to {len(rules) - 1}")
+        del rules[i]
+    rules += [dict(r) for r in add_rules]
+    data["rules"] = rules
+    for k in remove_sections:
+        data.pop(k, None)
+    for k, v in (set_sections or {}).items():
+        if k not in SECTIONS:
+            raise PerspectiveError(f"set_sections.{k}: one of {', '.join(SECTIONS)}")
+        data[k] = v
+    if name:
+        data["name"] = name
+    return parse(data)
+
+
+def perspective_tools(
+    view: View, store: Callable[[], PerspectiveStore | None] = lambda: None
+) -> list[ToolSpec]:
+    def perspective_vocabulary() -> Mapping[str, Any]:
+        return VOCABULARY
+
+    def describe_perspective(trail: int = 10) -> dict[str, Any]:
+        return {**summary(view), "trail": view.trail.describe(trail)}
+
+    def use_perspective(
+        perspective: dict[str, Any] | None = None,
+        saved: str = "",
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if perspective is not None and saved:
+            raise ValueError("give perspective or saved, not both")
+        if saved:
+            s = store()
+            if s is None:
+                raise RuntimeError("no place for saved perspectives is set")
+            chosen: Any = s.load(saved)
+        else:
+            chosen = perspective  # a dict, or None: back to the types' styles
+        view.use(chosen, **(params or {}))
+        return summary(view)
+
+    def change_perspective(
+        add_rules: list[dict[str, Any]] | None = None,
+        remove_rules: list[int] | None = None,
+        set_sections: dict[str, Any] | None = None,
+        remove_sections: list[str] | None = None,
+        name: str = "",
+    ) -> dict[str, Any]:
+        current = to_dict(view.perspective, view.camera) if view.perspective else None
+        p = edited(
+            current, name, add_rules or (), remove_rules or (), set_sections, remove_sections or ()
+        )
+        view.use(p)
+        return summary(view)
+
+    def turn_view(viewpoint: str = "", yaw: float = 0.0, pitch: float = 0.0) -> dict[str, Any]:
+        if viewpoint and (yaw or pitch):
+            raise ValueError("give a viewpoint or yaw / pitch, not both")
+        ok = view.viewpoint(viewpoint) if viewpoint else view.pivot(yaw, pitch)
+        if not ok:
+            raise RuntimeError(
+                "the perspective in use arranges nothing; set_sections an arrangement first"
+            )
+        return {"camera": camera_dict(view.camera or Camera())}
+
+    def frame(node_ids: list[str] | None = None) -> str:
+        view.frame(*(node_ids or ()))
+        return "framed"
+
+    def trail_back(steps: int = 1) -> dict[str, Any]:
+        view.back(steps)
+        return {**summary(view), "trail": view.trail.describe(5)}
+
+    def list_perspectives() -> list[dict[str, Any]]:
+        s = store()
+        return s.entries() if s is not None else []
+
+    def save_perspective(
+        name: str, description: str = "", tags: list[str] | None = None, overwrite: bool = False
+    ) -> dict[str, Any]:
+        s = store()
+        if s is None:
+            raise RuntimeError("no place for saved perspectives is set")
+        if view.perspective is None:
+            raise RuntimeError("no perspective in use: nothing to save")
+        path = s.save(view.perspective, view.camera, name, description or None, tags, overwrite)
+        return {"saved": path.name, "steps_in_trail": len(view.trail)}
+
+    params = {"type": "object", "description": "Values for the perspective's parameters."}
+    sections = {
+        "type": "object",
+        "description": "Sections to set, each replacing the one there: "
+        + ", ".join(SECTIONS)
+        + " (see perspective_vocabulary).",
+    }
+    return grouped(
+        "perspective",
+        [
+            ToolSpec(
+                "perspective_vocabulary",
+                "Every key and value a perspective may use: channels, matches, interest, "
+                "arrangement, camera; and what is not supported yet.",
+                perspective_vocabulary,
+                _obj({}),
+            ),
+            ToolSpec(
+                "describe_perspective",
+                "The perspective in use (as its file form, with the camera where the view is "
+                "turned), the nodes per tier and form, the relation planes, and the last steps "
+                "of the trail.",
+                describe_perspective,
+                _obj({"trail": {"type": "integer", "minimum": 0}}),
+            ),
+            ToolSpec(
+                "use_perspective",
+                "Show the graph under a whole perspective (its file form as an object) or a "
+                "saved one by name; neither: back to the plain look. A selection in it runs "
+                "its named query.",
+                use_perspective,
+                _obj(
+                    {
+                        "perspective": {"type": "object"},
+                        "saved": {"type": "string"},
+                        "params": params,
+                    }
+                ),
+            ),
+            ToolSpec(
+                "change_perspective",
+                "Edit the perspective in use: remove rules by index, add rules (each {match, "
+                "channel = value...}; later rules win), set or remove sections, rename it.",
+                change_perspective,
+                _obj(
+                    {
+                        "add_rules": {"type": "array", "items": {"type": "object"}},
+                        "remove_rules": {
+                            "type": "array",
+                            "items": {"type": "integer", "minimum": 0},
+                        },
+                        "set_sections": sections,
+                        "remove_sections": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": list(SECTIONS)},
+                        },
+                        "name": {"type": "string"},
+                    }
+                ),
+            ),
+            ToolSpec(
+                "turn_view",
+                "Turn an arranged view: to a named viewpoint ("
+                + ", ".join(VIEWPOINTS)
+                + "), or by yaw / pitch degrees about the focus.",
+                turn_view,
+                _obj(
+                    {
+                        "viewpoint": {"type": "string", "enum": list(VIEWPOINTS)},
+                        "yaw": {"type": "number"},
+                        "pitch": {"type": "number"},
+                    }
+                ),
+            ),
+            ToolSpec(
+                "frame",
+                "Fit these nodes in the view (none: everything shown).",
+                frame,
+                _obj({"node_ids": {"type": "array", "items": NODE_ID}}),
+            ),
+            ToolSpec(
+                "trail_back",
+                "Undo the last steps of the trail: the perspective, camera and selection go "
+                "back to how they were (the nodes loaded stay).",
+                trail_back,
+                _obj({"steps": {"type": "integer", "minimum": 1}}),
+            ),
+            ToolSpec(
+                "list_perspectives",
+                "The saved perspectives: file name, name, description, tags.",
+                list_perspectives,
+                _obj({}),
+            ),
+            ToolSpec(
+                "save_perspective",
+                "Save the perspective in use, with the camera where the view is turned, under "
+                "a name, description and tags. The user approves it.",
+                save_perspective,
+                _obj(
+                    {
+                        "name": {"type": "string"},
+                        "description": {"type": "string"},
+                        "tags": {"type": "array", "items": {"type": "string"}},
+                        "overwrite": {"type": "boolean"},
+                    },
+                    ["name"],
+                ),
+                needs_approval=True,
+            ),
+        ],
+    )

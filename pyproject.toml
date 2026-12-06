@@ -193,6 +193,7 @@ source_modules = [
     "graphkit_core.local_llm",
     "graphkit_core.settings",
     "graphkit_core.source_config",
+    "graphkit_core.graph_tools",
 ]
 forbidden_modules = ["graphkit_core.sidecar"]
 
@@ -211,4 +212,20 @@ forbidden_modules = [
     "graphkit_core.projection",
     "graphkit_core.sidecar",
     "graphkit_core.presenter",
+]
+
+[[tool.importlinter.contracts]]
+name = "The view's tools know the model, perspectives and the tool registry: a view is handed in"
+type = "forbidden"
+source_modules = ["graphkit_core.graph_tools"]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+    "graphkit_core.projection",
+    "graphkit_core.chat",
+    "graphkit_core.claude_chat",
+    "graphkit_core.local_llm",
 ]
