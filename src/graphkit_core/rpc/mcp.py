@@ -248,7 +248,7 @@ class Bridge:
                 out = link.call("tools.call", name=name, args=args, initiator=INITIATOR)
             if out is None:
                 return _content(f"{link.name} is not running on this repository.", True)
-            return _content(out["content"], out["is_error"])
+            return _content(out["content"], out["is_error"], out.get("images", ()))
         raise KeyError(method)
 
     # ---- the loop -------------------------------------------------------------------------
@@ -288,8 +288,10 @@ class Bridge:
         self.core.drop()
 
 
-def _content(text: str, is_error: bool) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}], "isError": bool(is_error)}
+def _content(text: str, is_error: bool, images: Any = ()) -> dict[str, Any]:
+    blocks: list[dict[str, Any]] = [{"type": "text", "text": text}]
+    blocks += [{"type": "image", "data": i["data"], "mimeType": i["media_type"]} for i in images]
+    return {"content": blocks, "isError": bool(is_error)}
 
 
 def _error(rid: Any, code: int, message: str) -> dict[str, Any]:

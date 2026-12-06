@@ -177,7 +177,7 @@ class ClaudeBackend:
                     results.append(_result(block.id, "tool input must be a JSON object", True))
                     continue
                 outcome = tools.call(block.name, args)
-                results.append(_result(block.id, outcome.content, outcome.is_error))
+                results.append(_result(block.id, outcome.content, outcome.is_error, outcome.images))
             self.messages.append({"role": "user", "content": results})
             if cancel.is_set():
                 yield Finished("stopped")
@@ -252,8 +252,16 @@ class ClaudeBackend:
         )
 
 
-def _result(tool_use_id: str, content: str, is_error: bool) -> dict[str, Any]:
-    result = {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
+def _result(
+    tool_use_id: str, content: str, is_error: bool, images: Sequence[tuple[str, str]] = ()
+) -> dict[str, Any]:
+    body: Any = content
+    if images:  # text, then the pictures (e.g. the graph view)
+        body = [{"type": "text", "text": content}] + [
+            {"type": "image", "source": {"type": "base64", "media_type": m, "data": d}}
+            for m, d in images
+        ]
+    result = {"type": "tool_result", "tool_use_id": tool_use_id, "content": body}
     if is_error:
         result["is_error"] = True
     return result

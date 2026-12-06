@@ -7,7 +7,8 @@ in its trail.
 
 - ``graph_tools``: describe the view, show, expand, select, read a node, run a named query
   (group ``graph``); read a node's text, and open or close read-only text viewers beside nodes
-  (group ``node-text``, ``node_text``; not in the local chat's short list).
+  (group ``node-text``, ``node_text``; not in the local chat's short list); look at the view
+  as a picture (group ``screen``: for models that take images).
 - ``perspective_tools``: the perspective language (``VOCABULARY``), use, change, turn and
   frame, the trail and going back.
 - ``perspective_file_tools``: saved perspectives (list, read, save). They are files, so over
@@ -38,7 +39,7 @@ from graphkit_core.perspective import (
 from graphkit_core.perspective.store import PerspectiveStore
 from graphkit_core.perspective.trail import Trail
 from graphkit_core.perspective.write import camera_dict, to_dict
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import Picture, ToolSpec, grouped
 
 PERSPECTIVE_PROMPT = """\
 How the graph is shown is a perspective: a named recipe with rules that set each node's form \
@@ -87,6 +88,7 @@ class View(Protocol):
     def node_text(self, node_id: str) -> NodeText: ...
     def show_text(self, *node_ids: str) -> dict[str, str]: ...  # id -> why not, for those not
     def hide_text(self, *node_ids: str) -> None: ...  # none given: every viewer
+    def screenshot(self, max_side: int = 1280) -> bytes: ...  # the view as PNG
 
 
 def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
@@ -147,71 +149,94 @@ def graph_tools(view: View) -> list[ToolSpec]:
         view.hide_text(*(node_ids or []))
         return "hidden"
 
-    return grouped(
-        "graph",
-        [
-            ToolSpec(
-                "describe_view",
-                "What the graph view shows now: the open source, its named queries, the shown "
-                "nodes (up to limit), the selection and the perspective in use.",
-                describe_view,
-                _obj({"limit": {"type": "integer", "minimum": 1}}),
-            ),
-            ToolSpec(
-                "show",
-                "Show a node and its neighbours, replacing what is shown.",
-                show,
-                _obj({"node_id": NODE_ID}, ["node_id"]),
-            ),
-            ToolSpec(
-                "expand",
-                "Add the next batch of a shown node's neighbours.",
-                expand,
-                _obj({"node_id": NODE_ID}, ["node_id"]),
-            ),
-            ToolSpec(
-                "select",
-                "Select these nodes in the view (the user sees them highlighted).",
-                select,
-                _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
-            ),
-            ToolSpec(
-                "node",
-                "A shown node's type, label and properties.",
-                node,
-                _obj({"node_id": NODE_ID}, ["node_id"]),
-            ),
-            ToolSpec(
-                "query",
-                "Run one of the source's named queries (see describe_view) and show the result.",
-                query,
-                _obj({"name": {"type": "string"}, "params": {"type": "object"}}, ["name"]),
-            ),
-        ],
-    ) + grouped(
-        "node-text",
-        [
-            ToolSpec(
-                "read_text",
-                "A shown node's text as Markdown (e.g. a function's source, numbered, at the "
-                "revision the graph was read at). Most nodes have none.",
-                read_text,
-                _obj({"node_id": NODE_ID}, ["node_id"]),
-            ),
-            ToolSpec(
-                "show_text",
-                "Open a read-only text viewer beside each of these nodes, so the user sees their "
-                "text in the graph; not_shown says why for nodes without text.",
-                show_text,
-                _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
-            ),
-            ToolSpec(
-                "hide_text",
-                "Close the text viewers of these nodes (none given: all of them).",
-                hide_text,
-                _obj({"node_ids": {"type": "array", "items": NODE_ID}}),
-            ),
-        ],
+    def look_at_view(max_side: int = 1280) -> Picture:
+        png = view.screenshot(max(200, min(max_side, 1568)))
+        shown = len(view.graph.nodes)
+        p = view.perspective.name if view.perspective else "the plain look"
+        return Picture(png, note=f"The graph view now: {shown} nodes shown, {p}.")
+
+    return (
+        grouped(
+            "graph",
+            [
+                ToolSpec(
+                    "describe_view",
+                    "What the graph view shows now: the open source, its named queries, the shown "
+                    "nodes (up to limit), the selection and the perspective in use.",
+                    describe_view,
+                    _obj({"limit": {"type": "integer", "minimum": 1}}),
+                ),
+                ToolSpec(
+                    "show",
+                    "Show a node and its neighbours, replacing what is shown.",
+                    show,
+                    _obj({"node_id": NODE_ID}, ["node_id"]),
+                ),
+                ToolSpec(
+                    "expand",
+                    "Add the next batch of a shown node's neighbours.",
+                    expand,
+                    _obj({"node_id": NODE_ID}, ["node_id"]),
+                ),
+                ToolSpec(
+                    "select",
+                    "Select these nodes in the view (the user sees them highlighted).",
+                    select,
+                    _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
+                ),
+                ToolSpec(
+                    "node",
+                    "A shown node's type, label and properties.",
+                    node,
+                    _obj({"node_id": NODE_ID}, ["node_id"]),
+                ),
+                ToolSpec(
+                    "query",
+                    "Run one of the source's named queries (see describe_view) and show the "
+                    "result.",
+                    query,
+                    _obj({"name": {"type": "string"}, "params": {"type": "object"}}, ["name"]),
+                ),
+            ],
+        )
+        + grouped(
+            "node-text",
+            [
+                ToolSpec(
+                    "read_text",
+                    "A shown node's text as Markdown (e.g. a function's source, numbered, at the "
+                    "revision the graph was read at). Most nodes have none.",
+                    read_text,
+                    _obj({"node_id": NODE_ID}, ["node_id"]),
+                ),
+                ToolSpec(
+                    "show_text",
+                    "Open a read-only text viewer beside each of these nodes, so the user sees "
+                    "their text in the graph; not_shown says why for nodes without text.",
+                    show_text,
+                    _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
+                ),
+                ToolSpec(
+                    "hide_text",
+                    "Close the text viewers of these nodes (none given: all of them).",
+                    hide_text,
+                    _obj({"node_ids": {"type": "array", "items": NODE_ID}}),
+                ),
+            ],
+        )
+        + grouped(
+            "screen",
+            [
+                ToolSpec(
+                    "look_at_view",
+                    "A picture of the graph view as the user sees it now (PNG, longest side "
+                    "max_side pixels). Use it to check a layout, a perspective or a text viewer; "
+                    "each picture costs about a thousand or more tokens, so not after every step.",
+                    look_at_view,
+                    _obj({"max_side": {"type": "integer", "minimum": 200}}),
+                ),
+            ],
+        )
     )
 
 

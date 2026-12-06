@@ -189,7 +189,10 @@ class Dispatcher:
             outcome = run_handler(spec, args)
         if self.called:
             self.called(name, args, outcome, initiator)
-        return {"content": outcome.content, "is_error": outcome.is_error}
+        out = {"content": outcome.content, "is_error": outcome.is_error}
+        if outcome.images:
+            out["images"] = [{"media_type": m, "data": d} for m, d in outcome.images]
+        return out
 
 
 def _initiator(params: Mapping[str, Any]) -> str:

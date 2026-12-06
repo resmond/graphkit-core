@@ -205,7 +205,9 @@ def call(tools, tool, **args):
 
 def test_a_conversation_through_the_tools(tools):
     view, t = tools
-    assert {s.group for s in t.specs} == {"graph", "node-text", "perspective", "perspective-files"}
+    assert {s.group for s in t.specs} == {
+        *("graph", "node-text", "screen", "perspective", "perspective-files")
+    }
     assert [s.name for s in t.specs if s.needs_approval] == ["save_perspective"]
     assert "node_channels" in call(t, "perspective_vocabulary")
     assert call(t, "describe_perspective") == {"perspective": None, "trail": []}

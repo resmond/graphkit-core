@@ -9,6 +9,7 @@ GUI thread).
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -42,11 +43,23 @@ def grouped(group: str, specs: Iterable[ToolSpec]) -> list[ToolSpec]:
 
 
 @dataclass(frozen=True)
+class Picture:
+    """A handler's result that is an image (e.g. the graph view): the bytes, their media type,
+    and a line of text the model gets with it."""
+
+    data: bytes
+    media_type: str = "image/png"
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class ToolOutcome:
-    """What the model is told: the result as text, and whether it is an error."""
+    """What the model is told: the result as text, whether it is an error, and any images
+    (``(media type, base64 data)``; backends that cannot pass images get the text alone)."""
 
     content: str
     is_error: bool = False
+    images: tuple[tuple[str, str], ...] = ()
 
 
 _JSON_TYPES: dict[str, tuple[type, ...]] = {
@@ -109,6 +122,9 @@ def run_handler(spec: ToolSpec, args: Mapping[str, Any]) -> ToolOutcome:
         result = spec.handler(**dict(args))
     except Exception as exc:  # noqa: BLE001 - reported to the model, which can try again
         return ToolOutcome(f"{type(exc).__name__}: {exc}", is_error=True)
+    if isinstance(result, Picture):
+        data = base64.b64encode(result.data).decode("ascii")
+        return ToolOutcome(result.note or "image", images=((result.media_type, data),))
     return ToolOutcome(as_text(result))
 
 

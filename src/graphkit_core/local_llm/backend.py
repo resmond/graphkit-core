@@ -251,7 +251,8 @@ class LocalLLMBackend:
         if not isinstance(args, dict):
             return "ERROR: tool arguments must be a JSON object"
         outcome = tools.call(fn["name"], args)
-        return ("ERROR: " if outcome.is_error else "") + outcome.content
+        seen = " (with an image this model cannot see)" if outcome.images else ""
+        return ("ERROR: " if outcome.is_error else "") + outcome.content + seen
 
     def _tool_message(self, call_id: str, content: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
