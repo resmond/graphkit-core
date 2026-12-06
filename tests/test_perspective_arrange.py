@@ -159,3 +159,17 @@ def test_slots_stay_few_on_a_grid():
     arr = Arrangement({"x": Axis("band", "i"), "z": Axis("band", "j")})
     ys = {p[1] for p in arrange(arr, g).values()}
     assert len(ys) <= 5  # greedy: at most 2 * 3 - 1
+
+
+def test_slots_wrap_into_columns_without_overlap():
+    """Thirty nodes in one band, all at x = 0, along z in three steps: wrapped after 4 rows."""
+    g = Graph()
+    for n in range(30):
+        g.add_node(Node(f"n{n}", "F", "n", {"m": "same", "k": n % 3}))
+    arr = Arrangement({"y": Axis("band", "m"), "z": Axis("band", "k")}, rows=4)
+    pos = arrange(arr, g)
+    assert len({p[1] for p in pos.values()}) == 4  # never more than four rows
+    spots = [(p[2], p[1]) for p in pos.values()]  # z-y: the one relation plane
+    assert len(set(spots)) == len(spots)
+    lone = arrange(Arrangement({"x": Axis("band", "m")}, spread="x", rows=4), g)
+    assert len(set(lone.values())) == 30  # spread x, nothing else bound: columns go along y

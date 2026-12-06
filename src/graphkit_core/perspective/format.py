@@ -42,7 +42,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from graphkit_core.perspective.arrange import AXES, SPACING, Arrangement, Axis
+from graphkit_core.perspective.arrange import AXES, ROWS, SPACING, Arrangement, Axis
 from graphkit_core.perspective.camera import PROJECTIONS, VIEWPOINTS, Camera
 
 FORMS = ("dot", "name", "name-type", "card")
@@ -134,6 +134,8 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "step per value, sorted; segments keeps leading path parts); {measure = property, "
             "steps = n} (a number scaled to 0..n). Unbound axes stay at 0",
             "spread": "the axis along which nodes sharing a place are stacked (default y)",
+            "rows": f"places along the spread axis before nodes wrap into another column "
+            f"(default {ROWS})",
             "spacing": f"scene units per step, per axis (default {dict(SPACING)})",
             "relation planes": "each pair of bound axes; face-on to a plane shows the edges "
             "that set its axes",
@@ -437,7 +439,7 @@ def _axis(at: str, raw: Any) -> Axis:
 
 
 def _arrangement(raw: Any) -> Arrangement:
-    keys = (*AXES, "spread", "spacing")
+    keys = (*AXES, "spread", "spacing", "rows")
     if not isinstance(raw, Mapping):
         raise _fail("arrangement", f"a table with {', '.join(keys)}")
     for k in raw:
@@ -457,7 +459,10 @@ def _arrangement(raw: Any) -> Arrangement:
         if a not in AXES:
             raise _fail(f"arrangement.spacing.{a}", f"one of {', '.join(AXES)}")
         spacing[a] = _number(f"arrangement.spacing.{a}", v, 1, 10000)
-    return Arrangement(MappingProxyType(axes), spread, MappingProxyType(spacing))
+    rows = raw.get("rows", ROWS)
+    if isinstance(rows, bool) or not isinstance(rows, int) or not 1 <= rows <= 1000:
+        raise _fail("arrangement.rows", "a whole number from 1 to 1000")
+    return Arrangement(MappingProxyType(axes), spread, MappingProxyType(spacing), rows)
 
 
 def _camera(raw: Any) -> Camera:

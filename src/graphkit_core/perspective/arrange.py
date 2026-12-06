@@ -7,11 +7,12 @@ An axis is bound to one of:
   ``segments`` keeps that many leading path segments ("src/App/Document.cpp", 2 -> "src/App");
 - **measure**: a number on the node, scaled to 0 to ``steps``.
 
-Unbound axes stay at 0. Nodes can share coordinates, so along the **spread** axis (y unless
-set) nodes are stacked in slots: two nodes get different slots when they share the spread
-coordinate and also share any other bound axis. That keeps every face-on view free of
-overlaps, the views of each relation plane included. A band or rank on the spread axis is as
-tall as its most crowded slot stack.
+Unbound axes stay at 0. Nodes can share coordinates, so they take **slots**: two nodes get
+different slots when they share the spread coordinate (the spread axis is y unless set) and
+also share any other bound axis. Slots fill ``rows`` places along the spread axis, then wrap
+into another column, offset along every other bound axis (when none is bound: along x, or y
+if x spreads). Each step of an axis is as wide as the most columns or rows it holds, so no
+face-on view of a relation plane has two nodes in one place.
 
 Each pair of bound axes spans a **relation plane**: with x = rank along USES_TYPE and z = rank
 along CALLS, the x-y plane shows type use and the z-y plane shows calls.
@@ -28,7 +29,8 @@ from graphkit_core.model import Graph, ranks
 
 AXES = ("x", "y", "z")
 SPACING = {"x": 260.0, "y": 70.0, "z": 260.0}  # scene units per step (spread axis: per slot)
-BAND_GAP = 1.0  # empty slots between bands on the spread axis
+GAP = 1.0  # empty places between steps of the spread axis (bands stand apart)
+ROWS = 8  # slots along the spread axis before they wrap into another column
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,7 @@ class Arrangement:
     axes: Mapping[str, Axis] = field(default_factory=dict)  # "x" | "y" | "z" -> Axis
     spread: str = "y"
     spacing: Mapping[str, float] = field(default_factory=lambda: dict(SPACING))
+    rows: int = ROWS
 
     @property
     def planes(self) -> dict[str, str]:
@@ -116,22 +119,30 @@ def arrange(
         slot[i] = k
         for g in groups:
             used[g].add(k)
-    # the spread axis: each step as tall as its most crowded stack, plus a gap
-    if s in coord and arrangement.axes[s].kind != "measure":
-        height: dict[float, int] = defaultdict(int)
+    rows = max(1, arrangement.rows)
+    row = {i: slot[i] % rows for i in ids}
+    col = {i: slot[i] // rows for i in ids}
+    wrap = others or [next(a for a in AXES if a != s)]  # axes the columns step along
+    places: dict[str, dict[str, float]] = {}  # axis -> node -> places from the origin
+    for a in AXES:
+        c = coord.get(a)
+        inner = row if a == s else (col if a in wrap else None)
+        if c is None or inner is None:
+            places[a] = {i: (c or {}).get(i, 0.0) + (inner or {}).get(i, 0) for i in ids}
+            continue
+        if arrangement.axes[a].kind == "measure":  # continuous: no steps to widen
+            places[a] = {i: c[i] + inner[i] for i in ids}
+            continue
+        width: dict[float, int] = defaultdict(int)
         for i in ids:
-            height[along[i]] = max(height[along[i]], slot[i] + 1)
+            width[c[i]] = max(width[c[i]], inner[i] + 1)
         start, at = {}, 0.0
-        for v in sorted(height):
+        for v in sorted(width):
             start[v] = at
-            at += height[v] + BAND_GAP
-        base = {i: start[along[i]] for i in ids}
-    else:
-        base = {i: along[i] for i in ids}
+            at += width[v] + (GAP if a == s else 0.0)
+        places[a] = {i: start[c[i]] + inner[i] for i in ids}
     pitch = arrangement.spacing
     out = {}
     for i in ids:
-        p = {a: coord[a][i] * pitch[a] if a in coord else 0.0 for a in AXES}
-        p[s] = (base[i] + slot[i]) * pitch[s]
-        out[i] = (p["x"], p["y"], p["z"])
+        out[i] = tuple(places[a][i] * pitch[a] for a in AXES)
     return out
