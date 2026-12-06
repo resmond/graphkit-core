@@ -76,6 +76,7 @@ name = "The graph model is the bottom layer: it imports nothing else from the co
 type = "forbidden"
 source_modules = ["graphkit_core.model"]
 forbidden_modules = [
+    "graphkit_core.perspective",
     "graphkit_core.sources",
     "graphkit_core.tools",
     "graphkit_core.versioned",
@@ -194,3 +195,20 @@ source_modules = [
     "graphkit_core.source_config",
 ]
 forbidden_modules = ["graphkit_core.sidecar"]
+
+[[tool.importlinter.contracts]]
+name = "Perspectives know only the model, so any renderer or host can use them (D25)"
+type = "forbidden"
+source_modules = ["graphkit_core.perspective"]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.tools",
+    "graphkit_core.versioned",
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+    "graphkit_core.projection",
+    "graphkit_core.sidecar",
+    "graphkit_core.presenter",
+]
