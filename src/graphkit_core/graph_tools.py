@@ -133,6 +133,16 @@ def graph_tools(view: View) -> list[ToolSpec]:
         n = view.node(node_id)
         return {"id": n.id, "type": n.type, "label": n.label, "properties": dict(n.properties)}
 
+    def query_names(schema: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The open source's named queries as the name's enum (none open: any name)."""
+        source = view.describe_source()
+        names = [q.name for q in source.queries] if source else []
+        if not names:
+            return schema
+        props = dict(schema["properties"])
+        props["name"] = {**props["name"], "enum": names}
+        return {**schema, "properties": props}
+
     def query(name: str, params: dict[str, Any] | None = None) -> list[str]:
         return view.query(name, **(params or {}))
 
@@ -198,6 +208,7 @@ def graph_tools(view: View) -> list[ToolSpec]:
                     "result.",
                     query,
                     _obj({"name": {"type": "string"}, "params": {"type": "object"}}, ["name"]),
+                    live=query_names,
                 ),
             ],
         )

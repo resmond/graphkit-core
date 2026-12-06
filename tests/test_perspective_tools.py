@@ -261,3 +261,16 @@ def test_describe_view_names_the_perspective(tools):
     info = call(t, "describe_view", limit=2)
     assert info["named_queries"][0]["name"] == "callers" and len(info["nodes"]) == 2
     assert info["perspective"] is None
+
+
+def test_query_names_come_from_the_open_source(tools):
+    view, t = tools
+    spec = next(s for s in t.specs if s.name == "query")
+    assert "enum" not in spec.schema["properties"]["name"]  # the static schema
+    assert spec.current_schema()["properties"]["name"]["enum"] == ["callers"]
+    out = t.call("query", {"name": "nope"})
+    assert out.is_error and "callers" in out.content  # checked against what is open
+    view.describe_source = lambda: None  # no source: any name
+    assert "enum" not in spec.current_schema()["properties"]["name"]
+    view.describe_source = lambda: 1 / 0  # a failing refinement keeps the static schema
+    assert spec.current_schema() is spec.schema

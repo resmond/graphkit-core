@@ -26,7 +26,9 @@ class ToolSpec:
     ``schema`` is the JSON Schema of the arguments (an object). ``needs_approval`` marks
     tools that change something or run code: the app asks the user before each call. ``group``
     names the family a tool belongs to (``graph``, ``work-items``...), which tool profiles use
-    to choose what each engine is offered.
+    to choose what each engine is offered. ``live`` refines the schema from what is open now
+    (e.g. the source's named queries as an enum); ``current_schema()`` is what a model is
+    offered and what its arguments are checked against.
     """
 
     name: str
@@ -35,6 +37,16 @@ class ToolSpec:
     schema: Mapping[str, Any] = field(default=NO_ARGS)
     needs_approval: bool = False
     group: str = ""
+    live: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
+
+    def current_schema(self) -> Mapping[str, Any]:
+        """The schema, refined by ``live`` (the static one if that fails)."""
+        if self.live is None:
+            return self.schema
+        try:
+            return self.live(self.schema)
+        except Exception:  # noqa: BLE001 - a broken refinement must not hide the tool
+            return self.schema
 
 
 def grouped(group: str, specs: Iterable[ToolSpec]) -> list[ToolSpec]:
@@ -113,7 +125,7 @@ def check_args(schema: Mapping[str, Any], value: Any, path: str = "input") -> st
 def run_handler(spec: ToolSpec, args: Mapping[str, Any]) -> ToolOutcome:
     """Check ``args`` against the schema, call ``spec``'s handler with them; the result (or the
     problem) as an outcome."""
-    problem = check_args(spec.schema, args)
+    problem = check_args(spec.current_schema(), args)
     if problem:
         return ToolOutcome(
             json.dumps({"INVALID_INPUT": problem, "input": args}, default=str), is_error=True

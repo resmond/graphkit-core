@@ -61,7 +61,7 @@ def tool_param(spec: ToolSpec) -> dict[str, Any]:
         "function": {
             "name": spec.name,
             "description": spec.description,
-            "parameters": dict(spec.schema),
+            "parameters": dict(spec.current_schema()),
         },
     }
 

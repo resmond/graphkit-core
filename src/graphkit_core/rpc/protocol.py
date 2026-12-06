@@ -80,7 +80,7 @@ def describe(spec: ToolSpec) -> dict[str, Any]:
     return {
         "name": spec.name,
         "description": spec.description,
-        "schema": dict(spec.schema),
+        "schema": dict(spec.current_schema()),
         "needs_approval": spec.needs_approval,
         "group": spec.group,
     }

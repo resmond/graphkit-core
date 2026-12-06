@@ -50,7 +50,7 @@ def tool_param(spec: ToolSpec) -> dict[str, Any]:
     return {
         "name": spec.name,
         "description": spec.description,
-        "input_schema": dict(spec.schema),
+        "input_schema": dict(spec.current_schema()),
         "eager_input_streaming": True,  # streamed request: inputs arrive as generated
     }
 
