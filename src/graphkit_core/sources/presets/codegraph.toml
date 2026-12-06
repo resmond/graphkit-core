@@ -14,6 +14,13 @@ exclude_labels = ["KgDoc"]  # documentation nodes some deployments load beside t
 [defaults]
 project = "freecad"
 
+# Source text for the read-only text viewer: functions and classes carry file, line and end
+# (relative to the project's checkout); each project's :Run node records the revision it was
+# read at. Which checkout is which project's is the user's (sources.toml: checkouts).
+[text]
+types = ["Function", "PyFunc", "Class", "PyClass"]
+revision = "MATCH (r:Run {project: $project}) RETURN r.rev AS rev"
+
 [[labels]]
 label = "Function"
 key = "uid"

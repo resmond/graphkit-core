@@ -14,6 +14,9 @@ Write-back needs two opt-ins: the mapping lists which properties of which labels
 (``write``; never the key), and the source is opened with ``writable=True``. Anything else is
 read-only and ``apply`` raises ``NotSupported``. Mappings can be written as files
 (``mapping_file``).
+
+A mapping's ``text`` says which nodes have source text (a file and line range, for the
+read-only text viewer; ``node_text``) and how to ask the database which revision it was read at.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from types import MappingProxyType
 from typing import Any
 
 from graphkit_core.model import Edge, EdgeType, Node, NodeType, Subgraph, TypeRegistry
+from graphkit_core.node_text import SourceFields
 from graphkit_core.sources.protocol import (
     Capability,
     GraphEdit,
@@ -60,6 +64,15 @@ class EdgeMap:
 
 
 @dataclass(frozen=True)
+class TextMap:
+    """Which nodes have source text, and the Cypher that returns the revision the database
+    was read at (column ``rev``; ``$project`` is passed), if it records one."""
+
+    fields: SourceFields = SourceFields()
+    revision: str = ""
+
+
+@dataclass(frozen=True)
 class NamedQuery:
     """Cypher returning nodes as column ``n`` (one row each); ``$limit`` is always passed."""
 
@@ -78,6 +91,7 @@ class Neo4jMapping:
     write: Mapping[str, frozenset[str]] = field(default_factory=dict)  # label -> properties
     # parameters every named query gets unless given, e.g. {"project": "freecad"} (D16)
     defaults: Mapping[str, Any] = field(default_factory=dict)
+    text: TextMap | None = None  # nodes with source text (the text viewer)
 
     def __post_init__(self) -> None:
         write = {k: frozenset(v) for k, v in dict(self.write).items()}
@@ -272,6 +286,15 @@ class Neo4jSource:
         if q.named is not None:
             return self._named(q)
         return self._neighbourhood(q)
+
+    def revision(self, project: str = "") -> str | None:
+        """The revision the database was read at, for ``project`` (default: the defaults'
+        project), if the mapping says how to ask; None when it does not know."""
+        if self.mapping.text is None or not self.mapping.text.revision:
+            return None
+        project = project or str(self.defaults.get("project", ""))
+        rows = self._run(self.mapping.text.revision, project=project)
+        return str(rows[0]["rev"]) if rows and rows[0]["rev"] else None
 
     # ---- internals ---------------------------------------------------------------------
     def _run(self, cypher: str, **params) -> list:

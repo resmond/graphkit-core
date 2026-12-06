@@ -1,0 +1,288 @@
+"""Node text: the text a node stands for, as Markdown, for a read-only viewer beside it.
+
+Most nodes have none. Those that do are of two kinds:
+- **source text**: a range of a file at a revision, e.g. a function's body in the checkout the
+  graph was read from (``SourceText``);
+- **built text**: text made from the node's own data, e.g. a FreeCAD object's properties
+  (to come: functions first, then FreeCAD object properties).
+
+A provider answers two questions. ``state(node)`` is cheap, for menus: has the node text,
+and if it should but cannot be read, why not. ``text(node)`` reads it. Text is always Markdown,
+so formatting can grow later; source text is a fenced code block whose lines carry their line
+numbers. A viewer shows at most ``MAX_LINES`` lines at once and scrolls past that.
+
+Nothing here writes: a viewer never edits, and the text is read from git at the graph's
+revision (``git show <rev>:<file>``) rather than from the working copy, which may have moved on.
+Only when no revision is known is the working copy read, and the text says so.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from graphkit_core.model import Node
+
+MAX_LINES = 40  # lines a viewer shows before it scrolls (a host may offer another value)
+
+LANGUAGES = {
+    ".c": "c",
+    ".cc": "cpp",
+    ".cpp": "cpp",
+    ".cxx": "cpp",
+    ".h": "cpp",
+    ".hh": "cpp",
+    ".hpp": "cpp",
+    ".hxx": "cpp",
+    ".inl": "cpp",
+    ".py": "python",
+    ".pyi": "python",
+    ".ts": "typescript",
+    ".js": "javascript",
+    ".toml": "toml",
+    ".ini": "ini",
+    ".cfg": "ini",
+    ".hal": "hal",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".json": "json",
+    ".xml": "xml",
+    ".md": "markdown",
+    ".scad": "openscad",
+}
+
+
+@dataclass(frozen=True)
+class TextState:
+    """Whether a node has text: ``available``; when not, ``reason`` says why if it should
+    have some (shown on the greyed-out option), and is empty when it simply has none."""
+
+    available: bool
+    reason: str = ""
+
+    @property
+    def offered(self) -> bool:
+        """Show the option at all (enabled or greyed out)."""
+        return self.available or bool(self.reason)
+
+
+NONE = TextState(False)
+AVAILABLE = TextState(True)
+
+
+@dataclass(frozen=True)
+class NodeText:
+    node_id: str
+    title: str  # what the viewer's title bar says
+    markdown: str
+    lines: int  # lines of text (for sizing: a viewer grows to min(lines, max) lines)
+    where: str = ""  # e.g. "src/App/Document.cpp:858-918 @ cbe00e709f"
+
+
+class TextUnavailable(LookupError):
+    pass
+
+
+class TextProvider(Protocol):
+    def state(self, node: Node) -> TextState: ...
+
+    def text(self, node: Node) -> NodeText: ...
+
+
+class NoText:
+    """For sources without text: every node has none."""
+
+    def state(self, node: Node) -> TextState:
+        return NONE
+
+    def text(self, node: Node) -> NodeText:
+        raise TextUnavailable(f"{node.label}: no text")
+
+
+def language_of(file: str) -> str:
+    return LANGUAGES.get(Path(file).suffix.lower(), "")
+
+
+def commit_of(revision: str) -> str:
+    """The git object name in a ``git describe`` revision (``weekly-2026.12.02-17-gcbe00e709f``
+    is ``cbe00e709f``); anything else (a tag, a sha, a branch) is taken as it is."""
+    head, sep, tail = revision.rpartition("-g")
+    if sep and head and tail and all(c in "0123456789abcdef" for c in tail):
+        return tail
+    return revision
+
+
+def fence(text: str) -> str:
+    """A code fence longer than any run of backticks in ``text``."""
+    longest, run = 0, 0
+    for ch in text:
+        run = run + 1 if ch == "`" else 0
+        longest = max(longest, run)
+    return "`" * max(3, longest + 1)
+
+
+def numbered(lines: Sequence[str], first: int) -> str:
+    width = len(str(first + len(lines) - 1))
+    return "\n".join(f"{n:>{width}}  {line}" for n, line in enumerate(lines, first))
+
+
+def code_markdown(
+    title: str, lines: Sequence[str], first: int, language: str = "", where: str = ""
+) -> str:
+    """Source lines as Markdown: a heading line, then a fenced block, numbered from ``first``."""
+    body = numbered(lines, first)
+    f = fence(body)
+    head = f"**{title}**" + (f"  \n`{where}`" if where else "")
+    return f"{head}\n\n{f}{language}\n{body}\n{f}\n"
+
+
+class Git:
+    """Reads files from a git checkout at a revision, remembering what it read."""
+
+    def __init__(self, root: Path, run: Callable[..., subprocess.CompletedProcess] | None = None):
+        self.root = Path(root).expanduser()
+        self._run = run or subprocess.run
+        self._files: dict[tuple[str, str], list[str] | None] = {}
+
+    def lines(self, revision: str, file: str) -> list[str] | None:
+        """The file's lines at ``revision`` (empty: the working copy); None if not there."""
+        key = (revision, file)
+        if key not in self._files:
+            self._files[key] = self._read(revision, file)
+            if len(self._files) > 64:
+                del self._files[next(iter(self._files))]
+        return self._files[key]
+
+    def _read(self, revision: str, file: str) -> list[str] | None:
+        if not revision:
+            path = self.root / file
+            if not path.is_file():
+                return None
+            return path.read_text(encoding="utf-8", errors="replace").splitlines()
+        out = self._run(
+            ["git", "-C", str(self.root), "show", f"{commit_of(revision)}:{file}"],
+            capture_output=True,
+            timeout=30,
+        )
+        if out.returncode:
+            return None
+        return out.stdout.decode("utf-8", errors="replace").splitlines()
+
+
+@dataclass(frozen=True)
+class SourceFields:
+    """Which node properties say where its text is, and which node types have any."""
+
+    types: frozenset[str] = frozenset()  # empty: any node with a file and a line
+    file: str = "file"
+    line: str = "line"
+    end: str = "end"
+    project: str = "project"
+
+
+class SourceText:
+    """Text from a file range in a checkout, at the revision the graph was read at.
+
+    ``checkouts`` maps a project (the node's ``project`` property) to its checkout; the key
+    ``"*"`` is used for nodes without a project or with one not listed. ``revision(project)``
+    says which revision the graph holds (None: unknown, read the working copy instead);
+    it is asked once per project.
+    """
+
+    def __init__(
+        self,
+        checkouts: Mapping[str, Path | str],
+        revision: Callable[[str], str | None] | None = None,
+        fields: SourceFields = SourceFields(),
+        run: Callable[..., subprocess.CompletedProcess] | None = None,
+    ) -> None:
+        self.git = {p: Git(Path(r), run) for p, r in checkouts.items()}
+        self._revision = revision or (lambda project: None)
+        self._revisions: dict[str, str] = {}
+        self.fields = fields
+
+    def _where(self, node: Node) -> tuple[str, int, int] | None:
+        f = self.fields
+        if f.types and node.type not in f.types:
+            return None
+        file, line = node.properties.get(f.file), node.properties.get(f.line)
+        if not isinstance(file, str) or not file or not isinstance(line, int) or line < 1:
+            return None
+        end = node.properties.get(f.end)
+        return file, line, end if isinstance(end, int) and end >= line else line
+
+    def _git(self, node: Node) -> tuple[str, Git | None]:
+        project = str(node.properties.get(self.fields.project) or "")
+        return project, self.git.get(project) or self.git.get("*")
+
+    def revision(self, project: str) -> str:
+        if project not in self._revisions:
+            try:
+                self._revisions[project] = self._revision(project) or ""
+            except Exception:  # a database that cannot say: read the working copy
+                self._revisions[project] = ""
+        return self._revisions[project]
+
+    def state(self, node: Node) -> TextState:
+        where = self._where(node)
+        if where is None:
+            return NONE
+        project, git = self._git(node)
+        if git is None:
+            return TextState(False, f"no checkout set for project {project or '(none)'}")
+        rev = self.revision(project)
+        if git.lines(rev, where[0]) is None:
+            at = f" at {commit_of(rev)}" if rev else ""
+            return TextState(False, f"{where[0]} is not in {git.root}{at}")
+        return AVAILABLE
+
+    def text(self, node: Node) -> NodeText:
+        where = self._where(node)
+        if where is None:
+            raise TextUnavailable(f"{node.label}: no source text")
+        file, line, end = where
+        project, git = self._git(node)
+        if git is None:
+            raise TextUnavailable(f"no checkout set for project {project or '(none)'}")
+        rev = self.revision(project)
+        lines = git.lines(rev, file)
+        if lines is None:
+            raise TextUnavailable(f"{file} is not in {git.root}")
+        end = min(end, len(lines))
+        cut = lines[line - 1 : end]
+        at = f" @ {commit_of(rev)}" if rev else " (working copy: may differ from the graph)"
+        span = f"{line}-{end}" if end > line else str(line)
+        place = f"{file}:{span}{at}"
+        return NodeText(
+            node.id,
+            node.label,
+            code_markdown(node.label, cut, line, language_of(file), place),
+            len(cut),
+            place,
+        )
+
+
+class Texts:
+    """Several providers: the first that has text for a node gives it."""
+
+    def __init__(self, providers: Iterable[TextProvider]) -> None:
+        self.providers = tuple(providers)
+
+    def state(self, node: Node) -> TextState:
+        reasons = []
+        for p in self.providers:
+            s = p.state(node)
+            if s.available:
+                return s
+            if s.reason:
+                reasons.append(s.reason)
+        return TextState(False, "; ".join(reasons))
+
+    def text(self, node: Node) -> NodeText:
+        for p in self.providers:
+            if p.state(node).available:
+                return p.text(node)
+        raise TextUnavailable(f"{node.label}: no text")

@@ -17,6 +17,9 @@ its password)::
     # prints "user/password" or "NEO4J_AUTH=user/password" (or the password alone, with user=)
     auth_command = "ssh dbhost grep ^NEO4J_AUTH /srv/neo4j/.env"
     start = { query = "class_callers", name = "PartDesign::FeatureExtrude" }
+    # checkouts the graph was read from, by project, for the read-only text viewer
+    # (a single checkout: checkout = "~/src/FreeCAD")
+    checkouts = { freecad = "~/src/FreeCAD", openscad = "~/src/openscad" }
 
     [sources.mill]
     kind = "hal"                      # a LinuxCNC HAL configuration, read from its files
@@ -48,6 +51,7 @@ from typing import Any
 
 from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
 from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry
+from graphkit_core.node_text import SourceText, TextProvider
 from graphkit_core.sources import GraphSource, InMemorySource, SourceDescription
 
 DEMO_TYPES = TypeRegistry(
@@ -124,6 +128,8 @@ class SourceEntry:
     home: Path | None = None  # the source's own files, if any (where work items are looked for)
     # what it offers (named queries, types), read without connecting; None: only by opening it
     describe: Callable[[], SourceDescription] | None = None
+    # the text a node stands for (the text viewer), from the opened source; None: no text
+    text: Callable[[GraphSource], TextProvider] | None = None
 
 
 BUILTIN: dict[str, SourceEntry] = {
@@ -176,6 +182,8 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
             f'[sources.{name}]: query_defaults is a table, e.g. {{project = "freecad"}}'
         )
 
+    checkouts = checkouts_of(name, cfg)
+
     def mapping() -> Any:
         from graphkit_core.sources import load_mapping
         from graphkit_core.sources.presets import PRESETS
@@ -202,7 +210,29 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
             defaults=cfg.get("query_defaults"),
         )
 
-    return SourceEntry(factory, start_of(cfg), describe=describe)
+    def text(source: GraphSource) -> TextProvider | None:
+        m = mapping()
+        if m.text is None or not checkouts:
+            return None
+        return SourceText(checkouts, getattr(source, "revision", None), m.text.fields)
+
+    return SourceEntry(factory, start_of(cfg), describe=describe, text=text)
+
+
+def checkouts_of(name: str, cfg: Mapping[str, Any]) -> dict[str, Path]:
+    """``checkouts = {project = path}``, or ``checkout = path`` for every project."""
+    if "checkout" in cfg and "checkouts" in cfg:
+        raise ConfigError(f"[sources.{name}]: give checkout or checkouts, not both")
+    if "checkout" in cfg:
+        if not isinstance(cfg["checkout"], str):
+            raise ConfigError(f"[sources.{name}]: checkout is a path")
+        return {"*": Path(cfg["checkout"]).expanduser()}
+    table = cfg.get("checkouts", {})
+    if not isinstance(table, dict) or not all(isinstance(v, str) for v in table.values()):
+        raise ConfigError(
+            f'[sources.{name}]: checkouts is a table, e.g. {{freecad = "~/src/FreeCAD"}}'
+        )
+    return {k: Path(v).expanduser() for k, v in table.items()}
 
 
 def start_of(cfg: Mapping[str, Any], default: Start = Start()) -> Start:

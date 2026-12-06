@@ -5,7 +5,8 @@ with these methods, such as qt-graphkit's ``Graphkit`` facade (the console's ``g
 chat, the console and scripts change one and the same view. The view records each operation
 in its trail.
 
-- ``graph_tools``: describe the view, show, expand, select, read a node, run a named query.
+- ``graph_tools``: describe the view, show, expand, select, read a node, run a named query;
+  read a node's text, and open or close read-only text viewers beside nodes (``node_text``).
 - ``perspective_tools``: the perspective language (``VOCABULARY``), use, change, turn and
   frame, the trail and going back.
 - ``perspective_file_tools``: saved perspectives (list, read, save). They are files, so over
@@ -23,6 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from graphkit_core.model import Graph, Node
+from graphkit_core.node_text import NodeText, TextState, TextUnavailable
 from graphkit_core.perspective import (
     VIEWPOINTS,
     VOCABULARY,
@@ -80,6 +82,10 @@ class View(Protocol):
     def pivot(self, yaw: float = 0.0, pitch: float = 0.0) -> bool: ...
     def frame(self, *node_ids: str) -> None: ...
     def back(self, steps: int = 1) -> Any: ...
+    def text_state(self, node_id: str) -> TextState: ...
+    def node_text(self, node_id: str) -> NodeText: ...
+    def show_text(self, *node_ids: str) -> dict[str, str]: ...  # id -> why not, for those not
+    def hide_text(self, *node_ids: str) -> None: ...  # none given: every viewer
 
 
 def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
@@ -125,6 +131,21 @@ def graph_tools(view: View) -> list[ToolSpec]:
     def query(name: str, params: dict[str, Any] | None = None) -> list[str]:
         return view.query(name, **(params or {}))
 
+    def read_text(node_id: str) -> dict[str, Any]:
+        state = view.text_state(node_id)
+        if not state.available:
+            raise TextUnavailable(state.reason or f"{node_id}: this node has no text")
+        t = view.node_text(node_id)
+        return {"where": t.where, "lines": t.lines, "markdown": t.markdown}
+
+    def show_text(node_ids: list[str]) -> dict[str, Any]:
+        refused = view.show_text(*node_ids)
+        return {"shown": [i for i in node_ids if i not in refused], "not_shown": refused}
+
+    def hide_text(node_ids: list[str] | None = None) -> str:
+        view.hide_text(*(node_ids or []))
+        return "hidden"
+
     return grouped(
         "graph",
         [
@@ -164,6 +185,26 @@ def graph_tools(view: View) -> list[ToolSpec]:
                 "Run one of the source's named queries (see describe_view) and show the result.",
                 query,
                 _obj({"name": {"type": "string"}, "params": {"type": "object"}}, ["name"]),
+            ),
+            ToolSpec(
+                "read_text",
+                "A shown node's text as Markdown (e.g. a function's source, numbered, at the "
+                "revision the graph was read at). Most nodes have none.",
+                read_text,
+                _obj({"node_id": NODE_ID}, ["node_id"]),
+            ),
+            ToolSpec(
+                "show_text",
+                "Open a read-only text viewer beside each of these nodes, so the user sees their "
+                "text in the graph; not_shown says why for nodes without text.",
+                show_text,
+                _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
+            ),
+            ToolSpec(
+                "hide_text",
+                "Close the text viewers of these nodes (none given: all of them).",
+                hide_text,
+                _obj({"node_ids": {"type": "array", "items": NODE_ID}}),
             ),
         ],
     )

@@ -30,6 +30,14 @@ without code. Read with ``load_mapping(path)``; every problem is reported with i
     WITH collect(DISTINCT p) + collect(DISTINCT m) AS ns
     UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
 
+    [text]                               # optional: nodes with source text (text viewer)
+    types = ["Function"]                 # node types (default: any with a file and a line)
+    file = "file"                        # property names (these are the defaults)
+    line = "line"
+    end = "end"
+    project = "project"                  # picks the checkout (sources.toml: checkouts)
+    revision = "MATCH (r:Run {project: $project}) RETURN r.rev AS rev"   # read at
+
     [write]                              # optional: label -> properties that may be set.
     Person = ["born"]                    # Off unless the source is also opened writable.
 """
@@ -42,7 +50,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.sources.neo4j import EdgeMap, LabelMap, NamedQuery, Neo4jMapping
+from graphkit_core.node_text import SourceFields
+from graphkit_core.sources.neo4j import EdgeMap, LabelMap, NamedQuery, Neo4jMapping, TextMap
 from graphkit_core.sources.protocol import QuerySpec
 
 FORMAT = "qt-graphkit/neo4j-mapping/1"
@@ -56,7 +65,9 @@ TOP = {
     "queries",
     "write",
     "defaults",
+    "text",
 }
+TEXT = {"types", "file", "line", "end", "project", "revision"}
 LABEL = {"label", "type", "key", "text", "color"}
 REL = {"relationship", "type", "title", "color"}
 QUERY = {"name", "title", "params", "doc", "cypher"}
@@ -86,6 +97,8 @@ def _check(where: str, data: Any, allowed: set[str], required: set[str]) -> None
             "queries",
             "write",
             "defaults",
+            "text",
+            "types",
         } and not isinstance(v, str):
             raise MappingError(f"{where}.{k}: expected a string")
 
@@ -144,6 +157,20 @@ def mapping_from_dict(data: Mapping[str, Any], where: str = "mapping") -> Neo4jM
         for k, v in defaults.items()
     ):
         raise MappingError(f"{where}: defaults: expected name = string, number or boolean")
+    text = None
+    if "text" in data:
+        d = data["text"]
+        _check(f"{where}: text", d, TEXT, set())
+        types = d.get("types", [])
+        if not (isinstance(types, list) and all(isinstance(x, str) for x in types)):
+            raise MappingError(f"{where}: text.types: expected a list of node types")
+        known = {m.type for m in labels}
+        if unknown := sorted(set(types) - known):
+            raise MappingError(f"{where}: text.types: not node types of this mapping: {unknown}")
+        if "revision" in d and not re.search(r"\bRETURN\b.*\brev\b", d["revision"], re.S | re.I):
+            raise MappingError(f"{where}: text.revision must return the revision as column rev")
+        names = {k: d[k] for k in ("file", "line", "end", "project") if k in d}
+        text = TextMap(SourceFields(frozenset(types), **names), d.get("revision", "").strip())
     try:
         return Neo4jMapping(
             name=data["name"],
@@ -154,6 +181,7 @@ def mapping_from_dict(data: Mapping[str, Any], where: str = "mapping") -> Neo4jM
             hidden_properties=frozenset(data.get("hidden_properties", ())),
             write={k: frozenset(v) for k, v in write.items()},
             defaults=dict(defaults),
+            text=text,
         )
     except ValueError as exc:
         raise MappingError(f"{where}: {exc}") from exc
