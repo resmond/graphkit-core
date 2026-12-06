@@ -314,3 +314,23 @@ def test_mcp_bridge_reports_a_core_that_cannot_start(tmp_path, monkeypatch):
         }
     )["result"]
     assert status["isError"] and "path too long" in status["content"][0]["text"]
+
+
+def test_a_picture_travels_as_an_image():
+    from graphkit_core.claude_chat.backend import _result
+    from graphkit_core.rpc.mcp import _content
+    from graphkit_core.tools import Picture
+
+    snap = ToolSpec("snap", "a picture", lambda: Picture(b"\x89PNG", note="the view"))
+    d = Dispatcher(
+        TOKEN, lambda: [snap], offered=lambda spec, who: True, info=lambda: {"app": "test"}
+    )
+    out = _ask(d, _hello(d), "tools.call", name="snap", args={})["result"]
+    assert out["content"] == "the view"
+    assert out["images"] == [{"media_type": "image/png", "data": "iVBORw=="}]
+    mcp = _content(out["content"], False, out["images"])["content"]
+    assert mcp[1] == {"type": "image", "data": "iVBORw==", "mimeType": "image/png"}
+    claude = _result("t1", "the view", False, [("image/png", "iVBORw==")])["content"]
+    assert claude[0] == {"type": "text", "text": "the view"}
+    assert claude[1]["source"] == {"type": "base64", "media_type": "image/png", "data": "iVBORw=="}
+    assert _result("t1", "plain", False)["content"] == "plain"
