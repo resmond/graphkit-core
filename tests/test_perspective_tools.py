@@ -133,7 +133,8 @@ class FakeView:
         self.selected = list(ids)
         self._record("select", ids=list(ids))
 
-    def use(self, perspective, **params):
+    def use(self, perspective, *, fetch=True, **params):
+        self.fetched = fetch
         if isinstance(perspective, dict):
             perspective = parse(perspective)
         self.perspective = perspective.bind(**params) if perspective else None
@@ -212,7 +213,10 @@ def test_a_conversation_through_the_tools(tools):
         "change_perspective",
         set_sections={"arrangement": {"x": {"rank": "CALLS"}, "z": {"band": "file"}}},
     )
-    assert got["planes"] == {"xz": "rank CALLS / band file"}
+    assert got["planes"] == {"xz": "rank CALLS / band file"} and view.fetched is False
+    call(t, "change_perspective", set_sections={"selection": {"query": "callers"}})
+    assert view.fetched is True
+    call(t, "change_perspective", remove_sections=["selection"])
     assert call(t, "turn_view", viewpoint="face-zy") == {"camera": {"viewpoint": "face-zy"}}
     call(t, "turn_view", yaw=-90)
     assert view.camera.viewpoint == "face-xy"
@@ -220,13 +224,13 @@ def test_a_conversation_through_the_tools(tools):
     assert bad.is_error and "rules[1].colour: not a node channel" in bad.content
     assert call(t, "save_perspective", name="Calls", tags=["demo"]) == {
         "saved": "calls.toml",
-        "steps_in_trail": 5,  # select, use, change, two turns
+        "steps_in_trail": 7,  # select, use, three changes, two turns
     }
     assert call(t, "list_perspectives")[0]["tags"] == ["demo"]
     back = call(t, "trail_back", steps=2)  # before the two turns
-    assert back["perspective"]["camera"] == {"viewpoint": "face-xy"} and len(view.trail) == 3
+    assert back["perspective"]["camera"] == {"viewpoint": "face-xy"} and len(view.trail) == 5
     trail = call(t, "describe_perspective")["trail"]
-    assert [s["op"] for s in trail] == ["select", "use", "use"]
+    assert [s["op"] for s in trail] == ["select", "use", "use", "use", "use"]
     call(t, "use_perspective", saved="calls")
     assert view.perspective.tags == ("demo",)
     call(t, "use_perspective")
