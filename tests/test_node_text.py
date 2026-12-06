@@ -176,7 +176,8 @@ class TextView:
     def node_text(self, node_id):
         return self.text.text(self.graph.node(node_id))
 
-    def show_text(self, *ids):
+    def show_text(self, *ids, inside=None):
+        self.inside = inside
         refused = {}
         for i in ids:
             s = self.text_state(i)
@@ -202,6 +203,9 @@ def test_text_tools(repo):
     assert t.call("read_text", {"node_id": "plain"}).is_error
     got = json.loads(t.call("show_text", {"node_ids": ["Function:b", "plain"]}).content)
     assert got == {"shown": ["Function:b"], "not_shown": {"plain": "no text"}}
+    assert view.inside is None
+    t.call("show_text", {"node_ids": ["Function:b"], "inside": True})
+    assert view.inside is True
     t.call("hide_text", {})
     assert view.open == []
 

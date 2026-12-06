@@ -86,7 +86,9 @@ class View(Protocol):
     def back(self, steps: int = 1) -> Any: ...
     def text_state(self, node_id: str) -> TextState: ...
     def node_text(self, node_id: str) -> NodeText: ...
-    def show_text(self, *node_ids: str) -> dict[str, str]: ...  # id -> why not, for those not
+    def show_text(  # id -> why not, for those not; inside: in the node, not beside it
+        self, *node_ids: str, inside: bool | None = None
+    ) -> dict[str, str]: ...
     def hide_text(self, *node_ids: str) -> None: ...  # none given: every viewer
     def screenshot(self, max_side: int = 1280) -> bytes: ...  # the view as PNG
 
@@ -141,8 +143,8 @@ def graph_tools(view: View) -> list[ToolSpec]:
         t = view.node_text(node_id)
         return {"where": t.where, "lines": t.lines, "markdown": t.markdown}
 
-    def show_text(node_ids: list[str]) -> dict[str, Any]:
-        refused = view.show_text(*node_ids)
+    def show_text(node_ids: list[str], inside: bool | None = None) -> dict[str, Any]:
+        refused = view.show_text(*node_ids, **({} if inside is None else {"inside": inside}))
         return {"shown": [i for i in node_ids if i not in refused], "not_shown": refused}
 
     def hide_text(node_ids: list[str] | None = None) -> str:
@@ -212,9 +214,17 @@ def graph_tools(view: View) -> list[ToolSpec]:
                 ToolSpec(
                     "show_text",
                     "Open a read-only text viewer beside each of these nodes, so the user sees "
-                    "their text in the graph; not_shown says why for nodes without text.",
+                    "their text in the graph; not_shown says why for nodes without text. "
+                    "inside: true draws the text in the node itself, false beside it (left "
+                    "out: the user's choice).",
                     show_text,
-                    _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
+                    _obj(
+                        {
+                            "node_ids": {"type": "array", "items": NODE_ID},
+                            "inside": {"type": "boolean"},
+                        },
+                        ["node_ids"],
+                    ),
                 ),
                 ToolSpec(
                     "hide_text",
