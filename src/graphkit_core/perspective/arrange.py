@@ -197,9 +197,17 @@ def _labels(
     out: list[Label] = []
     for a, axis in arrangement.axes.items():
         # labels stand outside the nodes: bands of the spread axis to the side, other steps above
-        side = wrap[0] if a == s else s
+        # bands of the spread axis stand back along every other axis (beside the rows from
+        # any side); other axes' steps stand above the nodes, along the spread axis
+        # each other axis has its own row of steps (x nearest), its title a row above
         base = list(low)
-        base[k[side]] -= (1.0 if a == s else 1.5) * pitch[side]
+        row = (
+            1.5 + 0.9 * [b for b in AXES if b in arrangement.axes and b != s].index(a) * 2
+            if a != s
+            else 1.0
+        )
+        for side in wrap if a == s else [s]:
+            base[k[side]] -= row * pitch[side]
         names: list[str] = []
         if axis.kind == "band":
             names = band_names(axis, graph, ids)
@@ -209,8 +217,10 @@ def _labels(
             p[k[a]] = place * pitch[a]
             out.append(Label(text, (p[0], p[1], p[2]), a))
         p = list(base)
-        p[k[a]] = high[k[a]] + pitch[a]
-        if a == s:
-            p[k[side]] = base[k[side]]
+        if a == s:  # beyond the last band
+            p[k[a]] = high[k[a]] + pitch[a]
+        else:  # mid-axis, a row above its steps
+            p[k[a]] = (low[k[a]] + high[k[a]]) / 2
+            p[k[s]] -= 0.9 * pitch[s]
         out.append(Label(f"{a}: {axis.describe()}", (p[0], p[1], p[2]), a, "title"))
     return out
