@@ -30,6 +30,13 @@ asks the app for node ids (``present.input``). The app's events of note come bac
 ``events.selection`` and ``events.query`` become prompt context (``editor_focus``),
 ``events.input`` fills the field. ``session.state`` says whether the graph is there (``graph``).
 
+**Perspectives (D25 step 5).** The app reports the perspective it shows after each step of its
+trail (``events.perspective``, the file form with the camera). The core keeps the last one:
+``session.state`` names it, the Perspectives panel shows it above the saved perspectives, and
+``save_perspective`` saves it (saved perspectives are files: the core is their one writer
+over the bridge). A saved perspective's ``show`` action sends ``present.perspective``. Over the
+bridge, the tools that change the view (``use_perspective``, ``turn_view``...) go to the app.
+
 **One per repository.** A lock file (named after the work items directory) makes a second
 start find the first and exit, printing where it listens. So every VS Code window on the
 repository, and Claude Code's bridge, share one core and one writer.
@@ -65,14 +72,17 @@ from pathlib import Path
 from typing import IO, Any
 
 from graphkit_core import source_config, tool_profiles
+from graphkit_core.graph_tools import perspective_file_tools
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
 from graphkit_core.job_builder.scan import Facts
 from graphkit_core.job_builder.tools import draft_tools, part_tools
+from graphkit_core.perspective import Perspective, PerspectiveError, PerspectiveStore, parse
 from graphkit_core.presenter import PresenterLink
 from graphkit_core.projection import builder as job_panel
 from graphkit_core.projection.builder import BuilderPanel, Graph, JobBuilder
 from graphkit_core.projection.capture import capture_call, capture_form, target_form
 from graphkit_core.projection.forms import Form
+from graphkit_core.projection.perspectives import PerspectivesPanel
 from graphkit_core.projection.session import SessionState, directory_key
 from graphkit_core.projection.work_items import WorkItemsPanel
 from graphkit_core.rpc import discovery
@@ -92,6 +102,7 @@ WORK_ITEM_WRITES = frozenset({"create_work_item", "save_iteration", "revise_char
 MATERIAL_WRITES = frozenset({"add_material", "import_material", "annotate_materials"})
 PART_WRITES = frozenset({"save_part"})
 VIEW_WRITES = frozenset({"publish_view"})
+PERSPECTIVE_WRITES = frozenset({"save_perspective"})
 log = logging.getLogger("graphkit_core.sidecar")
 MADE_WITH = {"host-agent": "Claude Code (MCP bridge)", "agent": "a model (editor link)"}
 
@@ -113,12 +124,19 @@ class Core:
         self.builder = JobBuilder(self.store, self.catalog, self.facts, self.session, self.author)
         # qt-graphkit-app as the presenter (B5), when it runs; started by serve()
         self.presenter = PresenterLink(self.work_items_dir, self.presented, self.presenter_state)
+        self.shown: dict[str, Any] | None = None  # the app's last events.perspective
         self.panels: dict[str, Any] = {
             WorkItemsPanel.id: WorkItemsPanel(
                 self.store, lambda: Materials(self.work_items_dir), self.session, self.builder.open
             ),
             BuilderPanel.id: BuilderPanel(
                 self.builder, Graph(lambda: self.presenter.connected, self.presenter.send)
+            ),
+            PerspectivesPanel.id: PerspectivesPanel(
+                self.perspectives,
+                lambda: self.shown,
+                lambda: self.presenter.connected,
+                self.presenter.send,
             ),
         }
         self.views = Views(lambda: self.work_items_dir)
@@ -135,6 +153,7 @@ class Core:
                 self.builder.states,
             ),
             *view_tools(lambda: self.views, self.author, self.made_with),
+            *perspective_file_tools(self.perspectives, self.shown_perspective, self.shown_steps),
             self.focus.spec(),
         ]
         self.dispatcher = Dispatcher(
@@ -158,6 +177,25 @@ class Core:
     # ---- what the tools need -----------------------------------------------------------------
     def store(self) -> WorkItemStore:
         return WorkItemStore(self.work_items_dir)
+
+    def perspectives(self) -> PerspectiveStore:
+        return PerspectiveStore(self.work_items_dir / "perspectives")
+
+    def shown_perspective(self) -> tuple[Perspective | None, None]:
+        """What the app last reported showing (its camera is in the file form)."""
+        p = (self.shown or {}).get("perspective") if self.presenter.connected else None
+        if not isinstance(p, dict):
+            return None, None
+        try:
+            return parse(p), None
+        except PerspectiveError as exc:
+            raise RuntimeError(
+                f"the app reported a perspective that does not read: {exc}"
+            ) from None
+
+    def shown_steps(self) -> int:
+        steps = (self.shown or {}).get("steps", 0)
+        return steps if isinstance(steps, int) else 0
 
     def author(self) -> str:
         return self.settings.author or getpass.getuser()
@@ -215,6 +253,7 @@ class Core:
             "target": target,
             "target_title": title,
             "graph": self.presenter.connected,
+            "perspective": self.shown_name(),
             "job": self.job_state(),
         }
 
@@ -357,9 +396,18 @@ class Core:
                     log.info("events.input refused: %s", exc)
                     return
                 self.focus.note("graph input", what)
+            elif method == "events.perspective":
+                self.shown = dict(params)
+                name = self.shown_name()
+                self.focus.note("graph perspective", name or "the plain look")
+                self.session.bump()  # the Perspectives panel shows it
             elif method == "events.query":
                 ok = "ok" if params.get("ok") else f"failed: {params.get('error', '')}"
                 self.focus.note("graph query", f"{params.get('query', '')}: {ok}")
+
+    def shown_name(self) -> str | None:
+        p = (self.shown or {}).get("perspective") if self.presenter.connected else None
+        return str(p.get("name", "")) if isinstance(p, dict) else None
 
     def presenter_state(self, connected: bool) -> None:
         self.focus.note("graph", "qt-graphkit-app " + ("connected" if connected else "closed"))
@@ -407,7 +455,7 @@ class Core:
             )
         if outcome.is_error:
             return
-        if name in WORK_ITEM_WRITES | MATERIAL_WRITES:
+        if name in WORK_ITEM_WRITES | MATERIAL_WRITES | PERSPECTIVE_WRITES:
             self.session.bump()
         if self.server is None:
             return

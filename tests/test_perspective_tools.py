@@ -6,7 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from graphkit_core.graph_tools import edited, graph_tools, perspective_tools
+from graphkit_core.graph_tools import (
+    edited,
+    graph_tools,
+    perspective_file_tools,
+    perspective_tools,
+)
 from graphkit_core.model import Edge, Graph, Node
 from graphkit_core.perspective import (
     Camera,
@@ -92,14 +97,20 @@ def test_store_saves_lists_and_loads(tmp_path):
 
 def test_trail_records_and_goes_back():
     trail = Trail(limit=3)
+    heard = []
+    stop = trail.subscribe(heard.append)
     for i in range(4):
         trail.record("pivot", {"yaw": i}, ["a"], {"name": f"p{i}"})
     assert [s.args["yaw"] for s in trail.steps] == [1, 2, 3]  # the oldest dropped off
     assert trail.describe(2)[0]["step"] == 2 and trail.describe(2)[-1]["perspective"] == "p3"
     assert trail.back().perspective == {"name": "p2"}
     assert trail.back(2) is None and len(trail) == 0
+    assert len(heard) == 6 and heard[-1] is None and heard[-2].perspective == {"name": "p2"}
     with pytest.raises(ValueError, match="only 0 steps"):
         trail.back()
+    stop()
+    trail.record("x")
+    assert len(heard) == 6  # no longer listening
 
 
 def test_edits_name_the_key_at_fault():
@@ -180,7 +191,10 @@ def tools(tmp_path):
     g.add_edge(Edge("e1", "CALLS", "a", "b"))
     view = FakeView(g)
     store = PerspectiveStore(tmp_path)
-    return view, DirectTools(graph_tools(view) + perspective_tools(view, lambda: store))
+    files = perspective_file_tools(
+        lambda: store, lambda: (view.perspective, view.camera), lambda: len(view.trail)
+    )
+    return view, DirectTools(graph_tools(view) + perspective_tools(view, lambda: store) + files)
 
 
 def call(tools, tool, **args):
@@ -191,7 +205,7 @@ def call(tools, tool, **args):
 
 def test_a_conversation_through_the_tools(tools):
     view, t = tools
-    assert {s.group for s in t.specs} == {"graph", "perspective"}
+    assert {s.group for s in t.specs} == {"graph", "perspective", "perspective-files"}
     assert [s.name for s in t.specs if s.needs_approval] == ["save_perspective"]
     assert "node_channels" in call(t, "perspective_vocabulary")
     assert call(t, "describe_perspective") == {"perspective": None, "trail": []}
@@ -227,6 +241,7 @@ def test_a_conversation_through_the_tools(tools):
         "steps_in_trail": 7,  # select, use, three changes, two turns
     }
     assert call(t, "list_perspectives")[0]["tags"] == ["demo"]
+    assert call(t, "read_perspective", name="calls")["camera"] == {"viewpoint": "face-xy"}
     back = call(t, "trail_back", steps=2)  # before the two turns
     assert back["perspective"]["camera"] == {"viewpoint": "face-xy"} and len(view.trail) == 5
     trail = call(t, "describe_perspective")["trail"]

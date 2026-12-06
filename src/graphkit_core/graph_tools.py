@@ -7,7 +7,10 @@ in its trail.
 
 - ``graph_tools``: describe the view, show, expand, select, read a node, run a named query.
 - ``perspective_tools``: the perspective language (``VOCABULARY``), use, change, turn and
-  frame, the trail and going back, saved perspectives.
+  frame, the trail and going back.
+- ``perspective_file_tools``: saved perspectives (list, read, save). They are files, so over
+  the MCP bridge graphkit-core serves them (group ``perspective-files``, one writer); it saves
+  what the app last reported showing (``events.perspective``).
 
 ``PERSPECTIVE_PROMPT`` tells a model how to use the second group; a host adds it to its
 system prompt.
@@ -270,21 +273,6 @@ def perspective_tools(
         view.back(steps)
         return {**summary(view), "trail": view.trail.describe(5)}
 
-    def list_perspectives() -> list[dict[str, Any]]:
-        s = store()
-        return s.entries() if s is not None else []
-
-    def save_perspective(
-        name: str, description: str = "", tags: list[str] | None = None, overwrite: bool = False
-    ) -> dict[str, Any]:
-        s = store()
-        if s is None:
-            raise RuntimeError("no place for saved perspectives is set")
-        if view.perspective is None:
-            raise RuntimeError("no perspective in use: nothing to save")
-        path = s.save(view.perspective, view.camera, name, description or None, tags, overwrite)
-        return {"saved": path.name, "steps_in_trail": len(view.trail)}
-
     params = {"type": "object", "description": "Values for the perspective's parameters."}
     sections = {
         "type": "object",
@@ -372,6 +360,43 @@ def perspective_tools(
                 trail_back,
                 _obj({"steps": {"type": "integer", "minimum": 1}}),
             ),
+        ],
+    )
+
+
+def perspective_file_tools(
+    store: Callable[[], PerspectiveStore | None],
+    current: Callable[[], tuple[Perspective | None, Camera | None]],
+    steps: Callable[[], int] = lambda: 0,
+) -> list[ToolSpec]:
+    """Saved perspectives. ``current`` gives the perspective shown now and the camera; the app
+    reads its view, graphkit-core what the app last reported."""
+
+    def _store() -> PerspectiveStore:
+        s = store()
+        if s is None:
+            raise RuntimeError("no place for saved perspectives is set")
+        return s
+
+    def list_perspectives() -> list[dict[str, Any]]:
+        s = store()
+        return s.entries() if s is not None else []
+
+    def read_perspective(name: str) -> dict[str, Any]:
+        return to_dict(_store().load(name))
+
+    def save_perspective(
+        name: str, description: str = "", tags: list[str] | None = None, overwrite: bool = False
+    ) -> dict[str, Any]:
+        perspective, camera = current()
+        if perspective is None:
+            raise RuntimeError("no perspective is shown: nothing to save")
+        path = _store().save(perspective, camera, name, description or None, tags, overwrite)
+        return {"saved": path.name, "steps_in_trail": steps()}
+
+    return grouped(
+        "perspective-files",
+        [
             ToolSpec(
                 "list_perspectives",
                 "The saved perspectives: file name, name, description, tags.",
@@ -379,9 +404,15 @@ def perspective_tools(
                 _obj({}),
             ),
             ToolSpec(
+                "read_perspective",
+                "A saved perspective in its file form (an object use_perspective takes).",
+                read_perspective,
+                _obj({"name": {"type": "string", "description": "Its file name."}}, ["name"]),
+            ),
+            ToolSpec(
                 "save_perspective",
-                "Save the perspective in use, with the camera where the view is turned, under "
-                "a name, description and tags. The user approves it.",
+                "Save the perspective shown in the graph view, with the camera where the view "
+                "is turned, under a name, description and tags. The user approves it.",
                 save_perspective,
                 _obj(
                     {

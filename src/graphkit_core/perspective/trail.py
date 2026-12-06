@@ -12,7 +12,7 @@ not which nodes are loaded: those come from the source and are fetched again on 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -47,6 +47,18 @@ class Trail:
     def __init__(self, limit: int = LIMIT) -> None:
         self.limit = limit
         self._steps: list[Step] = []
+        self._listeners: list[Callable[[Step | None], None]] = []
+
+    def subscribe(self, callback: Callable[[Step | None], None]) -> Callable[[], None]:
+        """Call ``callback(last step)`` after every step and every going back (None: the trail
+        is empty). Returns a function that unsubscribes."""
+        self._listeners.append(callback)
+        return lambda: self._listeners.remove(callback) if callback in self._listeners else None
+
+    def _tell(self) -> None:
+        last = self._steps[-1] if self._steps else None
+        for callback in list(self._listeners):
+            callback(last)
 
     @property
     def steps(self) -> Sequence[Step]:
@@ -71,6 +83,7 @@ class Trail:
         )
         self._steps.append(step)
         del self._steps[: max(0, len(self._steps) - self.limit)]
+        self._tell()
         return step
 
     def back(self, steps: int = 1) -> Step | None:
@@ -81,6 +94,7 @@ class Trail:
         if steps > len(self._steps):
             raise ValueError(f"the trail has only {len(self._steps)} steps")
         del self._steps[len(self._steps) - steps :]
+        self._tell()
         return self._steps[-1] if self._steps else None
 
     def clear(self) -> None:

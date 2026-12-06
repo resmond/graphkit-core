@@ -7,10 +7,12 @@ where; the core looks every ``poll`` seconds) and:
 - sends ``present.*``, which the app shows without keeping any builder state:
   ``present.query`` (run a named query of a source), ``present.select`` (select and frame
   nodes, with no ``events.selection`` echoed back), ``present.input`` (the next selection,
-  confirmed in the app, fills a field), ``present.clear``; and ``editor.focus``, what the person
-  selected in the editor, for the app's own chat;
+  confirmed in the app, fills a field), ``present.clear``, ``present.perspective`` (show the
+  graph under a perspective, given in its file form) and ``present.camera`` (turn the view);
+  and ``editor.focus``, what the person selected in the editor, for the app's own chat;
 - hears ``events.*`` notifications, only events of note: ``events.selection`` (coalesced by the
-  app), ``events.input`` (the answer to ``present.input``) and ``events.closing``.
+  app), ``events.input`` (the answer to ``present.input``), ``events.perspective`` (the
+  perspective shown, after a step of the trail; coalesced) and ``events.closing``.
 
 Nothing here requires the app: without it every ``send`` is dropped and ``connected`` is false.
 Sends go out on one worker thread, in order, so an event from an editor never waits for the app.
@@ -29,7 +31,14 @@ from graphkit_core.rpc import discovery
 from graphkit_core.rpc.peer import Peer
 
 log = logging.getLogger("graphkit_core.presenter")
-PRESENT = ("present.query", "present.select", "present.input", "present.clear")
+PRESENT = (
+    "present.query",
+    "present.select",
+    "present.input",
+    "present.clear",
+    "present.perspective",
+    "present.camera",
+)
 
 
 class PresenterLink:

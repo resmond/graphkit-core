@@ -173,6 +173,7 @@ def test_over_the_link(core, repo):
             "target": pad,
             "target_title": "Pad crash",
             "graph": False,
+            "perspective": None,
             "job": None,
         }
         sel = c.call("events.select", panel="workItems", node=f"charter:{pad}")

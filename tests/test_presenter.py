@@ -29,6 +29,8 @@ class FakeApp:
             "present.select",
             "present.input",
             "present.clear",
+            "present.perspective",
+            "present.camera",
             "editor.focus",
         ):
             d.add_method(m, lambda p, m=m: self._record(m, p))
@@ -144,3 +146,44 @@ def test_peer_survives_an_app_that_goes_away(tmp_path, monkeypatch):
     wait(lambda: states == [True, False])
     assert not link.connected
     link.stop()
+
+
+def test_perspectives_shown_saved_and_presented(setup):
+    """D25 step 5: the app reports what it shows, the core saves it and presents saved ones."""
+    core, app, _ = setup
+    app.server.start()
+    core.presenter.start()
+    wait(lambda: core.presenter.connected)
+    shown = {
+        "name": "calls",
+        "arrangement": {"x": {"rank": "CALLS"}},
+        "camera": {"viewpoint": "face-zy"},
+        "rules": [{"match": {"type": "Function"}, "form": "dot"}],
+    }
+    with Client(core.server.socket_name, core.dispatcher.token, timeout=5) as c:
+        empty = c.call("describe.tree", panel="perspectives")["nodes"]
+        assert [n["id"] for n in empty] == ["none"]  # nothing reported, nothing saved
+        version = core.session.version
+        app.server.notify("events.perspective", {"perspective": shown, "steps": 4})
+        wait(lambda: core.session.version > version)
+        assert core.state({})["perspective"] == "calls"
+        rows = c.call("describe.tree", panel="perspectives")["nodes"]
+        assert rows[0]["label"] == "Shown: calls" and rows[0]["description"] == "face-zy"
+        # save_perspective is the core's (one writer), and saves what the app shows
+        tools = {t["name"]: t for t in c.call("tools.list", initiator="user")}
+        assert tools["save_perspective"]["group"] == "perspective-files"
+        saved = c.tool("save_perspective", {"name": "Calls side", "tags": ["t"]}, initiator="user")
+        assert json.loads(saved["content"]) == {"saved": "calls-side.toml", "steps_in_trail": 4}
+        rows = c.call("describe.tree", panel="perspectives")["nodes"]
+        row = next(n for n in rows if n["id"] == "saved:calls-side")
+        assert row["label"] == "Calls side" and row["open"].endswith("calls-side.toml")
+        assert [a["id"] for a in row["actions"]] == ["show"]
+        out = c.call("events.action", panel="perspectives", node="saved:calls-side", action="show")
+        assert out["message"] == "Showing Calls side in the graph"
+        sent = app.wait_for("present.perspective")["perspective"]
+        assert sent["name"] == "Calls side" and sent["camera"] == {"viewpoint": "face-zy"}
+        read = c.tool("read_perspective", {"name": "calls-side"}, initiator="user")
+        assert json.loads(read["content"])["tags"] == ["t"]
+    app.server.stop()
+    wait(lambda: not core.presenter.connected)
+    assert core.state({})["perspective"] is None  # nothing is shown without the app
