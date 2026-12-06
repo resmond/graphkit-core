@@ -146,10 +146,89 @@ def test_vocabulary_names_every_channel():
         "border_color",
         "text_color",
         "opacity",
+        "depth",
+        "scale",
+        "desaturate",
     }
-    assert "camera" in VOCABULARY["not_yet"]
+    assert "camera" in VOCABULARY["not_yet"] and "interest" not in VOCABULARY["not_yet"]
 
 
 def test_comparisons_tolerate_mixed_types(graph):
     p = parse({"name": "x", "rules": [{"match": {"where": {"file": {"gt": 3}}}, "opacity": 0.5}]})
     assert resolve(p, graph).nodes["a"].opacity == 1.0
+
+
+# ---- step 2: interest tiers and depth ------------------------------------------------------
+CHAIN = Graph()
+for n in "abcdef":
+    CHAIN.add_node(Node(n, "Function", n))
+for i, (s_, t_) in enumerate([("a", "b"), ("b", "c"), ("c", "d")]):
+    CHAIN.add_edge(Edge(f"c{i}", "CALLS", s_, t_))
+CHAIN.add_edge(Edge("u1", "USES_TYPE", "a", "e"))
+
+TIERED = {
+    "name": "tiers",
+    "params": {"target": "a"},
+    "interest": {"focus": "{target}", "follow": ["CALLS"], "direction": "out", "context": 1},
+    "rules": [
+        {"match": {"tier": "focus"}, "form": "card"},
+        {"match": {"tier": "background"}, "form": "dot", "opacity": 0.3, "scale": 0.5},
+        {"match": {"tier": ["context", "background"]}, "desaturate": 0.6},
+    ],
+}
+
+
+def test_tiers_from_a_focus():
+    looks = resolve(parse(TIERED).bind(), CHAIN)
+    n = looks.nodes
+    assert looks.focus == ("a",)
+    assert (n["a"].tier, n["a"].distance, n["a"].depth, n["a"].form) == ("focus", 0, 0.0, "card")
+    assert (n["b"].tier, n["b"].distance, n["b"].depth) == ("context", 1, 0.5)
+    assert (n["c"].tier, n["c"].distance) == ("background", 2)
+    assert n["c"].form == "dot" and n["c"].scale == 0.5 and n["c"].depth == 1.0
+    # e is reached only over USES_TYPE (not followed); f not at all: background, no distance
+    assert (n["e"].tier, n["e"].distance) == ("background", None)
+    assert n["b"].desaturate == 0.6 and n["a"].desaturate == 0.0
+    assert looks.edges["c1"].opacity == 0.3  # b -> c: as faint as c
+
+
+def test_parameter_moves_the_focus():
+    looks = resolve(parse(TIERED).bind(target="c"), CHAIN)
+    assert looks.focus == ("c",) and looks.nodes["d"].tier == "context"
+    assert looks.nodes["a"].tier == "background"  # out-edges only: a is upstream
+
+
+def test_focus_on_the_selection_and_without_one():
+    p = parse({"name": "sel", "interest": {}, "rules": [{"match": {"tier": "focus"}, "scale": 2}]})
+    assert p.uses_selection
+    looks = resolve(p.bind(), CHAIN, selected=["b"])
+    assert looks.nodes["b"].tier == "focus" and looks.nodes["a"].tier == "context"
+    assert looks.nodes["d"].tier == "context"  # both directions, within 2 steps
+    assert looks.nodes["f"].tier == "background"
+    nothing = resolve(p.bind(), CHAIN)  # no focus: nothing pushed back
+    assert {lk.tier for lk in nothing.nodes.values()} == {"context"}
+
+
+def test_distances_walk_both_ways_by_default():
+    from graphkit_core.perspective import Interest, distances
+
+    assert distances(CHAIN, Interest(), ["c"]) == {"c": 0, "b": 1, "d": 1, "a": 2, "e": 3}
+
+
+@pytest.mark.parametrize(
+    "data, where",
+    [
+        ({"name": "x", "rules": [{"match": {"tier": "focus"}, "scale": 1}]}, "needs an"),
+        ({"name": "x", "interest": {"near": 1}}, "interest.near: unknown"),
+        ({"name": "x", "interest": {"direction": "up"}}, "interest.direction: one of"),
+        ({"name": "x", "interest": {"context": -1}}, "interest.context: a whole number"),
+        (
+            {"name": "x", "interest": {}, "rules": [{"match": {"tier": "near"}, "scale": 1}]},
+            "tiers are",
+        ),
+        ({"name": "x", "rules": [{"scale": 3}]}, "0.25 to 2.0"),
+    ],
+)
+def test_interest_errors(data, where):
+    with pytest.raises(PerspectiveError, match=where):
+        parse(data)

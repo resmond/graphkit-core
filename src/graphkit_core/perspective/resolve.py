@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from graphkit_core.model import Edge, Graph, Node, TypeRegistry
-from graphkit_core.perspective.format import LINE_STYLES, Perspective, Rule
+from graphkit_core.perspective.format import LINE_STYLES, Interest, Perspective, Rule
 
 CARD_FIELDS = 4
 CARD_VALUE = 48  # characters of a value shown on a card
@@ -27,6 +27,11 @@ class NodeLook:
     border_color: str | None = None
     text_color: str | None = None
     opacity: float = 1.0
+    tier: str | None = None  # focus, context, background; None without [interest]
+    distance: int | None = None  # steps from the focus; None: unreachable or no interest
+    depth: float = 0.0  # 0 front, 1 back
+    scale: float = 1.0
+    desaturate: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,7 @@ class Looks:
     perspective: str | None
     nodes: Mapping[str, NodeLook] = field(default_factory=dict)
     edges: Mapping[str, EdgeLook] = field(default_factory=dict)
+    focus: tuple[str, ...] = ()  # the focus the tiers were measured from
 
 
 def _one_of(v: Any, actual: str) -> bool:
@@ -83,8 +89,46 @@ def _where(conds: Mapping[str, Any] | None, props: Mapping[str, Any]) -> bool:
     return all(_holds(c, props, p) for p, c in (conds or {}).items())
 
 
-def _node_matches(rule: Rule, node: Node, selected: set[str]) -> bool:
+TIER_DEPTH = {"focus": 0.0, "context": 0.5, "background": 1.0}
+
+
+def distances(graph: Graph, interest: Interest, focus: Iterable[str]) -> dict[str, int]:
+    """Steps from the focus to every node it reaches, walking ``interest.follow`` edges in
+    ``interest.direction`` (breadth first, over what the graph holds)."""
+    follow = set(interest.follow) if interest.follow is not None else None
+    nexts: dict[str, list[str]] = {}
+    for e in graph.edges.values():
+        if follow is not None and e.type not in follow:
+            continue
+        if interest.direction in ("out", "both"):
+            nexts.setdefault(e.source, []).append(e.target)
+        if interest.direction in ("in", "both"):
+            nexts.setdefault(e.target, []).append(e.source)
+    dist = {f: 0 for f in focus if f in graph}
+    frontier = list(dist)
+    while frontier:
+        step = []
+        for n in frontier:
+            for m in nexts.get(n, ()):
+                if m not in dist:
+                    dist[m] = dist[n] + 1
+                    step.append(m)
+        frontier = step
+    return dist
+
+
+def _tier(interest: Interest, has_focus: bool, d: int | None) -> str:
+    if not has_focus:
+        return "context"
+    if d == 0:
+        return "focus"
+    return "context" if d is not None and d <= interest.context else "background"
+
+
+def _node_matches(rule: Rule, node: Node, selected: set[str], tier: str | None) -> bool:
     m = rule.match
+    if "tier" in m and (tier is None or not _one_of(m["tier"], tier)):
+        return False
     if "type" in m and not _one_of(m["type"], node.type):
         return False
     if "id" in m and not _one_of(m["id"], node.id):
@@ -123,14 +167,26 @@ def resolve(
     """Every node's and edge's look under ``perspective`` (None: the types' defaults only)."""
     types = types or TypeRegistry()
     rules = perspective.rules if perspective else ()
-    chosen = set(selected)
+    chosen = list(dict.fromkeys(selected))
+    interest = perspective.interest if perspective else None
+    focus: tuple[str, ...] = ()
+    dist: dict[str, int] = {}
+    if interest is not None:
+        wanted = chosen if interest.focus == "selection" else interest.focus
+        focus = tuple(f for f in wanted if f in graph)
+        dist = distances(graph, interest, focus)
     nodes: dict[str, NodeLook] = {}
     for node in graph.nodes.values():
         t = types.node_type(node.type)
         look = NodeLook(color=t.style.get("color"))
+        tier = None
+        if interest is not None:
+            d = dist.get(node.id)
+            tier = _tier(interest, bool(focus), d)
+            look = replace(look, tier=tier, distance=d, depth=TIER_DEPTH[tier])
         fields: list[str] | None = None
         for rule in rules:
-            if rule.kind == "node" and _node_matches(rule, node, chosen):
+            if rule.kind == "node" and _node_matches(rule, node, set(chosen), tier):
                 ch = dict(rule.set)
                 if "fields" in ch:
                     fields = list(ch.pop("fields"))
@@ -148,4 +204,4 @@ def resolve(
                 look = replace(look, **rule.set)
         ends = [nodes[n].opacity for n in (edge.source, edge.target) if n in nodes]
         edges[edge.id] = replace(look, opacity=min([look.opacity, *ends]))
-    return Looks(perspective.name if perspective else None, nodes, edges)
+    return Looks(perspective.name if perspective else None, nodes, edges, focus)

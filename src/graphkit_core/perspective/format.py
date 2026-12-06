@@ -35,6 +35,8 @@ from types import MappingProxyType
 from typing import Any
 
 FORMS = ("dot", "name", "name-type", "card")
+TIERS = ("focus", "context", "background")
+DIRECTIONS = ("out", "in", "both")
 LINE_STYLES = ("solid", "dashed", "dotted")
 OPERATORS = ("in", "prefix", "contains", "exists", "ne", "gt", "ge", "lt", "le")
 _COLOR = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
@@ -48,6 +50,10 @@ NODE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "border_color": "border colour, '#rgb' or '#rrggbb'",
         "text_color": "text colour, '#rgb' or '#rrggbb'",
         "opacity": "0.0 (invisible) to 1.0 (opaque)",
+        "depth": "0.0 (front) to 1.0 (back); by default from the tier: focus 0, context 0.5, "
+        "background 1",
+        "scale": "size factor, 0.25 to 2.0",
+        "desaturate": "0.0 (full colour) to 1.0 (grey)",
     }
 )
 EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
@@ -57,14 +63,14 @@ EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "opacity": "0.0 to 1.0; an edge is never more opaque than its fainter end",
     }
 )
-NODE_MATCH = ("type", "id", "selected", "where")
+NODE_MATCH = ("type", "id", "selected", "tier", "where")
 EDGE_MATCH = ("edge", "where")
 LATER = {
-    "interest": "interest tiers come in step 2",
     "arrangement": "arrangement and relation planes come in step 3",
     "camera": "the camera comes in step 3",
 }
-TOP = ("name", "description", "tags", "params", "selection", "rules")
+TOP = ("name", "description", "tags", "params", "selection", "interest", "rules")
+INTEREST = ("focus", "follow", "direction", "context")
 
 VOCABULARY: Mapping[str, Any] = MappingProxyType(
     {
@@ -75,6 +81,7 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "type": "node type name, or a list of them",
             "id": "node id, or a list of them",
             "selected": "true: only nodes selected in the view",
+            "tier": f"interest tier, or a list of them: {', '.join(TIERS)} (needs [interest])",
             "where": "property conditions, all must hold",
         },
         "edge_match": {
@@ -85,6 +92,13 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
         + ", ".join(OPERATORS),
         "params": "defaults for '{name}' placeholders in strings; set when applying",
         "selection": "query (a named query of the source) and args",
+        "interest": {
+            "focus": "'selection' (the view's selection; the default) or a list of node ids",
+            "follow": "edge types walked from the focus (default: all)",
+            "direction": f"one of {', '.join(DIRECTIONS)} (default both)",
+            "context": "nodes within this many steps of the focus are context (default 2); "
+            "farther or unreachable ones are background; with no focus, every node is context",
+        },
         "not_yet": dict(LATER),
     }
 )
@@ -105,6 +119,17 @@ class Selection:
 
 
 @dataclass(frozen=True)
+class Interest:
+    """How interested we are in each node: its distance from the focus, walked along
+    ``follow`` edges, grouped into tiers (focus, context, background)."""
+
+    focus: str | tuple[str, ...] = "selection"
+    follow: tuple[str, ...] | None = None  # None: every edge type
+    direction: str = "both"
+    context: int = 2
+
+
+@dataclass(frozen=True)
 class Rule:
     kind: str  # "node" or "edge"
     match: Mapping[str, Any]
@@ -119,6 +144,7 @@ class Perspective:
     params: Mapping[str, Any] = field(default_factory=dict)
     selection: Selection | None = None
     rules: tuple[Rule, ...] = ()
+    interest: Interest | None = None
 
     def bind(self, **params: Any) -> Perspective:
         """This perspective with its parameters filled in ("{name}" in any string)."""
@@ -132,11 +158,22 @@ class Perspective:
         rules = tuple(
             Rule(r.kind, _subst(r.match, values), _subst(r.set, values)) for r in self.rules
         )
-        return Perspective(self.name, self.description, self.tags, values, sel, rules)
+        interest = self.interest
+        if interest is not None and interest.focus != "selection":
+            focus = _subst(list(interest.focus), values)
+            flat = [f for x in focus for f in (x if isinstance(x, list | tuple) else [x])]
+            interest = Interest(tuple(str(f) for f in flat), *_rest(interest))
+        return Perspective(self.name, self.description, self.tags, values, sel, rules, interest)
 
     @property
     def uses_selection(self) -> bool:
+        if self.interest is not None and self.interest.focus == "selection":
+            return True
         return any(r.kind == "node" and "selected" in r.match for r in self.rules)
+
+
+def _rest(i: Interest) -> tuple:
+    return i.follow, i.direction, i.context
 
 
 def _subst(value: Any, params: Mapping[str, Any]) -> Any:
@@ -182,9 +219,12 @@ def _check_color(where: str, v: Any) -> None:
 def _check_channel(where: str, kind: str, name: str, v: Any) -> None:
     if name.endswith("color") or name == "color":
         _check_color(where, v)
-    elif name == "opacity":
+    elif name in ("opacity", "depth", "desaturate"):
         if isinstance(v, bool) or not isinstance(v, int | float) or not 0 <= v <= 1:
             raise _fail(where, "a number from 0.0 to 1.0")
+    elif name == "scale":
+        if isinstance(v, bool) or not isinstance(v, int | float) or not 0.25 <= v <= 2:
+            raise _fail(where, "a number from 0.25 to 2.0")
     elif name == "form":
         if v not in FORMS:
             raise _fail(where, f"one of {', '.join(FORMS)}, not {v!r}")
@@ -209,6 +249,11 @@ def _rule(i: int, raw: Any) -> Rule:
             raise _fail(f"{at}.match.{k}", f"unknown; a {kind} rule matches on {allowed_match}")
         if k in ("type", "id", "edge"):
             _str_or_list(f"{at}.match.{k}", v)
+        elif k == "tier":
+            _str_or_list(f"{at}.match.tier", v)
+            bad = {v} - set(TIERS) if isinstance(v, str) else set(v) - set(TIERS)
+            if bad:
+                raise _fail(f"{at}.match.tier", f"tiers are {', '.join(TIERS)}, not {sorted(bad)}")
         elif k == "selected" and not isinstance(v, bool):
             raise _fail(f"{at}.match.selected", "true or false")
         elif k == "where":
@@ -259,7 +304,13 @@ def parse(data: Mapping[str, Any]) -> Perspective:
         if not isinstance(args, Mapping):
             raise _fail("selection.args", "a table")
         sel = Selection(raw["query"], MappingProxyType(dict(args)))
+    interest = _interest(data["interest"]) if "interest" in data else None
     rules = data.get("rules", [])
+    if interest is None and isinstance(rules, list):
+        for i, r in enumerate(rules):
+            if isinstance(r, Mapping) and isinstance(r.get("match"), Mapping):
+                if "tier" in r["match"]:
+                    raise _fail(f"rules[{i}].match.tier", "needs an [interest] table")
     if not isinstance(rules, list):
         raise _fail("rules", "an array of tables ([[rules]])")
     return Perspective(
@@ -269,7 +320,31 @@ def parse(data: Mapping[str, Any]) -> Perspective:
         params=MappingProxyType(dict(params)),
         selection=sel,
         rules=tuple(_rule(i, r) for i, r in enumerate(rules)),
+        interest=interest,
     )
+
+
+def _interest(raw: Any) -> Interest:
+    if not isinstance(raw, Mapping):
+        raise _fail("interest", f"a table with {', '.join(INTEREST)}")
+    for k in raw:
+        if k not in INTEREST:
+            raise _fail(f"interest.{k}", f"unknown; keys: {', '.join(INTEREST)}")
+    focus = raw.get("focus", "selection")
+    if focus != "selection":
+        _str_or_list("interest.focus", focus)
+        focus = (focus,) if isinstance(focus, str) else tuple(focus)
+    follow = raw.get("follow")
+    if follow is not None:
+        _str_or_list("interest.follow", follow)
+        follow = (follow,) if isinstance(follow, str) else tuple(follow)
+    direction = raw.get("direction", "both")
+    if direction not in DIRECTIONS:
+        raise _fail("interest.direction", f"one of {', '.join(DIRECTIONS)}, not {direction!r}")
+    context = raw.get("context", 2)
+    if isinstance(context, bool) or not isinstance(context, int) or not 0 <= context <= 10:
+        raise _fail("interest.context", "a whole number of steps, 0 to 10")
+    return Interest(focus, follow, direction, context)
 
 
 def loads(text: str) -> Perspective:

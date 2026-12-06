@@ -5,8 +5,9 @@ colours and opacity; an edge's colour, line style and opacity) on the nodes and 
 It does not depend on the renderer: ``resolve`` turns a perspective and a graph into a
 ``Looks`` (plain data), and a renderer such as qt-graphkit draws it.
 
-Step 1 of the design covers selection, rules and channels. Interest tiers, arrangement and the
-camera come in later steps; ``VOCABULARY`` says what exists now, for people and models alike.
+Steps 1-2 of the design: selection, rules and channels, and interest tiers measured from a
+focus (with depth, scale and desaturation as channels). Arrangement and the camera come later;
+``VOCABULARY`` says what exists now, for people and models alike.
 """
 
 from graphkit_core.perspective.format import (
@@ -14,7 +15,9 @@ from graphkit_core.perspective.format import (
     FORMS,
     LINE_STYLES,
     NODE_CHANNELS,
+    TIERS,
     VOCABULARY,
+    Interest,
     Perspective,
     PerspectiveError,
     Rule,
@@ -23,15 +26,17 @@ from graphkit_core.perspective.format import (
     loads,
     parse,
 )
-from graphkit_core.perspective.resolve import EdgeLook, Looks, NodeLook, resolve
+from graphkit_core.perspective.resolve import EdgeLook, Looks, NodeLook, distances, resolve
 
 __all__ = [
     "EDGE_CHANNELS",
     "FORMS",
     "LINE_STYLES",
     "NODE_CHANNELS",
+    "TIERS",
     "VOCABULARY",
     "EdgeLook",
+    "Interest",
     "Looks",
     "NodeLook",
     "Perspective",
@@ -40,6 +45,7 @@ __all__ = [
     "Selection",
     "load",
     "loads",
+    "distances",
     "parse",
     "resolve",
 ]
