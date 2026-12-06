@@ -51,7 +51,7 @@ from typing import Any
 
 from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
 from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry
-from graphkit_core.node_text import SourceText, TextProvider
+from graphkit_core.node_text import SourceText, TableText, TextProvider, Texts
 from graphkit_core.sources import GraphSource, InMemorySource, SourceDescription
 
 DEMO_TYPES = TypeRegistry(
@@ -212,9 +212,17 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
 
     def text(source: GraphSource) -> TextProvider | None:
         m = mapping()
-        if m.text is None or not checkouts:
+        if m.text is None:
             return None
-        return SourceText(checkouts, getattr(source, "revision", None), m.text.fields)
+        providers: list[TextProvider] = []
+        if checkouts:  # source text needs to know where the files are
+            providers.append(
+                SourceText(checkouts, getattr(source, "revision", None), m.text.fields)
+            )
+        rows = getattr(source, "text_rows", None)
+        if m.text.tables and rows is not None:
+            providers.append(TableText(m.text.tables, rows))
+        return Texts(providers) if providers else None
 
     return SourceEntry(factory, start_of(cfg), describe=describe, text=text)
 

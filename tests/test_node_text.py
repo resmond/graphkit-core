@@ -12,6 +12,8 @@ from graphkit_core.node_text import (
     NoText,
     SourceFields,
     SourceText,
+    TableSpec,
+    TableText,
     Texts,
     TextState,
     TextUnavailable,
@@ -155,7 +157,7 @@ def test_config_checkouts(tmp_path, repo):
 
     text = entry.text(Source())
     assert text.state(fn("b", 6, 9)).available
-    cfg.write_text(head)  # no checkout: no text
+    cfg.write_text(head)  # no checkout, and a source with no text tables: no text
     assert load_config(cfg)["cg"].text(Source()) is None
     cfg.write_text(head + 'checkout = "/a"\ncheckouts = { p = "/b" }\n')
     with pytest.raises(ConfigError, match="not both"):
@@ -230,3 +232,46 @@ def test_tables_for_built_text():
         "| Length | 10 mm |",  # cells past the columns are dropped
     ]
     assert lines == 14
+
+
+def test_tables_from_a_source_query():
+    spec = TableSpec(frozenset({"Type"}), "Properties", ("Property", "Type"), "MATCH ... $key")
+    asked = []
+
+    def rows(s, key):
+        asked.append(key)
+        if key == "Broken":
+            raise RuntimeError("database gone")
+        if key == "Bare":
+            return []
+        return [
+            {"section": "Pad", "Property": "Length", "Type": "App::PropertyLength"},
+            {"section": "Pad", "Property": "Note", "Type": None},
+            {"section": "Feature", "Property": "Label", "Type": "App::PropertyString"},
+        ]
+
+    text = TableText([spec], rows)
+    pad = Node("Type:PartDesign::Pad", "Type", "PartDesign::Pad")
+    assert text.state(pad).available and asked == []  # state asks nothing of the source
+    assert text.state(Node("x", "Other", "x")) is NONE
+    lines = text.text(pad).markdown.splitlines()
+    assert asked == ["PartDesign::Pad"]  # the key: the id after its type
+    assert lines[:2] == ["**PartDesign::Pad**  ", "`Type`"]
+    assert lines.index("*Pad*") < lines.index("*Feature*")
+    assert "| Note |  |" in lines
+    bare = text.text(Node("Type:Bare", "Type", "Bare")).markdown
+    assert bare.endswith("None.")
+    with pytest.raises(TextUnavailable, match="database gone"):
+        text.text(Node("Type:Broken", "Type", "Broken"))
+
+
+def test_mapping_text_tables():
+    base = {"format": FORMAT, "name": "t", "labels": [{"label": "Fn", "key": "id"}]}
+    table = {"types": ["Fn"], "columns": ["A"], "cypher": "MATCH (n {id: $key}) RETURN 1 AS A"}
+    m = mapping_from_dict({**base, "text": {"tables": [table]}})
+    assert m.text.tables[0].columns == ("A",) and m.text.tables[0].types == {"Fn"}
+    with pytest.raises(MappingError, match="must use \\$key"):
+        mapping_from_dict({**base, "text": {"tables": [{**table, "cypher": "RETURN 1"}]}})
+    with pytest.raises(MappingError, match="not node types"):
+        mapping_from_dict({**base, "text": {"tables": [{**table, "types": ["X"]}]}})
+    assert "DocumentObjectType" in CODEGRAPH.text.tables[0].types

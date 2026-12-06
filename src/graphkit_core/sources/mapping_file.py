@@ -38,6 +38,12 @@ without code. Read with ``load_mapping(path)``; every problem is reported with i
     project = "project"                  # picks the checkout (sources.toml: checkouts)
     revision = "MATCH (r:Run {project: $project}) RETURN r.rev AS rev"   # read at
 
+    [[text.tables]]                      # built text: rows from Cypher, as tables
+    types = ["Person"]
+    title = "Films"
+    columns = ["Title", "Role"]          # returned columns; plus section (one table each)
+    cypher = "MATCH (:Person {name: $key})-[r]->(m) RETURN type(r) AS section, ..."
+
     [write]                              # optional: label -> properties that may be set.
     Person = ["born"]                    # Off unless the source is also opened writable.
 """
@@ -50,7 +56,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.node_text import SourceFields
+from graphkit_core.node_text import SourceFields, TableSpec
 from graphkit_core.sources.neo4j import EdgeMap, LabelMap, NamedQuery, Neo4jMapping, TextMap
 from graphkit_core.sources.protocol import QuerySpec
 
@@ -67,7 +73,8 @@ TOP = {
     "defaults",
     "text",
 }
-TEXT = {"types", "file", "line", "end", "project", "revision"}
+TEXT = {"types", "file", "line", "end", "project", "revision", "tables"}
+TABLE = {"types", "title", "columns", "cypher"}
 LABEL = {"label", "type", "key", "text", "color"}
 REL = {"relationship", "type", "title", "color"}
 QUERY = {"name", "title", "params", "doc", "cypher"}
@@ -99,6 +106,8 @@ def _check(where: str, data: Any, allowed: set[str], required: set[str]) -> None
             "defaults",
             "text",
             "types",
+            "tables",
+            "columns",
         } and not isinstance(v, str):
             raise MappingError(f"{where}.{k}: expected a string")
 
@@ -170,7 +179,30 @@ def mapping_from_dict(data: Mapping[str, Any], where: str = "mapping") -> Neo4jM
         if "revision" in d and not re.search(r"\bRETURN\b.*\brev\b", d["revision"], re.S | re.I):
             raise MappingError(f"{where}: text.revision must return the revision as column rev")
         names = {k: d[k] for k in ("file", "line", "end", "project") if k in d}
-        text = TextMap(SourceFields(frozenset(types), **names), d.get("revision", "").strip())
+        tables = []
+        for i, s in enumerate(d.get("tables", [])):
+            w = f"{where}: text.tables[{i}]"
+            _check(w, s, TABLE, {"types", "columns", "cypher"})
+            for k in ("types", "columns"):
+                if not (isinstance(s[k], list) and s[k] and all(isinstance(x, str) for x in s[k])):
+                    raise MappingError(f"{w}.{k}: expected a list of strings")
+            if unknown := sorted(set(s["types"]) - known):
+                raise MappingError(f"{w}.types: not node types of this mapping: {unknown}")
+            if "$key" not in s["cypher"]:
+                raise MappingError(f"{w}.cypher: must use $key (the node's key)")
+            tables.append(
+                TableSpec(
+                    frozenset(s["types"]),
+                    s.get("title", ""),
+                    tuple(s["columns"]),
+                    s["cypher"].strip(),
+                )
+            )
+        text = TextMap(
+            SourceFields(frozenset(types), **names),
+            d.get("revision", "").strip(),
+            tuple(tables),
+        )
     try:
         return Neo4jMapping(
             name=data["name"],

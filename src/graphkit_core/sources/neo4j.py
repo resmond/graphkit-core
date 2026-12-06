@@ -28,7 +28,7 @@ from types import MappingProxyType
 from typing import Any
 
 from graphkit_core.model import Edge, EdgeType, Node, NodeType, Subgraph, TypeRegistry
-from graphkit_core.node_text import SourceFields
+from graphkit_core.node_text import SourceFields, TableSpec
 from graphkit_core.sources.protocol import (
     Capability,
     GraphEdit,
@@ -70,6 +70,7 @@ class TextMap:
 
     fields: SourceFields = SourceFields()
     revision: str = ""
+    tables: tuple[TableSpec, ...] = ()  # built text from Cypher (``$key``: the node's key)
 
 
 @dataclass(frozen=True)
@@ -295,6 +296,10 @@ class Neo4jSource:
         project = project or str(self.defaults.get("project", ""))
         rows = self._run(self.mapping.text.revision, project=project)
         return str(rows[0]["rev"]) if rows and rows[0]["rev"] else None
+
+    def text_rows(self, spec: TableSpec, key: str) -> list[dict[str, Any]]:
+        """A text table's rows for a node key (read only; defaults such as project passed)."""
+        return [dict(r) for r in self._run(spec.query, **{**self.defaults, "key": key})]
 
     # ---- internals ---------------------------------------------------------------------
     def _run(self, cypher: str, **params) -> list:

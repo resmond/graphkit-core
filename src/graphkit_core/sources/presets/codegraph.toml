@@ -21,6 +21,30 @@ project = "freecad"
 types = ["Function", "PyFunc", "Class", "PyClass"]
 revision = "MATCH (r:Run {project: $project}) RETURN r.rev AS rev"
 
+# A FreeCAD type's properties: its own and those it inherits (DERIVES_FROM) or gets from its
+# extensions (HAS_EXTENSION), each name once, from the nearest type that declares it (a
+# subclass constructor registering an inherited field has its own group and doc).
+[[text.tables]]
+types = ["DocumentObjectType", "ExtensionType", "ViewProviderType"]
+title = "Properties"
+columns = ["Property", "Type", "Group", "Doc"]
+cypher = '''
+MATCH (t {type_name: $key}) WHERE t:DocumentObjectType OR t:ExtensionType OR t:ViewProviderType
+MATCH path = (t)-[:DERIVES_FROM*0..]->(d)
+WITH t, collect({o: d, rank: length(path)}) AS up
+OPTIONAL MATCH (t)-[:HAS_EXTENSION]->(e)
+WITH up, collect(e) AS ext
+WITH up + [x IN ext | {o: x, rank: 1000}] AS owners
+UNWIND owners AS w
+WITH w.o AS o, w.rank AS rank
+MATCH (o)-[r:DECLARES_PROPERTY]->(p:PropertyType)
+WITH r.name AS name, o, rank, r, p ORDER BY rank
+WITH name, head(collect({owner: o.type_name, rank: rank, type: p.type_name,
+                         grp: r.group, doc: r.doc})) AS x
+RETURN x.owner AS section, x.rank AS rank, name AS Property, x.type AS Type,
+       x.grp AS Group, x.doc AS Doc
+ORDER BY rank, section, Group, Property'''
+
 [[labels]]
 label = "Function"
 key = "uid"

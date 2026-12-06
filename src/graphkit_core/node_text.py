@@ -300,6 +300,62 @@ class SourceText:
         )
 
 
+@dataclass(frozen=True)
+class TableSpec:
+    """Built text from a source's own query: rows for a node, shown as tables.
+
+    ``query`` is the source's (Cypher for Neo4j); it gets the node's key as ``$key`` and returns
+    one row per table row with a column per name in ``columns``, plus ``section`` (rows are
+    grouped into one table per section, in the order the rows come)."""
+
+    types: frozenset[str]
+    title: str
+    columns: tuple[str, ...]
+    query: str
+
+
+class TableText:
+    """Text for nodes of the specs' types: their rows from the source, as tables.
+    ``rows(spec, key)`` runs a spec's query for a node key (e.g. ``Neo4jSource.text_rows``)."""
+
+    def __init__(
+        self,
+        specs: Iterable[TableSpec],
+        rows: Callable[[TableSpec, str], Sequence[Mapping[str, object]]],
+    ) -> None:
+        self.specs = tuple(specs)
+        self.rows = rows
+
+    def _specs(self, node: Node) -> list[TableSpec]:
+        return [s for s in self.specs if node.type in s.types]
+
+    def state(self, node: Node) -> TextState:
+        return AVAILABLE if self._specs(node) else NONE
+
+    def text(self, node: Node) -> NodeText:
+        specs = self._specs(node)
+        if not specs:
+            raise TextUnavailable(f"{node.label}: no text")
+        key = node.id.split(":", 1)[1] if ":" in node.id else node.id
+        parts, total = [], 0
+        for spec in specs:
+            try:
+                rows = self.rows(spec, key)
+            except Exception as exc:  # noqa: BLE001 - said in the reason, not raised as is
+                raise TextUnavailable(f"{spec.title}: {type(exc).__name__}: {exc}") from None
+            sections: dict[str, list[list[object]]] = {}
+            for r in rows:
+                cells = ["" if r.get(c) is None else r.get(c) for c in spec.columns]
+                sections.setdefault(str(r.get("section") or ""), []).append(cells)
+            md, lines = table_markdown(spec.title, spec.columns, list(sections.items()))
+            if not rows:
+                md, lines = f"**{spec.title}**\n\nNone.", 3
+            parts.append(md)
+            total += lines + 1
+        md = f"**{node.label}**  \n`{node.type}`\n\n" + "\n\n".join(parts)
+        return NodeText(node.id, node.label, md, len(md.splitlines()), node.type)
+
+
 class Texts:
     """Several providers: the first that has text for a node gives it."""
 
