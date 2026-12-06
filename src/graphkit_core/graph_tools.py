@@ -5,8 +5,9 @@ with these methods, such as qt-graphkit's ``Graphkit`` facade (the console's ``g
 chat, the console and scripts change one and the same view. The view records each operation
 in its trail.
 
-- ``graph_tools``: describe the view, show, expand, select, read a node, run a named query;
-  read a node's text, and open or close read-only text viewers beside nodes (``node_text``).
+- ``graph_tools``: describe the view, show, expand, select, read a node, run a named query
+  (group ``graph``); read a node's text, and open or close read-only text viewers beside nodes
+  (group ``node-text``, ``node_text``; not in the local chat's short list).
 - ``perspective_tools``: the perspective language (``VOCABULARY``), use, change, turn and
   frame, the trail and going back.
 - ``perspective_file_tools``: saved perspectives (list, read, save). They are files, so over
@@ -186,6 +187,10 @@ def graph_tools(view: View) -> list[ToolSpec]:
                 query,
                 _obj({"name": {"type": "string"}, "params": {"type": "object"}}, ["name"]),
             ),
+        ],
+    ) + grouped(
+        "node-text",
+        [
             ToolSpec(
                 "read_text",
                 "A shown node's text as Markdown (e.g. a function's source, numbered, at the "
