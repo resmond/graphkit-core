@@ -52,6 +52,7 @@ STATUS_TOOL = {
     "description": "What serves graphkit's tools on this repository: graphkit-core (work items, "
     "materials, parts) and qt-graphkit-app with its editor link (the graph view).",
     "inputSchema": {"type": "object", "properties": {}},
+    "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
 }
 
 
@@ -228,7 +229,12 @@ class Bridge:
                 tools = self._tools()
             return {
                 "tools": [
-                    {"name": t["name"], "description": t["description"], "inputSchema": t["schema"]}
+                    {
+                        "name": t["name"],
+                        "description": t["description"],
+                        "inputSchema": t["schema"],
+                        "annotations": _annotations(t.get("effect")),
+                    }
                     for t in tools
                 ]
                 + [STATUS_TOOL]
@@ -286,6 +292,16 @@ class Bridge:
         self.stopped.set()
         self.app.drop()
         self.core.drop()
+
+
+def _annotations(effect: str | None) -> dict[str, Any]:
+    """MCP tool hints from a tool's effect: read-only, and never destructive (what graphkit
+    writes is kept as new versions, so nothing is lost); every tool stays in the repository."""
+    return {
+        "readOnlyHint": effect == "read",
+        "destructiveHint": False,
+        "openWorldHint": False,
+    }
 
 
 def _content(text: str, is_error: bool, images: Any = ()) -> dict[str, Any]:

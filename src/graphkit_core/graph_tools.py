@@ -183,18 +183,21 @@ def graph_tools(view: View) -> list[ToolSpec]:
                     "Show a node and its neighbours, replacing what is shown.",
                     show,
                     _obj({"node_id": NODE_ID}, ["node_id"]),
+                    effect="view",
                 ),
                 ToolSpec(
                     "expand",
                     "Add the next batch of a shown node's neighbours.",
                     expand,
                     _obj({"node_id": NODE_ID}, ["node_id"]),
+                    effect="view",
                 ),
                 ToolSpec(
                     "select",
                     "Select these nodes in the view (the user sees them highlighted).",
                     select,
                     _obj({"node_ids": {"type": "array", "items": NODE_ID}}, ["node_ids"]),
+                    effect="view",
                 ),
                 ToolSpec(
                     "node",
@@ -209,6 +212,7 @@ def graph_tools(view: View) -> list[ToolSpec]:
                     query,
                     _obj({"name": {"type": "string"}, "params": {"type": "object"}}, ["name"]),
                     live=query_names,
+                    effect="view",
                 ),
             ],
         )
@@ -236,12 +240,14 @@ def graph_tools(view: View) -> list[ToolSpec]:
                         },
                         ["node_ids"],
                     ),
+                    effect="view",
                 ),
                 ToolSpec(
                     "hide_text",
                     "Close the text viewers of these nodes (none given: all of them).",
                     hide_text,
                     _obj({"node_ids": {"type": "array", "items": NODE_ID}}),
+                    effect="view",
                 ),
             ],
         )
@@ -403,6 +409,7 @@ def perspective_tools(
                         "params": params,
                     }
                 ),
+                effect="view",
             ),
             ToolSpec(
                 "change_perspective",
@@ -424,6 +431,7 @@ def perspective_tools(
                         "name": {"type": "string"},
                     }
                 ),
+                effect="view",
             ),
             ToolSpec(
                 "turn_view",
@@ -438,12 +446,14 @@ def perspective_tools(
                         "pitch": {"type": "number"},
                     }
                 ),
+                effect="view",
             ),
             ToolSpec(
                 "frame",
                 "Fit these nodes in the view (none: everything shown).",
                 frame,
                 _obj({"node_ids": {"type": "array", "items": NODE_ID}}),
+                effect="view",
             ),
             ToolSpec(
                 "trail_back",
@@ -451,6 +461,7 @@ def perspective_tools(
                 "back to how they were (the nodes loaded stay).",
                 trail_back,
                 _obj({"steps": {"type": "integer", "minimum": 1}}),
+                effect="view",
             ),
         ],
     )

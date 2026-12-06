@@ -19,6 +19,10 @@ from typing import Any, Protocol
 NO_ARGS: Mapping[str, Any] = MappingProxyType({"type": "object", "properties": {}})
 
 
+EFFECTS = ("read", "view", "write", "run")
+MAX_RESULT_CHARS = 40_000  # about 10k tokens: a result past this is cut
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     """One action a model may trigger.
@@ -26,7 +30,11 @@ class ToolSpec:
     ``schema`` is the JSON Schema of the arguments (an object). ``needs_approval`` marks
     tools that change something or run code: the app asks the user before each call. ``group``
     names the family a tool belongs to (``graph``, ``work-items``...), which tool profiles use
-    to choose what each engine is offered. ``live`` refines the schema from what is open now
+    to choose what each engine is offered. ``effect`` is what a call changes: ``read``
+    (nothing), ``view`` (what the user sees: the graph view, a window), ``write`` (files or
+    stores) or ``run`` (runs code or jobs); left out, a tool that needs approval writes and any
+    other reads (``side_effect``). ``max_chars`` bounds the text a call returns: more is cut,
+    with a note telling the model to ask for less. ``live`` refines the schema from what is open now
     (e.g. the source's named queries as an enum); ``current_schema()`` is what a model is
     offered and what its arguments are checked against.
     """
@@ -38,6 +46,19 @@ class ToolSpec:
     needs_approval: bool = False
     group: str = ""
     live: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
+    effect: str = ""
+    max_chars: int = MAX_RESULT_CHARS
+
+    def __post_init__(self) -> None:
+        if self.effect and self.effect not in EFFECTS:
+            raise ValueError(f"{self.name}: effect {self.effect!r} is not one of {EFFECTS}")
+        if self.max_chars < 100:
+            raise ValueError(f"{self.name}: max_chars must be at least 100")
+
+    @property
+    def side_effect(self) -> str:
+        """``effect``, or what approval implies: ``write`` with it, ``read`` without."""
+        return self.effect or ("write" if self.needs_approval else "read")
 
     def current_schema(self) -> Mapping[str, Any]:
         """The schema, refined by ``live`` (the static one if that fails)."""
@@ -137,7 +158,17 @@ def run_handler(spec: ToolSpec, args: Mapping[str, Any]) -> ToolOutcome:
     if isinstance(result, Picture):
         data = base64.b64encode(result.data).decode("ascii")
         return ToolOutcome(result.note or "image", images=((result.media_type, data),))
-    return ToolOutcome(as_text(result))
+    return ToolOutcome(bounded(as_text(result), spec.max_chars))
+
+
+def bounded(text: str, max_chars: int) -> str:
+    """``text``, cut to ``max_chars`` with a note saying so."""
+    if len(text) <= max_chars:
+        return text
+    return (
+        text[:max_chars] + f"\n[cut: the result has {len(text)} characters, {max_chars} shown. "
+        "Ask for less: a limit, a page, fewer ids or a narrower query.]"
+    )
 
 
 def as_text(result: Any) -> str:

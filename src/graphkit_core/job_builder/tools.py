@@ -310,6 +310,7 @@ def draft_tools(
                     },
                     ["step"],
                 ),
+                effect="view",
             ),
         ],
     )

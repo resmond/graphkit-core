@@ -334,3 +334,23 @@ def test_a_picture_travels_as_an_image():
     assert claude[0] == {"type": "text", "text": "the view"}
     assert claude[1]["source"] == {"type": "base64", "media_type": "image/png", "data": "iVBORw=="}
     assert _result("t1", "plain", False)["content"] == "plain"
+
+
+def test_effects_bounds_and_mcp_hints():
+    from graphkit_core.rpc.mcp import _annotations
+    from graphkit_core.tools import ToolSpec as Spec
+    from graphkit_core.tools import run_handler
+
+    long = Spec("long", "much text", lambda: "x" * 500, max_chars=100)
+    out = run_handler(long, {}).content
+    assert out.startswith("x" * 100) and "[cut: the result has 500 characters, 100 shown" in out
+    assert run_handler(Spec("short", "a little", lambda: "ok"), {}).content == "ok"
+    assert Spec("r", "", lambda: 1).side_effect == "read"
+    assert Spec("w", "", lambda: 1, needs_approval=True).side_effect == "write"
+    assert Spec("v", "", lambda: 1, effect="view").side_effect == "view"
+    with pytest.raises(ValueError, match="not one of"):
+        Spec("bad", "", lambda: 1, effect="delete")
+    d = _dispatcher()
+    listed = _ask(d, _hello(d), "tools.list")["result"]
+    assert {t["name"]: t["effect"] for t in listed} == {"echo": "read", "write": "write"}
+    assert _annotations("read")["readOnlyHint"] and not _annotations("view")["readOnlyHint"]

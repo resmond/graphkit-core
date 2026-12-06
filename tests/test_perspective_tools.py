@@ -274,3 +274,13 @@ def test_query_names_come_from_the_open_source(tools):
     assert "enum" not in spec.current_schema()["properties"]["name"]
     view.describe_source = lambda: 1 / 0  # a failing refinement keeps the static schema
     assert spec.current_schema() is spec.schema
+
+
+def test_every_graph_tool_says_what_it_changes(tools):
+    _, t = tools
+    effects = {s.name: s.side_effect for s in t.specs}
+    assert {n for n, e in effects.items() if e == "read"} == {
+        *["describe_view", "node", "read_text", "look_at_view", "perspective_vocabulary"],
+        *["describe_perspective", "list_perspectives", "read_perspective"],
+    }
+    assert effects["save_perspective"] == "write" and effects["show"] == "view"

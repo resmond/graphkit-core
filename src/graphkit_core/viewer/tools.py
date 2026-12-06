@@ -54,6 +54,7 @@ def view_tools(
                     "required": ["markdown"],
                     "additionalProperties": False,
                 },
+                effect="write",
             ),
             ToolSpec(
                 "read_view",

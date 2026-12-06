@@ -83,6 +83,7 @@ def describe(spec: ToolSpec) -> dict[str, Any]:
         "schema": dict(spec.current_schema()),
         "needs_approval": spec.needs_approval,
         "group": spec.group,
+        "effect": spec.side_effect,
     }
 
 
