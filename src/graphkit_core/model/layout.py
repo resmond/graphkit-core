@@ -57,6 +57,25 @@ def layered_layout(
     return positions
 
 
+def ranks(nodes: Iterable[str], edges: Iterable[tuple[str, str]]) -> dict[str, int]:
+    """Each node's layer in the layered layout: the longest path to it from a source, along
+    ``edges`` (cycles broken as the layout breaks them). A node without edges has rank 0."""
+    order = list(dict.fromkeys(nodes))
+    present = set(order)
+    succ: dict[str, list[str]] = defaultdict(list)
+    und: dict[str, set[str]] = defaultdict(set)
+    for a, b in edges:
+        if a in present and b in present and a != b and b not in succ[a]:
+            succ[a].append(b)
+            und[a].add(b)
+            und[b].add(a)
+    out: dict[str, int] = {}
+    for comp in _components(order, und):
+        for i, layer in enumerate(_layers(comp, succ)):
+            out.update(dict.fromkeys(layer, i))
+    return out
+
+
 def _components(order: list[str], und: dict[str, set[str]]) -> list[list[str]]:
     seen: set[str] = set()
     comps = []

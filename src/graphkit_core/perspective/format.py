@@ -20,6 +20,14 @@
     match = { edge = "CALLS" }
     style = "dashed"
 
+    [arrangement]                               # one position (x, y, z) per node
+    x = { rank = "USES_TYPE" }
+    y = { band = "file", segments = 2 }
+    z = { rank = "CALLS" }
+
+    [camera]
+    viewpoint = "face-xy"                       # or yaw / pitch in degrees
+
 Every error names where it is (``rules[2].match.where.file``) and what is allowed there, so a
 model that wrote the file can correct it.
 """
@@ -29,10 +37,13 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
+
+from graphkit_core.perspective.arrange import AXES, SPACING, Arrangement, Axis
+from graphkit_core.perspective.camera import PROJECTIONS, VIEWPOINTS, Camera
 
 FORMS = ("dot", "name", "name-type", "card")
 TIERS = ("focus", "context", "background")
@@ -66,11 +77,29 @@ EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
 NODE_MATCH = ("type", "id", "selected", "tier", "where")
 EDGE_MATCH = ("edge", "where")
 LATER = {
-    "arrangement": "arrangement and relation planes come in step 3",
-    "camera": "the camera comes in step 3",
+    "time axis": "an axis by first or last commit, once the graph has history",
+    "fan of planes": "each relation family in its own 2D layout around the focus",
+    "edges end-on": "rules that fade edges seen end-on from the camera",
 }
-TOP = ("name", "description", "tags", "params", "selection", "interest", "rules")
+TOP = (
+    "name",
+    "description",
+    "tags",
+    "params",
+    "selection",
+    "interest",
+    "rules",
+    "arrangement",
+    "camera",
+)
 INTEREST = ("focus", "follow", "direction", "context")
+AXIS_KINDS = ("rank", "band", "measure")
+AXIS_KEYS = {
+    "rank": ("rank", "reverse"),
+    "band": ("band", "segments"),
+    "measure": ("measure", "steps"),
+}
+CAMERA = ("viewpoint", "yaw", "pitch", "projection", "distance", "target")
 
 VOCABULARY: Mapping[str, Any] = MappingProxyType(
     {
@@ -98,6 +127,23 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "direction": f"one of {', '.join(DIRECTIONS)} (default both)",
             "context": "nodes within this many steps of the focus are context (default 2); "
             "farther or unreachable ones are background; with no focus, every node is context",
+        },
+        "arrangement": {
+            "x, y, z": "each axis bound to one of: {rank = edge type or list, reverse = bool} "
+            "(layer along those edges, sources first); {band = property, segments = n} (one "
+            "step per value, sorted; segments keeps leading path parts); {measure = property, "
+            "steps = n} (a number scaled to 0..n). Unbound axes stay at 0",
+            "spread": "the axis along which nodes sharing a place are stacked (default y)",
+            "spacing": f"scene units per step, per axis (default {dict(SPACING)})",
+            "relation planes": "each pair of bound axes; face-on to a plane shows the edges "
+            "that set its axes",
+        },
+        "camera": {
+            "viewpoint": f"one of {', '.join(VIEWPOINTS)} (default face-xy)",
+            "yaw, pitch": "degrees about the y and x axes, instead of a viewpoint",
+            "projection": f"one of {', '.join(PROJECTIONS)} (default orthographic)",
+            "distance": "for perspective projection: distance from the target",
+            "target": "the point orbited: 'focus' (default), 'all', or a list of node ids",
         },
         "not_yet": dict(LATER),
     }
@@ -145,6 +191,8 @@ class Perspective:
     selection: Selection | None = None
     rules: tuple[Rule, ...] = ()
     interest: Interest | None = None
+    arrangement: Arrangement | None = None
+    camera: Camera | None = None
 
     def bind(self, **params: Any) -> Perspective:
         """This perspective with its parameters filled in ("{name}" in any string)."""
@@ -163,7 +211,34 @@ class Perspective:
             focus = _subst(list(interest.focus), values)
             flat = [f for x in focus for f in (x if isinstance(x, list | tuple) else [x])]
             interest = Interest(tuple(str(f) for f in flat), *_rest(interest))
-        return Perspective(self.name, self.description, self.tags, values, sel, rules, interest)
+        arrangement = self.arrangement
+        if arrangement is not None:
+            axes = {
+                a: replace(
+                    ax,
+                    of=_subst(ax.of, values)
+                    if isinstance(ax.of, str)
+                    else tuple(_subst(list(ax.of), values)),
+                )
+                for a, ax in arrangement.axes.items()
+            }
+            arrangement = replace(arrangement, axes=MappingProxyType(axes))
+        camera = self.camera
+        if camera is not None and camera.target not in ("focus", "all"):
+            focus = _subst(list(camera.target), values)
+            flat = [f for x in focus for f in (x if isinstance(x, list | tuple) else [x])]
+            camera = replace(camera, target=tuple(str(f) for f in flat))
+        return Perspective(
+            self.name,
+            self.description,
+            self.tags,
+            values,
+            sel,
+            rules,
+            interest,
+            arrangement,
+            camera,
+        )
 
     @property
     def uses_selection(self) -> bool:
@@ -321,7 +396,94 @@ def parse(data: Mapping[str, Any]) -> Perspective:
         selection=sel,
         rules=tuple(_rule(i, r) for i, r in enumerate(rules)),
         interest=interest,
+        arrangement=_arrangement(data["arrangement"]) if "arrangement" in data else None,
+        camera=_camera(data["camera"]) if "camera" in data else None,
     )
+
+
+def _number(where: str, v: Any, lo: float, hi: float) -> float:
+    if isinstance(v, bool) or not isinstance(v, int | float) or not lo <= v <= hi:
+        raise _fail(where, f"a number from {lo:g} to {hi:g}")
+    return float(v)
+
+
+def _axis(at: str, raw: Any) -> Axis:
+    if not isinstance(raw, Mapping):
+        raise _fail(at, f"a table with one of {', '.join(AXIS_KINDS)}, e.g. {{rank = 'CALLS'}}")
+    kinds = [k for k in AXIS_KINDS if k in raw]
+    if len(kinds) != 1:
+        raise _fail(at, f"exactly one of {', '.join(AXIS_KINDS)}")
+    kind = kinds[0]
+    for k in raw:
+        if k not in AXIS_KEYS[kind]:
+            raise _fail(f"{at}.{k}", f"unknown for {kind}; keys: {', '.join(AXIS_KEYS[kind])}")
+    of = raw[kind]
+    if kind == "rank":
+        _str_or_list(f"{at}.rank", of)
+        reverse = raw.get("reverse", False)
+        if not isinstance(reverse, bool):
+            raise _fail(f"{at}.reverse", "true or false")
+        return Axis("rank", (of,) if isinstance(of, str) else tuple(of), reverse=reverse)
+    if not isinstance(of, str) or not of:
+        raise _fail(f"{at}.{kind}", "a property name")
+    if kind == "band":
+        segments = raw.get("segments")
+        if segments is not None and (
+            isinstance(segments, bool) or not isinstance(segments, int) or segments < 1
+        ):
+            raise _fail(f"{at}.segments", "a whole number, 1 or more")
+        return Axis("band", of, segments=segments)
+    return Axis("measure", of, steps=_number(f"{at}.steps", raw.get("steps", 10), 1, 1000))
+
+
+def _arrangement(raw: Any) -> Arrangement:
+    keys = (*AXES, "spread", "spacing")
+    if not isinstance(raw, Mapping):
+        raise _fail("arrangement", f"a table with {', '.join(keys)}")
+    for k in raw:
+        if k not in keys:
+            raise _fail(f"arrangement.{k}", f"unknown; keys: {', '.join(keys)}")
+    axes = {a: _axis(f"arrangement.{a}", raw[a]) for a in AXES if a in raw}
+    if not axes:
+        raise _fail("arrangement", "binds no axis; bind x, y or z")
+    spread = raw.get("spread", "y")
+    if spread not in AXES:
+        raise _fail("arrangement.spread", f"one of {', '.join(AXES)}")
+    spacing = dict(SPACING)
+    given = raw.get("spacing", {})
+    if not isinstance(given, Mapping):
+        raise _fail("arrangement.spacing", "a table, e.g. {x = 300}")
+    for a, v in given.items():
+        if a not in AXES:
+            raise _fail(f"arrangement.spacing.{a}", f"one of {', '.join(AXES)}")
+        spacing[a] = _number(f"arrangement.spacing.{a}", v, 1, 10000)
+    return Arrangement(MappingProxyType(axes), spread, MappingProxyType(spacing))
+
+
+def _camera(raw: Any) -> Camera:
+    if not isinstance(raw, Mapping):
+        raise _fail("camera", f"a table with {', '.join(CAMERA)}")
+    for k in raw:
+        if k not in CAMERA:
+            raise _fail(f"camera.{k}", f"unknown; keys: {', '.join(CAMERA)}")
+    if "viewpoint" in raw and ("yaw" in raw or "pitch" in raw):
+        raise _fail("camera", "a viewpoint or yaw / pitch, not both")
+    yaw, pitch = 0.0, 0.0
+    if "viewpoint" in raw:
+        if raw["viewpoint"] not in VIEWPOINTS:
+            raise _fail("camera.viewpoint", f"one of {', '.join(VIEWPOINTS)}")
+        yaw, pitch = VIEWPOINTS[raw["viewpoint"]]
+    yaw = _number("camera.yaw", raw.get("yaw", yaw), -360, 360) % 360
+    pitch = _number("camera.pitch", raw.get("pitch", pitch), -90, 90)
+    projection = raw.get("projection", "orthographic")
+    if projection not in PROJECTIONS:
+        raise _fail("camera.projection", f"one of {', '.join(PROJECTIONS)}")
+    distance = _number("camera.distance", raw.get("distance", 2000), 100, 100000)
+    target = raw.get("target", "focus")
+    if target not in ("focus", "all"):
+        _str_or_list("camera.target", target)
+        target = (target,) if isinstance(target, str) else tuple(target)
+    return Camera(yaw, pitch, projection, distance, target)
 
 
 def _interest(raw: Any) -> Interest:

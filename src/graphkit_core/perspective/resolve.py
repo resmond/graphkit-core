@@ -4,6 +4,9 @@ The result (``Looks``) is plain data for a renderer. Defaults come from the type
 node type's or edge type's ``style``: ``color``, and for edges ``style``), then the rules apply
 in order, later ones overriding earlier ones. Card text is made here, so every renderer shows
 the same lines.
+
+With an ``[arrangement]``, every node also gets a world position (x, y, z), and ``Looks``
+carries the camera and the point it orbits (the target), for the renderer to project.
 """
 
 from __future__ import annotations
@@ -13,6 +16,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from graphkit_core.model import Edge, Graph, Node, TypeRegistry
+from graphkit_core.perspective.arrange import arrange
+from graphkit_core.perspective.camera import Camera
 from graphkit_core.perspective.format import LINE_STYLES, Interest, Perspective, Rule
 
 CARD_FIELDS = 4
@@ -32,6 +37,7 @@ class NodeLook:
     depth: float = 0.0  # 0 front, 1 back
     scale: float = 1.0
     desaturate: float = 0.0
+    position: tuple[float, float, float] | None = None  # world centre; None: no arrangement
 
 
 @dataclass(frozen=True)
@@ -47,6 +53,25 @@ class Looks:
     nodes: Mapping[str, NodeLook] = field(default_factory=dict)
     edges: Mapping[str, EdgeLook] = field(default_factory=dict)
     focus: tuple[str, ...] = ()  # the focus the tiers were measured from
+    camera: Camera | None = None  # set when the perspective arranges the nodes
+    target: tuple[float, float, float] = (0.0, 0.0, 0.0)  # the point the camera orbits
+    planes: Mapping[str, str] = field(default_factory=dict)  # relation plane -> its axes
+
+    @property
+    def arranged(self) -> bool:
+        return self.camera is not None
+
+
+def _target(camera: Camera, positions: Mapping, focus: tuple[str, ...]) -> tuple:
+    if camera.target == "all":
+        ids = list(positions)
+    elif camera.target == "focus":
+        ids = [f for f in focus if f in positions] or list(positions)
+    else:
+        ids = [f for f in camera.target if f in positions] or list(positions)
+    if not ids:
+        return (0.0, 0.0, 0.0)
+    return tuple(sum(positions[i][k] for i in ids) / len(ids) for k in range(3))
 
 
 def _one_of(v: Any, actual: str) -> bool:
@@ -204,4 +229,13 @@ def resolve(
                 look = replace(look, **rule.set)
         ends = [nodes[n].opacity for n in (edge.source, edge.target) if n in nodes]
         edges[edge.id] = replace(look, opacity=min([look.opacity, *ends]))
-    return Looks(perspective.name if perspective else None, nodes, edges, focus)
+    name = perspective.name if perspective else None
+    arrangement = perspective.arrangement if perspective else None
+    if arrangement is None:
+        return Looks(name, nodes, edges, focus)
+    near = sorted(nodes, key=lambda i: (nodes[i].distance is None, nodes[i].distance or 0))
+    positions = arrange(arrangement, graph, order=near)
+    nodes = {i: replace(look, position=positions.get(i)) for i, look in nodes.items()}
+    camera = perspective.camera or Camera()
+    target = _target(camera, positions, focus)
+    return Looks(name, nodes, edges, focus, camera, target, arrangement.planes)

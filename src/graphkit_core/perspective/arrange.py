@@ -1,0 +1,137 @@
+"""Arrangement: one world position (x, y, z) per node, each axis bound to a dimension.
+
+An axis is bound to one of:
+- **rank** along edge types: the node's layer in a layered walk of those edges (sources first;
+  cycles broken as the layered layout breaks them);
+- **band** by a property: one step per distinct value, in sorted order (missing values last);
+  ``segments`` keeps that many leading path segments ("src/App/Document.cpp", 2 -> "src/App");
+- **measure**: a number on the node, scaled to 0 to ``steps``.
+
+Unbound axes stay at 0. Nodes can share coordinates, so along the **spread** axis (y unless
+set) nodes are stacked in slots: two nodes get different slots when they share the spread
+coordinate and also share any other bound axis. That keeps every face-on view free of
+overlaps, the views of each relation plane included. A band or rank on the spread axis is as
+tall as its most crowded slot stack.
+
+Each pair of bound axes spans a **relation plane**: with x = rank along USES_TYPE and z = rank
+along CALLS, the x-y plane shows type use and the z-y plane shows calls.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from graphkit_core.model import Graph, ranks
+
+AXES = ("x", "y", "z")
+SPACING = {"x": 260.0, "y": 70.0, "z": 260.0}  # scene units per step (spread axis: per slot)
+BAND_GAP = 1.0  # empty slots between bands on the spread axis
+
+
+@dataclass(frozen=True)
+class Axis:
+    kind: str  # rank, band, measure
+    of: str | tuple[str, ...]  # edge types (rank) or a property name (band, measure)
+    reverse: bool = False  # rank: targets first
+    segments: int | None = None  # band: keep this many path segments
+    steps: float = 10.0  # measure: the largest value maps to this many steps
+
+    def describe(self) -> str:
+        of = ", ".join(self.of) if isinstance(self.of, tuple) else self.of
+        return f"{self.kind} {of}"
+
+
+@dataclass(frozen=True)
+class Arrangement:
+    axes: Mapping[str, Axis] = field(default_factory=dict)  # "x" | "y" | "z" -> Axis
+    spread: str = "y"
+    spacing: Mapping[str, float] = field(default_factory=lambda: dict(SPACING))
+
+    @property
+    def planes(self) -> dict[str, str]:
+        """Each relation plane spanned by two bound axes, with what its axes show."""
+        bound = [a for a in AXES if a in self.axes]
+        return {
+            f"{a}{b}": f"{self.axes[a].describe()} / {self.axes[b].describe()}"
+            for i, a in enumerate(bound)
+            for b in bound[i + 1 :]
+        }
+
+
+def _band_key(value: Any, segments: int | None) -> str | None:
+    if value is None:
+        return None
+    s = str(value)
+    if segments is not None:
+        s = "/".join(s.split("/")[:segments])
+    return s
+
+
+def coordinates(axis: Axis, graph: Graph, ids: list[str]) -> dict[str, float]:
+    """Each node's coordinate along ``axis``, in steps."""
+    if axis.kind == "rank":
+        types = set(axis.of)
+        pairs = [
+            (e.target, e.source) if axis.reverse else (e.source, e.target)
+            for e in graph.edges.values()
+            if e.type in types
+        ]
+        return {k: float(v) for k, v in ranks(ids, pairs).items()}
+    if axis.kind == "band":
+        keys = {i: _band_key(graph.node(i).properties.get(axis.of), axis.segments) for i in ids}
+        order = sorted({k for k in keys.values() if k is not None})
+        index = {k: n for n, k in enumerate(order)}
+        return {i: float(index[k]) if k is not None else float(len(order)) for i, k in keys.items()}
+    values = {}
+    for i in ids:
+        v = graph.node(i).properties.get(axis.of)
+        values[i] = float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
+    known = [v for v in values.values() if v is not None]
+    lo, hi = (min(known), max(known)) if known else (0.0, 0.0)
+    span = (hi - lo) or 1.0
+    return {i: 0.0 if v is None else (v - lo) / span * axis.steps for i, v in values.items()}
+
+
+def arrange(
+    arrangement: Arrangement, graph: Graph, order: list[str] | None = None
+) -> dict[str, tuple[float, float, float]]:
+    """World positions (node centres) for every node of ``graph``. ``order`` says which nodes
+    take the first slots (e.g. the focus first); the rest follow in graph order."""
+    ids = list(dict.fromkeys([*(order or []), *graph.nodes]))
+    ids = [i for i in ids if i in graph]
+    coord = {a: coordinates(ax, graph, ids) for a, ax in arrangement.axes.items()}
+    s = arrangement.spread
+    others = [a for a in AXES if a in coord and a != s]
+    along = coord.get(s, dict.fromkeys(ids, 0.0))
+    # slots: different whenever two nodes share the spread coordinate and another bound axis
+    used: dict[tuple, set[int]] = defaultdict(set)
+    slot: dict[str, int] = {}
+    for i in ids:
+        groups = [(a, along[i], coord[a][i]) for a in others] or [("", along[i])]
+        taken = set().union(*(used[g] for g in groups))
+        k = next(n for n in range(len(ids) + 1) if n not in taken)
+        slot[i] = k
+        for g in groups:
+            used[g].add(k)
+    # the spread axis: each step as tall as its most crowded stack, plus a gap
+    if s in coord and arrangement.axes[s].kind != "measure":
+        height: dict[float, int] = defaultdict(int)
+        for i in ids:
+            height[along[i]] = max(height[along[i]], slot[i] + 1)
+        start, at = {}, 0.0
+        for v in sorted(height):
+            start[v] = at
+            at += height[v] + BAND_GAP
+        base = {i: start[along[i]] for i in ids}
+    else:
+        base = {i: along[i] for i in ids}
+    pitch = arrangement.spacing
+    out = {}
+    for i in ids:
+        p = {a: coord[a][i] * pitch[a] if a in coord else 0.0 for a in AXES}
+        p[s] = (base[i] + slot[i]) * pitch[s]
+        out[i] = (p["x"], p["y"], p["z"])
+    return out

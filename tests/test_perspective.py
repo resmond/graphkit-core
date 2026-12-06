@@ -114,7 +114,7 @@ def test_card_default_fields(graph):
     [
         ({}, "name: required"),
         ({"name": "x", "colour": 1}, "colour: unknown key"),
-        ({"name": "x", "camera": {}}, "camera: not supported yet"),
+        ({"name": "x", "camera": []}, "camera: a table"),
         ({"name": "x", "rules": [{"match": {}, "form": "big"}]}, "rules[0].form: one of dot"),
         ({"name": "x", "rules": [{"match": {}}]}, "rules[0]: sets no channel"),
         ({"name": "x", "rules": [{"match": {"edge": "C"}, "form": "dot"}]}, "not a edge channel"),
@@ -150,7 +150,7 @@ def test_vocabulary_names_every_channel():
         "scale",
         "desaturate",
     }
-    assert "camera" in VOCABULARY["not_yet"] and "interest" not in VOCABULARY["not_yet"]
+    assert "interest" not in VOCABULARY["not_yet"] and "arrangement" not in VOCABULARY["not_yet"]
 
 
 def test_comparisons_tolerate_mixed_types(graph):
