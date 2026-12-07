@@ -38,7 +38,9 @@ part (``run`` effect, the person approving each start).
 The command is a list of arguments, never a shell line. Placeholders: ``{root}`` (the variant's
 checkout, made by the runner), ``{input}`` (an input's absolute path), ``{matrix_dir}``,
 ``{variant}``, ``{repeat}`` (1 to ``repeats``) and ``{tmp}`` (an empty directory of the run's own,
-removed after it). The same placeholders work in ``[env]`` values.
+removed after it). The same placeholders work in ``[env]`` values; ``{input}`` must appear in
+the command or in ``[env]`` (a program that cannot take arguments, such as FreeCADCmd running a
+script, reads it from the environment).
 
 A variant's root is a copy of the repository at the variant's revision with its patch applied:
 with ``paths``, only those paths (a module, run on an existing build, e.g. first on its
@@ -202,8 +204,6 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
         raise MatrixError(f"{where}: command is a list of arguments (text), not a shell line")
     for arg in command:
         _check_placeholders(arg, f"{where}: command argument {arg!r}")
-    if not any("{input}" in a for a in command):
-        raise MatrixError(f"{where}: command never names {{input}}")
 
     paths = data.get("paths", [])
     if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
@@ -218,6 +218,8 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
         raise MatrixError(f"{where}: [env] maps names to text")
     for k, v in env.items():
         _check_placeholders(v, f"{where}: env {k}")
+    if not any("{input}" in a for a in [*command, *env.values()]):
+        raise MatrixError(f"{where}: neither the command nor [env] names {{input}}")
 
     variants = _variants(data["variants"], revision, base, where)
     inputs = _inputs(data["inputs"], base, where)

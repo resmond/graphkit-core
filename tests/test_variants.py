@@ -94,7 +94,7 @@ def test_earlier_records_give_an_estimate(item):
     [
         (lambda t: t.replace("repeats = 3", "repeats = 0"), "repeats is 1 to 100"),
         (lambda t: t.replace('"inputs/*.csg"', '"inputs/*.scad"'), "matches no file"),
-        (lambda t: t.replace('"{input}"]', '"x"]'), "never names {input}"),
+        (lambda t: t.replace('"{input}"]', '"x"]'), "neither the command nor [env] names {input}"),
         (lambda t: t.replace("{root}", "{rooot}"), "placeholders are"),
         (lambda t: t.replace('name = "b"', 'name = "B fix"'), "lower case"),
         (lambda t: t.replace('name = "b"', 'name = "base"'), "names twice"),
