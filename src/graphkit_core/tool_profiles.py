@@ -1,9 +1,11 @@
 """Tool profiles (no Qt): which tools each chat engine is offered, from one tool registry.
 
 Decision d3 (cadcam-kg research note, topic d), as built:
-- **Claude** gets every tool. The job draft tools are offered only while a work item is open
-  in the job builder, as they act on it.
-- **Local chat** gets the read-only tools of the graph, work items, parts and materials: at most
+- **Claude** gets every tool in *author* mode, and in *explore* mode only the tools whose
+  effect is ``read`` or ``view`` (it looks and steers the view, and changes no file or store:
+  the read-only editor link's rule). The job draft tools are offered only while a work item is
+  open in the job builder, as they act on it.
+- **Local chat** gets the read and view tools of the graph, work items, parts and materials: at most
   ``LOCAL_LIMIT`` (R15: each tool definition costs about 100 prompt tokens, read at about 87
   tokens/s on the flash model, so the list is kept short). Writing stays with Claude.
 - **Echo** (no model) lists what it is given.
@@ -22,6 +24,7 @@ from collections.abc import Iterable
 from graphkit_core.tools import ToolSpec
 
 CLAUDE, LOCAL, ECHO = "claude", "local", "echo"
+EXPLORE_EFFECTS = frozenset({"read", "view"})  # what explore mode and the local chat may do
 LOCAL_GROUPS = frozenset({"graph", "work-items", "parts", "materials"})
 LOCAL_LIMIT = 12
 BUILDER_GROUPS = frozenset({"job-draft"})
@@ -35,16 +38,22 @@ def engine_of(backend_name: str) -> str:
     return ECHO if backend_name == ECHO else CLAUDE
 
 
-def available(spec: ToolSpec, engine: str, builder_open: bool = False) -> bool:
+def available(
+    spec: ToolSpec, engine: str, builder_open: bool = False, explore: bool = False
+) -> bool:
+    """Whether ``engine`` is offered ``spec`` now; ``explore``: no tool that writes or runs."""
     if spec.group in USER_ONLY_GROUPS:
         return False
     if spec.group in BUILDER_GROUPS and not builder_open:
         return False
+    looks = spec.side_effect in EXPLORE_EFFECTS and not spec.needs_approval
     if engine == LOCAL:
-        return spec.group in LOCAL_GROUPS and not spec.needs_approval
-    return True
+        return spec.group in LOCAL_GROUPS and looks
+    return looks or not explore
 
 
-def profile(specs: Iterable[ToolSpec], engine: str, builder_open: bool = False) -> list[str]:
+def profile(
+    specs: Iterable[ToolSpec], engine: str, builder_open: bool = False, explore: bool = False
+) -> list[str]:
     """The names an engine is offered, in registry order."""
-    return [s.name for s in specs if available(s, engine, builder_open)]
+    return [s.name for s in specs if available(s, engine, builder_open, explore)]
