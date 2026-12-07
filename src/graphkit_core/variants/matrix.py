@@ -125,6 +125,7 @@ class Run:
     input: Path
     repeat: int
     argv: tuple[str, ...]
+    env: tuple[tuple[str, str], ...] = ()  # the [env] additions, filled for this run
 
 
 @dataclass(frozen=True)
@@ -164,9 +165,15 @@ class Plan:
                 "runs_without_estimate": self.unknown,
                 "worst_case_seconds": round(self.worst_seconds, 1),
             },
-            "first_runs": [list(r.argv) for r in self.runs[:3]],
+            "first_runs": [_first(r) for r in self.runs[:3]],
             "notes": list(self.notes),
         }
+
+
+def _first(r: Run) -> Any:
+    """One run as the dry run shows it: its command, and its environment when [env] adds one
+    (``{input}`` may be named only there, so the commands alone would all read the same)."""
+    return {"argv": list(r.argv), "env": dict(r.env)} if r.env else list(r.argv)
 
 
 def _expand(path: str, base: Path) -> Path:
@@ -381,7 +388,8 @@ def plan(
         for item in m.inputs:
             times = seen.get((v.name, str(item)))
             for r in range(1, m.repeats + 1):
-                runs.append(Run(v.name, item, r, argv(m, v, item, r, root)))
+                env = tuple(run_env(m, v, item, r, root).items())
+                runs.append(Run(v.name, item, r, argv(m, v, item, r, root), env))
                 if times:
                     known += statistics.fmean(times)
                 else:

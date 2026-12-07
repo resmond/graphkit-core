@@ -64,6 +64,7 @@ def test_a_matrix_plans_every_run(item):
     root = repo.with_name("checkout-variants") / "base"
     assert first.argv == ("FreeCADCmd", f"{path.parent}/import_one.py", str(root), str(first.input))
     d = p.describe()
+    assert d["first_runs"][0] == list(first.argv)  # no [env]: the command alone
     assert d["measures"] == ["seconds", "ok", "volume"] and d["runs"] == 12
     assert d["variants"][1] == {
         "name": "b",
@@ -71,6 +72,19 @@ def test_a_matrix_plans_every_run(item):
         "patch": str(path.parent / "patches" / "b.diff"),
         "note": "obj.recompute(True)",
     }
+
+
+def test_the_dry_run_shows_each_runs_environment(item):
+    _, _, path, _ = item
+    text = path.read_text().replace(', "{input}"]', "]")
+    path.write_text(text + '\n[env]\nCSG_INPUT = "{input}"\n')  # FreeCADCmd takes no arguments
+    p = plan(load_matrix(path)).describe()
+    a, b = p["first_runs"][:2]
+    assert a["argv"] == b["argv"]  # the command alone reads the same for every input
+    assert a["env"]["CSG_INPUT"].endswith("big.csg") and b["env"] == a["env"]  # repeat 2
+    assert p["first_runs"][2]["env"]["CSG_INPUT"].endswith("big.csg")
+    last = plan(load_matrix(path)).runs[-1]
+    assert dict(last.env) == {"CSG_INPUT": str(last.input)}
 
 
 def test_earlier_records_give_an_estimate(item):
