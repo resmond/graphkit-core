@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.work_items.driving import MAX_MINUTES, MINUTES, Driving
 from graphkit_core.work_items.materials import (
     FORMATS,
     LABEL_MAX,
@@ -126,6 +127,14 @@ def work_item_tools(
     """``store`` gives the current store (the directory may change); ``author`` the user's
     name; ``made_with`` the chat backend in use, recorded in each file a tool writes."""
 
+    def driver(root: Path, item_id: str) -> dict[str, Any] | None:
+        d = Driving(root).current(item_id)
+        return d.describe() if d is not None else None
+
+    def who(session: str) -> str:
+        backend = made_with() or author() or "someone"
+        return f"{backend} - {session.strip()}" if session.strip() else backend
+
     def list_work_items(status: str | None = None) -> dict[str, Any]:
         s = store()
         items = s.items(status)
@@ -142,6 +151,7 @@ def work_item_tools(
                     "iterations": [v.ref for v in i.iterations],
                     "iteration_paths": [str(v.path) for v in i.iterations],
                     "updated": i.updated,
+                    "driving": driver(s.root, i.id),
                 }
                 for i in items
             ],
@@ -165,7 +175,23 @@ def work_item_tools(
             "iteration": _file(it),
             "charters": [v.ref for v in item.charters],
             "iterations": [v.ref for v in item.iterations],
+            "driving": driver(s.root, item.id),
         }
+
+    def claim_work_item(
+        id: str,  # noqa: A002
+        intent: str,
+        session: str = "",
+        minutes: int = MINUTES,
+        take_over: bool = False,
+    ) -> dict[str, Any]:
+        s = store()
+        s.item(id)  # a known work item
+        return Driving(s.root).claim(id, who(session), intent, minutes, take_over).describe()
+
+    def release_work_item(id: str, session: str = "") -> dict[str, Any]:  # noqa: A002
+        s = store()
+        return {"released": Driving(s.root).release(id, who(session))}
 
     def create_work_item(
         title: str, intent: str, background: str = "", related: str = ""
@@ -232,6 +258,34 @@ def work_item_tools(
                     },
                     ["id"],
                 ),
+            ),
+            ToolSpec(
+                "claim_work_item",
+                "Say that you are driving a work item: what you are doing in it (intent), for a "
+                "while (minutes; claiming again renews it). People and other agents see it in "
+                "list_work_items and read_work_item. Claim before working on a work item and "
+                "release it when done. Refused while someone else drives it: then work "
+                "alongside or wait, and take_over only when the user says so. session: where "
+                "you work (e.g. the folder), to tell your sessions apart.",
+                claim_work_item,
+                _obj(
+                    {
+                        "id": ITEM_ID,
+                        "intent": {"type": "string"},
+                        "session": {"type": "string"},
+                        "minutes": {"type": "integer", "minimum": 1, "maximum": MAX_MINUTES},
+                        "take_over": {"type": "boolean"},
+                    },
+                    ["id", "intent"],
+                ),
+                effect="write",
+            ),
+            ToolSpec(
+                "release_work_item",
+                "Stop driving a work item (claim_work_item), with the same session.",
+                release_work_item,
+                _obj({"id": ITEM_ID, "session": {"type": "string"}}, ["id"]),
+                effect="write",
             ),
             ToolSpec(
                 "create_work_item",
