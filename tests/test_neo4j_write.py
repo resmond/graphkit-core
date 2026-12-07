@@ -144,3 +144,14 @@ def test_named_queries_get_defaults_then_source_then_explicit(driver, monkeypatc
         monkeypatch.setattr(s, "_edges", lambda *a: ())
         s.query(GraphQuery(named="class", params=params))
         assert seen[-1]["project"] == expected and seen[-1]["limit"] > 0
+
+
+def test_a_bare_key_resolves_to_its_model_id(driver):
+    s = source(writable=False)
+    assert s.canonical("Person:Keanu Reeves") == "Person:Keanu Reeves"  # no lookup
+    assert driver.reads == []
+    assert s.canonical("Keanu Reeves") == "Person:Keanu Reeves"  # a uid-like key, any label
+    reads = len(driver.reads)
+    assert s.canonical("Keanu Reeves") == "Person:Keanu Reeves" and len(driver.reads) == reads
+    with pytest.raises(KeyError, match="not in"):
+        s.canonical("Nobody")

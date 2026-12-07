@@ -239,6 +239,7 @@ class Neo4jSource:
         self.writable = writable and bool(mapping.write)
         self.defaults = {**mapping.defaults, **(defaults or {})}
         self._eid: dict[str, str] = {}  # model node id -> Neo4j elementId
+        self._alias: dict[str, str] = {}  # a bare key -> its model node id
         self._lock = threading.Lock()
         self._description = SourceDescription(
             name=mapping.name,
@@ -316,8 +317,19 @@ class Neo4jSource:
         with self._lock:
             return [self._eid[i] for i in ids if i in self._eid]
 
+    def canonical(self, node_id: str) -> str:
+        """The model id for ``node_id``: itself when it starts with a mapped type, else the id
+        of the node a bare key (a codegraph ``uid``) names. KeyError when there is none."""
+        if any(m.type == node_id.partition(":")[0] for m in self.mapping.labels):
+            return node_id
+        self._resolve([node_id])
+        with self._lock:
+            return self._alias.get(node_id, node_id)
+
     def _resolve(self, ids: Iterable[str]) -> list[str]:
-        """elementIds for model ids: cached, or looked up by "<type>:<key>"."""
+        """elementIds for model ids: cached, or looked up by "<type>:<key>". An id with no
+        known type in front is taken as a bare key (codegraph's ``uid`` in run records and
+        anchors), looked up in each mapped label in turn; the first match wins."""
         out = []
         for node_id in ids:
             with self._lock:
@@ -325,17 +337,25 @@ class Neo4jSource:
             if eid is None:
                 node_type, _, key = node_id.partition(":")
                 m = next((x for x in self.mapping.labels if x.type == node_type), None)
-                if m is None:
-                    raise KeyError(f"{node_id!r}: unknown node type {node_type!r}")
-                rows = self._run(
-                    f"MATCH (n:`{m.label}`) WHERE n[$key] = $value RETURN n LIMIT 1",
-                    key=m.key,
-                    value=key,
-                )
+                tries = [(m, key)] if m is not None else [(x, node_id) for x in self.mapping.labels]
+                rows = []
+                for label, value in tries:
+                    rows = self._run(
+                        f"MATCH (n:`{label.label}`) WHERE n[$key] = $value RETURN n LIMIT 1",
+                        key=label.key,
+                        value=value,
+                    )
+                    if rows:
+                        break
                 if not rows:
                     raise KeyError(f"{node_id!r}: not in {self.mapping.name}")
-                self._node(rows[0]["n"])  # caches its elementId
+                node = self._node(rows[0]["n"])  # caches its elementId
                 eid = rows[0]["n"].element_id
+                with self._lock:
+                    self._eid.setdefault(node_id, eid)  # a bare key: found next time too
+                if node.id != node_id:
+                    with self._lock:
+                        self._alias[node_id] = node.id
             out.append(eid)
         return out
 
