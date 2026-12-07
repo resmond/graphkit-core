@@ -254,3 +254,15 @@ def test_capture_over_the_link(core, repo):
         assert c.call("session.state")["target"] == pad
         with pytest.raises(ClientError, match="not one of the choices"):
             c.call("events.submit", form="target", values={"work_item": "nope"})
+
+
+def test_a_driven_work_item_says_who_drives_it(repo, panel):
+    from graphkit_core.work_items.driving import Driving
+
+    store, pad, _ = repo
+    row = by_id(panel.tree(), f"item:{pad}")
+    assert row.decoration is None and "driving" not in row.description
+    Driving(store.root).claim(pad, "claude-code - wt", "write *tests*")
+    row = by_id(panel.tree(), f"item:{pad}")
+    assert row.description.endswith(" · driving: claude-code - wt")
+    assert row.decoration.badge == "●" and "write \\*tests\\*" in row.decoration.tooltip

@@ -99,7 +99,8 @@ from graphkit_core.work_items.tools import material_tools, work_item_tools
 
 # Successful calls of these tell every client to refresh (as the app does).
 WORK_ITEM_WRITES = frozenset({"create_work_item", "save_iteration", "revise_charter"})
-MATERIAL_WRITES = frozenset({"add_material", "import_material", "annotate_materials"})
+MATERIAL_WRITES = frozenset({"add_material", "import_material", "annotate_materials", "keep_view"})
+DRIVING_WRITES = frozenset({"claim_work_item", "release_work_item"})  # the marker only
 PART_WRITES = frozenset({"save_part"})
 VIEW_WRITES = frozenset({"publish_view"})
 PERSPECTIVE_WRITES = frozenset({"save_perspective"})
@@ -455,11 +456,11 @@ class Core:
             )
         if outcome.is_error:
             return
-        if name in WORK_ITEM_WRITES | MATERIAL_WRITES | PERSPECTIVE_WRITES:
+        if name in WORK_ITEM_WRITES | MATERIAL_WRITES | PERSPECTIVE_WRITES | DRIVING_WRITES:
             self.session.bump()
         if self.server is None:
             return
-        if name in WORK_ITEM_WRITES | MATERIAL_WRITES:
+        if name in WORK_ITEM_WRITES | MATERIAL_WRITES | DRIVING_WRITES:
             self.server.notify("workItems.changed", {"tool": name})
         if name in PART_WRITES:
             self.server.notify("parts.changed", {"tool": name})

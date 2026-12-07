@@ -24,6 +24,7 @@ from typing import Any
 
 from graphkit_core.projection.session import SessionState
 from graphkit_core.projection.tree import Action, Decoration, Node, escape, message
+from graphkit_core.work_items.driving import Driving
 from graphkit_core.work_items.materials import Material, Materials
 from graphkit_core.work_items.store import WorkItem, WorkItemError, WorkItemStore
 
@@ -189,6 +190,14 @@ class WorkItemsPanel:
         hint = ("New materials go here. " if target else "") + (
             f"Actions: {', '.join(offered)}" if offered else ""
         )
+        driver = Driving(self.store().root).current(item.id)
+        driving = (
+            Decoration(
+                "●", escape(f"Driving: {driver.who}: {driver.intent} (until {driver.until})")
+            )
+            if driver is not None
+            else None
+        )
         revisions = len(item.charters)
         iterations = [
             Node(
@@ -204,7 +213,10 @@ class WorkItemsPanel:
         return Node(
             f"item:{item.id}",
             item.title,
-            description=item.status + (" · target" if target else ""),
+            description=item.status
+            + (" · target" if target else "")
+            + (f" · driving: {driver.who}" if driver is not None else ""),
+            decoration=driving,
             icon="target" if target else "checklist",
             tooltip=escape(
                 f"{item.id}\n{len(item.iterations)} iteration(s), updated {item.updated}"
