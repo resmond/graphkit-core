@@ -53,7 +53,11 @@ names the key at fault, so correct it and call again. turn_view pivots the camer
 nodes in the view, trail_back undoes steps. When the user likes what they see, offer \
 save_perspective with a short name and tags (the user approves it)."""
 
-NODE_ID = {"type": "string", "description": "A node id as shown by describe_view."}
+NODE_ID = {
+    "type": "string",
+    "description": "A node id as shown by describe_view, or a key the source knows without "
+    "its type (a codegraph uid from a run record or an anchor).",
+}
 SECTIONS = ("selection", "interest", "arrangement", "camera")
 
 
