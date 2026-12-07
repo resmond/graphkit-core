@@ -187,3 +187,80 @@ def test_ensure_running_starts_one_or_finds_it(tmp_path, runtime):
             assert c.hello["app"] == "graphkit-core"
     finally:
         os.kill(inst.pid, signal.SIGTERM)
+
+
+def test_core_stop_refuses_while_others_use_it(core):
+    asked = []
+    core.on_stop = asked.append
+    with connect(core, client="vscode"), connect(core, client="mcp-bridge") as bridge:
+        assert wait_for(lambda: core.counts and core.counts[-1] == 2)
+        assert bridge.hello["code"] == core.code and len(core.code) == 16
+        out = bridge.call("core.stop", client="mcp-bridge")
+        assert out == {"stopping": False, "reasons": ["connected: vscode"]} and asked == []
+        assert bridge.call("core.stop", client="mcp-bridge", force=True)["stopping"]
+        assert asked == ["asked by mcp-bridge"]
+
+
+def test_core_stop_when_alone(core):
+    asked = []
+    with connect(core, client="mcp-bridge") as bridge:
+        assert wait_for(lambda: core.counts and core.counts[-1] == 1)
+        out = bridge.call("core.stop", client="mcp-bridge")
+        assert out["reasons"] == ["this core is not a process of its own"]  # no serve()
+        core.on_stop = asked.append
+        assert bridge.call("core.stop", client="mcp-bridge") == {"stopping": True, "reasons": []}
+    assert asked == ["asked by mcp-bridge"]
+
+
+def test_code_stamp_changes_with_the_files(tmp_path):
+    from graphkit_core import code_stamp
+
+    (tmp_path / "a.py").write_text("x = 1\n")
+    first = code_stamp.stamp(tmp_path)
+    assert code_stamp.stamp(tmp_path) == first
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "b.py").write_text("y = 2\n")
+    assert code_stamp.stamp(tmp_path) != first
+    (tmp_path / "notes.txt").write_text("not code")
+    second = code_stamp.stamp(tmp_path)
+    assert code_stamp.stamp(tmp_path) == second
+
+
+def test_the_bridge_restarts_a_core_on_older_code(tmp_path, runtime, monkeypatch):
+    import io
+
+    from graphkit_core import code_stamp
+    from graphkit_core.rpc import mcp
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    bridge = mcp.Bridge(repo, io.StringIO())  # starts a real core
+
+    def ask(rid, method, **params):
+        return bridge.handle({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+
+    def names():
+        return [t["name"] for t in ask(1, "tools/list")["result"]["tools"]]
+
+    pids = []
+    try:
+        assert "restart_core" not in names()  # the core runs the code on disk
+        pids.append(bridge.core.pid)
+        real = code_stamp.stamp()
+        monkeypatch.setattr(code_stamp, "stamp", lambda root=None: "edited-since")
+        assert names()[-1] == "restart_core"
+        status = json.loads(
+            ask(2, "tools/call", name="graphkit_status")["result"]["content"][0]["text"]
+        )
+        assert "restart_core" in status["core_code"]
+        out = ask(3, "tools/call", name="restart_core", arguments={})["result"]
+        assert not out["isError"], out
+        pids.append(bridge.core.pid)
+        assert pids[1] != pids[0] and not discovery._alive(pids[0])
+        monkeypatch.setattr(code_stamp, "stamp", lambda root=None: real)
+        assert "restart_core" not in names()
+    finally:
+        bridge.core.drop()
+        for pid in pids:
+            if discovery._alive(pid):
+                os.kill(pid, signal.SIGTERM)

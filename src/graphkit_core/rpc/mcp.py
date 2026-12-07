@@ -26,6 +26,13 @@ With ``--read-only`` the bridge offers only the tools that read or change what t
 (effect ``read`` or ``view``): an agent can query and steer the graph view and read work items,
 materials and parts, but writes nothing. A tool that would write is neither listed nor run.
 
+**A core on older code.** The core keeps the code it imported when it started; with an editable
+install, tools added since then are missing. When the core's code stamp (its hello's ``code``)
+differs from the files on disk, the bridge lists ``restart_core`` too (read-only or not: it
+changes no file) and says so in ``graphkit_status``. Restarting asks the core to stop
+(``core.stop``), which it refuses while another client uses it or a job draft is open, unless
+``force``; then the bridge starts a new one.
+
     claude mcp add -s local graphkit-read -- qt-graphkit-mcp --read-only --directory /path
 
 MCP over stdio is JSON-RPC 2.0, one message per line; only what tools need is implemented:
@@ -36,17 +43,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
+from graphkit_core import code_stamp
 from graphkit_core.rpc import discovery
 from graphkit_core.rpc.client import Client, ClientError
 
 INITIATOR = "host-agent"
+CLIENT = "mcp-bridge"  # how the bridge names itself to the app and the core
 NAME = "graphkit"
 DEFAULT_VERSION = "2025-06-18"
 POLL_SECONDS = 5.0
@@ -61,6 +72,25 @@ STATUS_TOOL = {
     "inputSchema": {"type": "object", "properties": {}},
     "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
 }
+RESTART_TOOL = {
+    "name": "restart_core",
+    "description": "Restart graphkit-core on this repository: it runs older code than is on disk "
+    "now, so tools added or changed since it started are missing or behave as before. Refused "
+    "while another client (VS Code, the app) uses the core or a job draft is open, unless "
+    "force is true. Variant runs go on; work items and materials are files and are kept.",
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "force": {
+                "type": "boolean",
+                "description": "restart even if others use the core (they reconnect) or a job "
+                "draft is open (it is lost)",
+            }
+        },
+    },
+    "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
+}
+STOP_SECONDS = 10.0  # how long a restart waits for the old core to end
 
 
 def start_core(directory: Path) -> None:
@@ -93,6 +123,7 @@ class Link:
         self.name = name
         self.client: Client | None = None
         self.pid: int | None = None
+        self.code: str | None = None  # the code stamp its hello gave (None: an older process)
         self.problem = ""  # why its tools are not offered while it runs
 
     def instance(self) -> discovery.Instance | None:
@@ -107,7 +138,7 @@ class Link:
             return self.client
         self.drop()
         try:
-            self.client = Client(inst.socket, inst.token, client="mcp-bridge")
+            self.client = Client(inst.socket, inst.token, client=CLIENT)
         except ClientError as exc:  # a process older than this bridge
             self.problem = f"{self.name} refused the bridge ({exc}): restart it."
             return None
@@ -115,6 +146,7 @@ class Link:
             return None
         self.problem = ""
         self.pid = inst.pid
+        self.code = (self.client.hello or {}).get("code")
         return self.client
 
     def drop(self) -> None:
@@ -172,6 +204,47 @@ class Bridge:
                 self.core.problem = str(exc)
         return self.core
 
+    def _stale(self) -> bool:
+        """Whether the core the bridge is connected to runs older code than is on disk."""
+        inst = self.core.instance()
+        if inst is None or self.core.client is None or self.core.pid != inst.pid:
+            return False
+        return self.core.code != code_stamp.stamp()
+
+    def _restart(self, force: bool) -> tuple[str, bool]:
+        """Stop the core (if it agrees) and start a new one; the text and whether it failed."""
+        client = self.core.connect()
+        if client is None:
+            return "No graphkit-core runs on this repository: the next call starts one.", False
+        old = self.core.pid
+        try:
+            out = client.call("core.stop", client=CLIENT, force=bool(force))
+        except Exception as exc:  # noqa: BLE001 - e.g. a core older than core.stop
+            return (
+                f"graphkit-core (pid {old}) cannot be asked to stop ({exc}): end it by hand "
+                f"(kill {old}); the next call starts a new one.",
+                True,
+            )
+        if not out.get("stopping"):
+            why = "; ".join(out.get("reasons") or ["no reason given"])
+            return f"Not restarted: {why}. Call again with force=true to restart anyway.", True
+        self.core.drop()
+        end = time.monotonic() + STOP_SECONDS
+        while old is not None and not _ended(old) and time.monotonic() < end:
+            time.sleep(0.1)
+        if old is not None and not _ended(old):
+            return f"graphkit-core (pid {old}) did not stop within {STOP_SECONDS:g} s.", True
+        if self.start is None:
+            return "graphkit-core stopped; this bridge does not start one (--no-core).", False
+        try:
+            self.start(self.directory)
+        except OSError as exc:
+            self.core.problem = str(exc)
+            return f"graphkit-core stopped but did not start again: {exc}", True
+        self._tools()
+        new = self.core.pid
+        return f"graphkit-core restarted (pid {old} -> {new}) on the code now on disk.", False
+
     def _tools(self) -> list[dict[str, Any]]:
         core = self._core().call("tools.list", initiator=INITIATOR) or []
         app = self.app.call("tools.list", initiator=INITIATOR) or []
@@ -208,6 +281,8 @@ class Bridge:
                 f"No qt-graphkit-app with the editor link is open on {self.directory}; the graph "
                 "tools appear when it is (Work items > Editor link)."
             )
+        if self._stale():
+            parts["core_code"] = "older than the code on disk: restart_core restarts it"
         if self.read_only:
             parts["read_only"] = True
         return json.dumps(parts, ensure_ascii=False), none
@@ -260,12 +335,16 @@ class Bridge:
                     for t in tools
                 ]
                 + [STATUS_TOOL]
+                + ([RESTART_TOOL] if self._stale() else [])
             }
         if method == "tools/call":
             name, args = params.get("name"), params.get("arguments") or {}
             with self.lock:
                 if name == STATUS_TOOL["name"]:
                     text, error = self._status()
+                    return _content(text, error)
+                if name == RESTART_TOOL["name"]:
+                    text, error = self._restart(bool(args.get("force")))
                     return _content(text, error)
                 link = self.routes.get(str(name))
                 if link is None:  # called before any list, or after a change
@@ -288,17 +367,18 @@ class Bridge:
             self.out.flush()
 
     def watch(self) -> None:
-        """Tell Claude Code when the app or the core appears, goes, or is another process."""
-        seen = self._pids()
+        """Tell Claude Code when the app or the core appears, goes, or is another process, and
+        when the core's code goes stale (``restart_core`` is then listed)."""
+        seen = self._seen()
         while not self.stopped.wait(POLL_SECONDS):
-            now = self._pids()
+            now = self._seen()
             if now != seen:
                 seen = now
                 self.send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 
-    def _pids(self) -> tuple[int | None, int | None]:
+    def _seen(self) -> tuple[int | None, int | None, bool]:
         app, core = self.app.instance(), self.core.instance()
-        return (app.pid if app else None, core.pid if core else None)
+        return (app.pid if app else None, core.pid if core else None, self._stale())
 
     def serve(self, stdin: TextIO) -> None:
         threading.Thread(target=self.watch, daemon=True).start()
@@ -316,6 +396,18 @@ class Bridge:
         self.stopped.set()
         self.app.drop()
         self.core.drop()
+
+
+def _ended(pid: int) -> bool:
+    """Whether the process has ended. A core this bridge started is its child: reap it, or it
+    stays a zombie that still looks alive."""
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        if done == pid:
+            return True
+    except ChildProcessError:  # not ours
+        pass
+    return not discovery._alive(pid)
 
 
 def _annotations(effect: str | None) -> dict[str, Any]:

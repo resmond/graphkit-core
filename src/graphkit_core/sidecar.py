@@ -43,7 +43,9 @@ repository, and Claude Code's bridge, share one core and one writer.
 
 **Lifetime.** It stops when the last client has gone and ``--idle`` seconds pass with none, or
 when no client arrives within ``--wait`` seconds of the start. ``--stay`` keeps it running
-until it is stopped (SIGTERM, Ctrl+C).
+until it is stopped (SIGTERM, Ctrl+C). A client may ask it to stop (``core.stop``), so the
+MCP bridge can restart a core whose code changed on disk since it started (its hello's
+``code``, a ``code_stamp``); it refuses while others use it, unless forced.
 
 **Who asks.** ``user`` (the person, in an editor) gets every tool. ``host-agent`` (Claude Code
 through the bridge, which asks the person before each call) gets Claude's profile. ``agent``
@@ -67,11 +69,11 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import IO, Any
 
-from graphkit_core import source_config, tool_profiles
+from graphkit_core import code_stamp, source_config, tool_profiles
 from graphkit_core.graph_tools import perspective_file_tools
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
 from graphkit_core.job_builder.scan import Facts
@@ -177,7 +179,10 @@ class Core:
         self.dispatcher.add_method("events.action", self.action)
         self.dispatcher.add_method("describe.form", self.describe_form)
         self.dispatcher.add_method("events.submit", self.submit)
+        self.dispatcher.add_method("core.stop", self.stop)
         self.server: SocketServer | None = None
+        self.code = code_stamp.stamp()  # the code this process imported (see info)
+        self.on_stop: Callable[[str], None] | None = None  # set by serve(): end the process
 
     # ---- what the tools need -----------------------------------------------------------------
     def store(self) -> WorkItemStore:
@@ -437,7 +442,26 @@ class Core:
             "pid": os.getpid(),
             "work_items_dir": str(self.work_items_dir),
             "clients": self.server.clients if self.server else [],
+            "code": self.code,
         }
+
+    def stop(self, params: Any) -> dict[str, Any]:
+        """``core.stop`` {client, force}: end this core, e.g. to restart it on newer code. It
+        refuses, saying why, while another client is connected or a job draft is open, unless
+        ``force``. Variant runs are processes of their own and go on."""
+        params = params or {}
+        others = list(self.server.clients if self.server else [])
+        if params.get("client") in others:
+            others.remove(params["client"])  # the one asking
+        reasons = [f"connected: {', '.join(others)}"] if others else []
+        if self.builder.draft is not None:
+            reasons.append(f"a job draft is open ({self.builder.draft.name}), not kept")
+        if reasons and not params.get("force"):
+            return {"stopping": False, "reasons": reasons}
+        if self.on_stop is None:
+            return {"stopping": False, "reasons": ["this core is not a process of its own"]}
+        self.on_stop(f"asked by {params.get('client') or 'a client'}")
+        return {"stopping": True, "reasons": reasons}
 
     def calling(self, _name: str, initiator: str) -> None:
         self.caller = initiator
@@ -565,6 +589,12 @@ def serve(
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, stop_signal)
+
+    def stop_asked(why: str) -> None:
+        life.reason = why
+        life.done.set()
+
+    core.on_stop = stop_asked
     try:
         try:
             server.start()
