@@ -120,4 +120,5 @@ def test_tools_list_and_dry_run(item):
     out = tools.call("plan_variants", {"id": iid, "name": "fixes"})
     assert not out.is_error and '"worst_case_seconds": 3600.0' in out.content
     assert tools.call("plan_variants", {"id": iid, "name": "nope"}).is_error
-    assert all(s.side_effect == "read" for s in tools.specs)
+    reads = {"list_variant_matrices", "plan_variants", "variant_runs", "compare_variants"}
+    assert all(s.side_effect == "read" for s in tools.specs if s.name in reads)

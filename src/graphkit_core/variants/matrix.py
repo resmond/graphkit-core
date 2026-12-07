@@ -16,6 +16,10 @@ part (``run`` effect, the person approving each start).
     summary = "best"                                # best | median, of each run's measures
     timeout = 300                                   # seconds, per run
     command = ["FreeCADCmd", "{matrix_dir}/import_one.py", "{root}", "{input}"]
+    paths = ["src/Mod/OpenSCAD"]                    # optional: copy only these (see below)
+
+    [env]                                           # optional: added to each run's environment
+    FREECAD_USER_HOME = "{tmp}"
 
     [[variants]]
     name = "base"                                   # the revision as it is
@@ -33,7 +37,12 @@ part (``run`` effect, the person approving each start).
 
 The command is a list of arguments, never a shell line. Placeholders: ``{root}`` (the variant's
 checkout, made by the runner), ``{input}`` (an input's absolute path), ``{matrix_dir}``,
-``{variant}`` and ``{repeat}`` (1 to ``repeats``). Every run also measures ``seconds`` (wall
+``{variant}``, ``{repeat}`` (1 to ``repeats``) and ``{tmp}`` (an empty directory of the run's own,
+removed after it). The same placeholders work in ``[env]`` values.
+
+A variant's root is a copy of the repository at the variant's revision with its patch applied:
+with ``paths``, only those paths (a module, run on an existing build, e.g. first on its
+``sys.path``); without, a whole worktree. Every run also measures ``seconds`` (wall
 time) and ``ok`` (exit status 0, no timeout). Other measures come from the run's output: a line
 ``MEASURE {"volume": 1080.0}`` (a JSON object after the word), the last such value winning.
 
@@ -55,7 +64,7 @@ from graphkit_core.versioned import slug
 
 DIR_NAME = "variants"
 SUMMARIES = ("best", "median")
-PLACEHOLDERS = ("root", "input", "matrix_dir", "variant", "repeat")
+PLACEHOLDERS = ("root", "input", "matrix_dir", "variant", "repeat", "tmp")
 BUILT_IN = ("seconds", "ok")
 MEASURE_PREFIX = "MEASURE "
 MAX_RUNS = 10_000
@@ -70,6 +79,8 @@ _KEYS = {
     "variants",
     "inputs",
     "measures",
+    "paths",
+    "env",
 }
 
 
@@ -98,6 +109,8 @@ class Matrix:
     repeats: int = 1
     summary: str = "best"
     timeout: float = 300.0
+    paths: tuple[str, ...] = ()
+    env: tuple[tuple[str, str], ...] = ()
 
     @property
     def runs(self) -> int:
@@ -138,6 +151,8 @@ class Plan:
                 for v in m.variants
             ],
             "inputs": [str(i) for i in m.inputs],
+            "roots": f"copies of {list(m.paths)}" if m.paths else "whole worktrees",
+            **({"env": dict(m.env)} if m.env else {}),
             "repeats": m.repeats,
             "summary": m.summary,
             "measures": [*BUILT_IN, *m.measures],
@@ -186,15 +201,23 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
     if not (isinstance(command, list) and command and all(isinstance(a, str) for a in command)):
         raise MatrixError(f"{where}: command is a list of arguments (text), not a shell line")
     for arg in command:
-        try:
-            arg.format(**dict.fromkeys(PLACEHOLDERS, ""))
-        except (KeyError, IndexError, ValueError) as exc:
-            raise MatrixError(
-                f"{where}: command argument {arg!r}: placeholders are {', '.join(PLACEHOLDERS)} "
-                f"({exc})"
-            ) from None
+        _check_placeholders(arg, f"{where}: command argument {arg!r}")
     if not any("{input}" in a for a in command):
         raise MatrixError(f"{where}: command never names {{input}}")
+
+    paths = data.get("paths", [])
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
+        raise MatrixError(f"{where}: paths is a list of repository paths")
+    for p in paths:
+        if Path(p).is_absolute() or ".." in Path(p).parts:
+            raise MatrixError(f"{where}: paths {p!r}: relative to the repository, without '..'")
+    env = data.get("env", {})
+    if not isinstance(env, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in env.items()
+    ):
+        raise MatrixError(f"{where}: [env] maps names to text")
+    for k, v in env.items():
+        _check_placeholders(v, f"{where}: env {k}")
 
     variants = _variants(data["variants"], revision, base, where)
     inputs = _inputs(data["inputs"], base, where)
@@ -222,10 +245,19 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
         repeats=repeats,
         summary=summary,
         timeout=float(timeout),
+        paths=tuple(p.strip().rstrip("/") for p in paths),
+        env=tuple(env.items()),
     )
     if m.runs > MAX_RUNS:
         raise MatrixError(f"{where}: {m.runs} runs; at most {MAX_RUNS} in one matrix")
     return m
+
+
+def _check_placeholders(text: str, where: str) -> None:
+    try:
+        text.format(**dict.fromkeys(PLACEHOLDERS, ""))
+    except (KeyError, IndexError, ValueError) as exc:
+        raise MatrixError(f"{where}: placeholders are {', '.join(PLACEHOLDERS)} ({exc})") from None
 
 
 def _str(data: Mapping[str, Any], key: str, where: str) -> str:
@@ -291,16 +323,33 @@ def _measures(items: Any, where: str) -> tuple[str, ...]:
     return tuple(names)
 
 
-def argv(m: Matrix, variant: Variant, item: Path, repeat: int, root: Path) -> tuple[str, ...]:
-    """One run's command, with its placeholders filled."""
-    values = {
+def _values(
+    m: Matrix, variant: Variant, item: Path, repeat: int, root: Path, tmp: Path | None
+) -> dict[str, str]:
+    return {
         "root": str(root),
         "input": str(item),
         "matrix_dir": str(m.path.parent),
         "variant": variant.name,
         "repeat": str(repeat),
+        "tmp": str(tmp) if tmp else "{tmp}",
     }
+
+
+def argv(
+    m: Matrix, variant: Variant, item: Path, repeat: int, root: Path, tmp: Path | None = None
+) -> tuple[str, ...]:
+    """One run's command, with its placeholders filled (``{tmp}`` stays until there is one)."""
+    values = _values(m, variant, item, repeat, root, tmp)
     return tuple(a.format(**values) for a in m.command)
+
+
+def run_env(
+    m: Matrix, variant: Variant, item: Path, repeat: int, root: Path, tmp: Path | None = None
+) -> dict[str, str]:
+    """The ``[env]`` additions of one run, placeholders filled."""
+    values = _values(m, variant, item, repeat, root, tmp)
+    return {k: v.format(**values) for k, v in m.env}
 
 
 def plan(

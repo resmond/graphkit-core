@@ -146,7 +146,9 @@ class Core:
         self.specs: list[ToolSpec] = [
             *work_item_tools(self.store, self.author, self.made_with),
             *material_tools(lambda: Materials(self.work_items_dir), self.author, self.made_with),
-            *variant_tools(self.store),
+            *variant_tools(
+                self.store, lambda: Materials(self.work_items_dir), self.author, self.made_with
+            ),
             *part_tools(self.catalog, self.author, self.made_with),
             *draft_tools(
                 lambda: self.builder.draft,
