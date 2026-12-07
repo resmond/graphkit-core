@@ -37,6 +37,7 @@ without code. Read with ``load_mapping(path)``; every problem is reported with i
     end = "end"
     project = "project"                  # picks the checkout (sources.toml: checkouts)
     revision = "MATCH (r:Run {project: $project}) RETURN r.rev AS rev"   # read at
+    whole = { File = "path" }            # types whose text is a whole file (property: its path)
 
     [[text.tables]]                      # built text: rows from Cypher, as tables
     types = ["Person"]
@@ -73,7 +74,7 @@ TOP = {
     "defaults",
     "text",
 }
-TEXT = {"types", "file", "line", "end", "project", "revision", "tables"}
+TEXT = {"types", "file", "line", "end", "project", "revision", "tables", "whole"}
 TABLE = {"types", "title", "columns", "cypher"}
 LABEL = {"label", "type", "key", "text", "color"}
 REL = {"relationship", "type", "title", "color"}
@@ -108,6 +109,7 @@ def _check(where: str, data: Any, allowed: set[str], required: set[str]) -> None
             "types",
             "tables",
             "columns",
+            "whole",
         } and not isinstance(v, str):
             raise MappingError(f"{where}.{k}: expected a string")
 
@@ -179,6 +181,11 @@ def mapping_from_dict(data: Mapping[str, Any], where: str = "mapping") -> Neo4jM
         if "revision" in d and not re.search(r"\bRETURN\b.*\brev\b", d["revision"], re.S | re.I):
             raise MappingError(f"{where}: text.revision must return the revision as column rev")
         names = {k: d[k] for k in ("file", "line", "end", "project") if k in d}
+        whole = d.get("whole", {})
+        if not (isinstance(whole, Mapping) and all(isinstance(v, str) for v in whole.values())):
+            raise MappingError(f"{where}: text.whole: expected node type = file property")
+        if unknown := sorted(set(whole) - known):
+            raise MappingError(f"{where}: text.whole: not node types of this mapping: {unknown}")
         tables = []
         for i, s in enumerate(d.get("tables", [])):
             w = f"{where}: text.tables[{i}]"
@@ -199,7 +206,7 @@ def mapping_from_dict(data: Mapping[str, Any], where: str = "mapping") -> Neo4jM
                 )
             )
         text = TextMap(
-            SourceFields(frozenset(types), **names),
+            SourceFields(frozenset(types), **names, whole=tuple(sorted(whole.items()))),
             d.get("revision", "").strip(),
             tuple(tables),
         )

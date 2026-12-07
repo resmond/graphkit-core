@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from graphkit_core import node_text
 from graphkit_core.graph_tools import graph_tools
 from graphkit_core.model import Graph, Node
 from graphkit_core.node_text import (
@@ -104,6 +105,22 @@ def test_the_revision_is_asked_once_per_project_and_failures_mean_working_copy(r
     assert asked == ["p"]
 
 
+def test_whole_file_text_for_files_and_modules(repo, monkeypatch):
+    root, sha = repo
+    fields = SourceFields(frozenset({"Function"}), whole=(("File", "path"),))
+    text = SourceText({"p": root}, lambda project: sha, fields)
+    f = Node("File:f", "File", "f.cpp", {"path": "src/f.cpp", "project": "p"})
+    assert text.state(f).available
+    t = text.text(f)
+    assert t.lines == 9 and t.where == f"src/f.cpp @ {sha}"  # the file at the revision, no span
+    assert "1  int a()" in t.markdown and "9  }" in t.markdown and "changed" not in t.markdown
+    monkeypatch.setattr(node_text, "WHOLE_LINES", 4)  # a long file: its first lines, said so
+    t = text.text(f)
+    assert t.lines == 4 and t.where == f"src/f.cpp @ {sha}, first 4 of 9 lines"
+    assert text.state(Node("File:x", "File", "x", {"project": "p"})) is NONE  # no path
+    assert text.state(Node("File:x", "File", "x", {"path": "src/new.cpp", "project": "p"})).offered
+
+
 def test_markdown_helpers():
     assert commit_of("weekly-2026.12.02-17-gcbe00e709f") == "cbe00e709f"
     assert commit_of("v0.6.44") == "v0.6.44" and commit_of("feature-gone") == "feature-gone"
@@ -140,7 +157,14 @@ def test_mapping_text_section():
         mapping_from_dict({**base, "text": {"revision": "MATCH (r) RETURN r"}})
     with pytest.raises(MappingError, match="unknown keys"):
         mapping_from_dict({**base, "text": {"lines": "x"}})
-    assert {"Function", "PyFunc"} <= CODEGRAPH.text.fields.types
+    m = mapping_from_dict({**base, "text": {"types": ["Fn"], "whole": {"Fn": "path"}}})
+    assert m.text.fields.whole == (("Fn", "path"),)
+    with pytest.raises(MappingError, match="not node types"):
+        mapping_from_dict({**base, "text": {"whole": {"Nope": "path"}}})
+    with pytest.raises(MappingError, match="file property"):
+        mapping_from_dict({**base, "text": {"whole": {"Fn": 3}}})
+    assert {"Function", "PyFunc", "Enum", "Field"} <= CODEGRAPH.text.fields.types
+    assert dict(CODEGRAPH.text.fields.whole) == {"File": "path", "PyModule": "file"}
     assert "$project" in CODEGRAPH.text.revision
 
 

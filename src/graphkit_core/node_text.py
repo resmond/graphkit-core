@@ -207,6 +207,9 @@ class Git:
         return out.stdout.decode("utf-8", errors="replace").splitlines()
 
 
+WHOLE_LINES = 2000  # a whole file's text is cut here (generated files run to tens of thousands)
+
+
 @dataclass(frozen=True)
 class SourceFields:
     """Which node properties say where its text is, and which node types have any."""
@@ -216,6 +219,8 @@ class SourceFields:
     line: str = "line"
     end: str = "end"
     project: str = "project"
+    # node type -> the property naming a file whose whole text is the node's (a file, a module)
+    whole: tuple[tuple[str, str], ...] = ()
 
 
 class SourceText:
@@ -240,7 +245,12 @@ class SourceText:
         self.fields = fields
 
     def _where(self, node: Node) -> tuple[str, int, int] | None:
+        """(file, first line, last line) of a node's text; last line 0: to the end."""
         f = self.fields
+        whole = dict(f.whole).get(node.type)
+        if whole is not None:
+            file = node.properties.get(whole)
+            return (file, 1, 0) if isinstance(file, str) and file else None
         if f.types and node.type not in f.types:
             return None
         file, line = node.properties.get(f.file), node.properties.get(f.line)
@@ -286,11 +296,15 @@ class SourceText:
         lines = git.lines(rev, file)
         if lines is None:
             raise TextUnavailable(f"{file} is not in {git.root}")
-        end = min(end, len(lines))
+        whole = end == 0
+        end = min(len(lines), WHOLE_LINES) if whole else min(end, len(lines))
         cut = lines[line - 1 : end]
         at = f" @ {commit_of(rev)}" if rev else " (working copy: may differ from the graph)"
         span = f"{line}-{end}" if end > line else str(line)
         place = f"{file}:{span}{at}"
+        if whole:
+            more = f", first {end} of {len(lines)} lines" if end < len(lines) else ""
+            place = f"{file}{at}{more}"
         return NodeText(
             node.id,
             node.label,

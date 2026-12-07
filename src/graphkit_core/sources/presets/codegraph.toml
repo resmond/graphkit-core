@@ -18,7 +18,8 @@ project = "freecad"
 # (relative to the project's checkout); each project's :Run node records the revision it was
 # read at. Which checkout is which project's is the user's (sources.toml: checkouts).
 [text]
-types = ["Function", "PyFunc", "Class", "PyClass"]
+types = ["Function", "PyFunc", "Class", "PyClass", "Enum", "Field"]
+whole = { File = "path", PyModule = "file" }  # a file's and a Python module's whole text
 revision = "MATCH (r:Run {project: $project}) RETURN r.rev AS rev"
 
 # A FreeCAD type's properties: its own and those it inherits (DERIVES_FROM) or gets from its
