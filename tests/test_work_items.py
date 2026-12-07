@@ -61,6 +61,18 @@ def test_iterations_are_new_files_against_the_latest_charter(store):
     assert store.charter(c1.item_id, 1) == c1
 
 
+def test_a_paused_iteration_names_its_resume_point(store):
+    c = store.create("DXF flags", "intent\n")
+    with pytest.raises(WorkItemError, match="resume point"):
+        store.add_iteration(c.item_id, "paused\n", status="paused")
+    point = {"kind": "revision", "ref": "~/src/FreeCAD-x@paused/x", "note": "the failing test"}
+    p = store.add_iteration(c.item_id, "paused\n", status="paused", links=[point])
+    assert p.status == "paused" and store.item(c.item_id).status == "paused"
+    again = store.add_iteration(c.item_id, "still paused\n")  # links and status carried
+    assert again.status == "paused" and again.meta["links"] == [point]
+    assert [i.id for i in store.items("paused")] == [c.item_id]
+
+
 def test_a_file_reads_title_and_date_first_and_its_record_last(store):
     c = store.create("Pad | callers", "## Intent\nWho calls Pad?\n", author="Ada")
     i = store.add_iteration(

@@ -330,3 +330,27 @@ def test_labels_test_cases_and_annotate_materials(item):
     assert read["provenance"]["label"] == "nested union"
     spec = next(s for s in material_tools(lambda: mats) if s.name == "annotate_materials")
     assert spec.needs_approval and tool_profiles.available(spec, tool_profiles.CLAUDE, False)
+
+
+def test_a_correction_is_kept_with_the_content_which_never_changes(item):
+    mats, item_id = item
+    tools = DirectTools(material_tools(lambda: mats, lambda: "Ada"))
+    m = mats.add(item_id, "Queries", "Q3: the document is not recomputed after.\n", summary="q")
+    before = m.content_path.read_bytes()
+    for text in ("Q3 is wrong: processcsg() recomputes the document at the end.", "Also Q4."):
+        out = tools.call(
+            "annotate_materials",
+            {"id": item_id, "changes": [{"material": m.id, "correction": text}]},
+        )
+        assert not out.is_error, out.content
+    m = mats.material(item_id, m.id)
+    assert m.content_path.read_bytes() == before and len(m.versions) == 3
+    assert [c["text"] for c in m.meta["corrections"]][1] == "Also Q4."
+    read = json.loads(tools.call("read_material", {"id": item_id, "material": m.id}).content)
+    assert read["corrections"][0]["text"].startswith("Q3 is wrong") and read["corrections_note"]
+    assert read["corrections"][0]["author"] == "Ada"
+    plain = mats.add(item_id, "Other", "text\n", summary="s")
+    read = json.loads(tools.call("read_material", {"id": item_id, "material": plain.id}).content)
+    assert "corrections" not in read
+    with pytest.raises(MaterialError, match="nothing to change"):
+        mats.annotate(item_id, plain.id)

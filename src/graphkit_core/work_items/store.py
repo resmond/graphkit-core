@@ -43,10 +43,10 @@ made from the record on writing; only the text between the body marks is the bod
     version: 2
     based_on: v1-5d20
     charter: charter-v1-0c4e       # iterations: the charter it was written against
-    status: in progress            # iterations: open, in progress, done, dropped
+    status: in progress            # iterations: open, in progress, paused, done, dropped
     author: Ada
     created: 2026-12-03T10:00:00-06:00
-    links: []                      # iterations: {kind: job | script | query | file, ref, note}
+    links: []                      # iterations: {kind: LINK_KINDS, ref, note}
     made_with: {backend: Claude (claude-opus-5-5)}   # when a chat drafted it
     -->
 
@@ -78,7 +78,12 @@ from graphkit_core.versioned import (
 CHARTER = "charter"
 ITERATION = "iteration"
 ITERATIONS_DIR = "iterations"
-STATUSES = ("open", "in progress", "done", "dropped")
+STATUSES = ("open", "in progress", "paused", "done", "dropped")
+PAUSED = "paused"
+# What an iteration's links name. ``revision``: a point in a repository, ``<repository>@<branch,
+# commit or tag>`` (e.g. ``~/src/FreeCAD-x@paused/x``); a paused iteration names its resume point
+# with one.
+LINK_KINDS = ("job", "script", "query", "file", "work-item", "revision")
 DIR_NAME = ".work-items"
 EXPORT_MARK = "<!-- work-item file: {} -->"
 _EXPORT_RE = re.compile(r"^<!-- work-item file: ((?:iterations/)?[^ /\\]+\.md) -->$", re.M)
@@ -468,6 +473,14 @@ class WorkItemStore:
             if status not in STATUSES:
                 raise WorkItemError(f"status is one of {', '.join(STATUSES)}, not {status!r}")
             meta["status"] = status
+            if status == PAUSED and not any(
+                isinstance(x, dict) and x.get("kind") == "revision"
+                for x in extra.get("links") or []
+            ):
+                raise WorkItemError(
+                    "a paused iteration names its resume point: a link of kind revision "
+                    "(<repository>@<branch, commit or tag>)"
+                )
         unknown = set(extra) - {*_FIELDS[kind], "made_with"}
         if unknown:
             raise WorkItemError(f"unknown fields for a {kind}: {sorted(unknown)}")

@@ -45,6 +45,8 @@ A provenance version::
     summary: Segfault in Part::Feature::execute after Pad on a sketch with a gap.
     tags: [crash, pad]
     anchors: [{node: "Function:Part::Feature::execute"}]
+    corrections:                   # optional: what the content gets wrong, oldest first
+      - {text: "Q3 is wrong: the document is recomputed at the end.", author: Bo, created: ...}
     shared: false
     made_with: {backend: Claude (claude-opus-5-5)}
 
@@ -395,11 +397,28 @@ class Materials:
         author: str = "",
         based_on: str | None = None,
         made_with: dict[str, str] | None = None,
+        correction: str = "",
         **changes: Any,
     ) -> Material:
         """A new provenance version: ``changes`` to title, type, origin, rights, why, summary,
-        tags or anchors; the rest is carried over from ``based_on`` (default: the latest)."""
-        wrong = sorted(set(changes) - set(_CHANGEABLE))
+        tags or anchors; the rest is carried over from ``based_on`` (default: the latest).
+
+        ``correction``: what the content gets wrong. The content is never changed; corrections
+        are added to the provenance (``corrections``, oldest first) and shown with the content.
+        """
+        if correction.strip():
+            m = self.material(item_id, material_id)
+            base = (
+                next((v for v in m.versions if v.name == based_on), None) if based_on else m.latest
+            )
+            earlier = list((base.meta if base else {}).get("corrections") or [])
+            changes["corrections"] = [
+                *earlier,
+                {"text": correction.strip(), "author": author, "created": now()},
+            ]
+        elif not changes:
+            raise MaterialError("nothing to change")
+        wrong = sorted(set(changes) - {*_CHANGEABLE, "corrections"})
         if wrong:
             raise MaterialError(f"cannot change {', '.join(wrong)} (only {', '.join(_CHANGEABLE)})")
         if "type" in changes and changes["type"] not in TYPES:
