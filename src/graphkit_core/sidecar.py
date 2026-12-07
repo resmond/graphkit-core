@@ -91,6 +91,7 @@ from graphkit_core.rpc.protocol import INVALID_PARAMS, Dispatcher, RpcError
 from graphkit_core.rpc.server import SocketServer
 from graphkit_core.settings.store import Settings, load_settings
 from graphkit_core.tools import ToolOutcome, ToolSpec, run_handler
+from graphkit_core.variants.tools import variant_tools
 from graphkit_core.viewer.model import Views
 from graphkit_core.viewer.tools import view_tools
 from graphkit_core.work_items.materials import Materials
@@ -145,6 +146,7 @@ class Core:
         self.specs: list[ToolSpec] = [
             *work_item_tools(self.store, self.author, self.made_with),
             *material_tools(lambda: Materials(self.work_items_dir), self.author, self.made_with),
+            *variant_tools(self.store),
             *part_tools(self.catalog, self.author, self.made_with),
             *draft_tools(
                 lambda: self.builder.draft,

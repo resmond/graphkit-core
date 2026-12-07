@@ -1,0 +1,355 @@
+"""Variants against inputs (no Qt): a matrix of runs, and its dry run.
+
+A work item that compares candidate fixes runs several **variants** of some code (each one a
+revision of a repository, with at most one patch on top) on a set of **inputs** (files), each
+run **repeated** a few times, and reads **measures** from every run. This module reads such a
+matrix from a TOML file beside the work item and plans it: every run, the command it would be,
+and an estimate. Nothing here runs anything; making variants and running them is the runner's
+part (``run`` effect, the person approving each start).
+
+``<work item>/variants/<name>.toml``::
+
+    title = "importCSG fixes for #31390"
+    repository = "~/src/FreeCAD-importcsg-31390"   # where variants are made from (git)
+    revision = "6019e3cd64"                         # default for every variant
+    repeats = 3
+    summary = "best"                                # best | median, of each run's measures
+    timeout = 300                                   # seconds, per run
+    command = ["FreeCADCmd", "{matrix_dir}/import_one.py", "{root}", "{input}"]
+
+    [[variants]]
+    name = "base"                                   # the revision as it is
+
+    [[variants]]
+    name = "b"
+    patch = "patches/b.diff"                        # relative to this file
+    note = "checkObjShape: obj.recompute(True)"
+
+    [inputs]
+    files = ["inputs/*.csg", "large/*.csg"]         # globs, relative to this file; sorted
+
+    [[measures]]
+    name = "volume"                                 # read from the run's output
+
+The command is a list of arguments, never a shell line. Placeholders: ``{root}`` (the variant's
+checkout, made by the runner), ``{input}`` (an input's absolute path), ``{matrix_dir}``,
+``{variant}`` and ``{repeat}`` (1 to ``repeats``). Every run also measures ``seconds`` (wall
+time) and ``ok`` (exit status 0, no timeout). Other measures come from the run's output: a line
+``MEASURE {"volume": 1080.0}`` (a JSON object after the word), the last such value winning.
+
+Estimates come from earlier runs' records when given (the mean seconds of the same variant and
+input), else they are unknown and only the worst case (``timeout`` per run) is given.
+"""
+
+from __future__ import annotations
+
+import glob
+import statistics
+import tomllib
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from graphkit_core.versioned import slug
+
+DIR_NAME = "variants"
+SUMMARIES = ("best", "median")
+PLACEHOLDERS = ("root", "input", "matrix_dir", "variant", "repeat")
+BUILT_IN = ("seconds", "ok")
+MEASURE_PREFIX = "MEASURE "
+MAX_RUNS = 10_000
+_KEYS = {
+    "title",
+    "repository",
+    "revision",
+    "repeats",
+    "summary",
+    "timeout",
+    "command",
+    "variants",
+    "inputs",
+    "measures",
+}
+
+
+class MatrixError(ValueError):
+    """A matrix file that cannot be planned, with what is wrong."""
+
+
+@dataclass(frozen=True)
+class Variant:
+    name: str
+    revision: str
+    patch: Path | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Matrix:
+    name: str
+    path: Path
+    title: str
+    repository: Path
+    command: tuple[str, ...]
+    variants: tuple[Variant, ...]
+    inputs: tuple[Path, ...]
+    measures: tuple[str, ...] = ()
+    repeats: int = 1
+    summary: str = "best"
+    timeout: float = 300.0
+
+    @property
+    def runs(self) -> int:
+        return len(self.variants) * len(self.inputs) * self.repeats
+
+
+@dataclass(frozen=True)
+class Run:
+    variant: str
+    input: Path
+    repeat: int
+    argv: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Plan:
+    matrix: Matrix
+    runs: tuple[Run, ...]
+    known_seconds: float = 0.0  # summed estimates of the runs that have one
+    unknown: int = 0  # runs with no earlier record
+    worst_seconds: float = 0.0  # every run at its timeout
+    notes: tuple[str, ...] = field(default_factory=tuple)
+
+    def describe(self) -> dict[str, Any]:
+        m = self.matrix
+        return {
+            "matrix": m.name,
+            "title": m.title,
+            "file": str(m.path),
+            "repository": str(m.repository),
+            "variants": [
+                {
+                    "name": v.name,
+                    "revision": v.revision,
+                    **({"patch": str(v.patch)} if v.patch else {}),
+                    **({"note": v.note} if v.note else {}),
+                }
+                for v in m.variants
+            ],
+            "inputs": [str(i) for i in m.inputs],
+            "repeats": m.repeats,
+            "summary": m.summary,
+            "measures": [*BUILT_IN, *m.measures],
+            "runs": len(self.runs),
+            "estimate": {
+                "seconds_known": round(self.known_seconds, 1),
+                "runs_without_estimate": self.unknown,
+                "worst_case_seconds": round(self.worst_seconds, 1),
+            },
+            "first_runs": [list(r.argv) for r in self.runs[:3]],
+            "notes": list(self.notes),
+        }
+
+
+def _expand(path: str, base: Path) -> Path:
+    p = Path(path).expanduser()
+    return p if p.is_absolute() else (base / p)
+
+
+def load_matrix(path: Path) -> Matrix:
+    """Read and check a matrix file; MatrixError says what is wrong."""
+    path = Path(path)
+    where = path.name
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise MatrixError(f"{where}: {exc.strerror or exc}") from None
+    except tomllib.TOMLDecodeError as exc:
+        raise MatrixError(f"{where}: not TOML ({exc})") from None
+    return matrix_from_dict(data, path)
+
+
+def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
+    where, base = path.name, path.parent
+    if unknown := sorted(set(data) - _KEYS):
+        raise MatrixError(f"{where}: unknown keys {unknown} (allowed: {sorted(_KEYS)})")
+    for key in ("repository", "command", "variants", "inputs"):
+        if key not in data:
+            raise MatrixError(f"{where}: {key} is missing")
+    repository = _expand(_str(data, "repository", where), base)
+    revision = data.get("revision", "HEAD")
+    if not isinstance(revision, str) or not revision:
+        raise MatrixError(f"{where}: revision is a git revision (text)")
+
+    command = data["command"]
+    if not (isinstance(command, list) and command and all(isinstance(a, str) for a in command)):
+        raise MatrixError(f"{where}: command is a list of arguments (text), not a shell line")
+    for arg in command:
+        try:
+            arg.format(**dict.fromkeys(PLACEHOLDERS, ""))
+        except (KeyError, IndexError, ValueError) as exc:
+            raise MatrixError(
+                f"{where}: command argument {arg!r}: placeholders are {', '.join(PLACEHOLDERS)} "
+                f"({exc})"
+            ) from None
+    if not any("{input}" in a for a in command):
+        raise MatrixError(f"{where}: command never names {{input}}")
+
+    variants = _variants(data["variants"], revision, base, where)
+    inputs = _inputs(data["inputs"], base, where)
+    measures = _measures(data.get("measures", []), where)
+
+    repeats = data.get("repeats", 1)
+    if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 100:
+        raise MatrixError(f"{where}: repeats is 1 to 100")
+    summary = data.get("summary", "best")
+    if summary not in SUMMARIES:
+        raise MatrixError(f"{where}: summary is one of {', '.join(SUMMARIES)}")
+    timeout = data.get("timeout", 300)
+    if not isinstance(timeout, int | float) or isinstance(timeout, bool) or timeout <= 0:
+        raise MatrixError(f"{where}: timeout is a number of seconds above 0")
+
+    m = Matrix(
+        name=path.stem,
+        path=path,
+        title=str(data.get("title") or path.stem),
+        repository=repository,
+        command=tuple(command),
+        variants=variants,
+        inputs=inputs,
+        measures=measures,
+        repeats=repeats,
+        summary=summary,
+        timeout=float(timeout),
+    )
+    if m.runs > MAX_RUNS:
+        raise MatrixError(f"{where}: {m.runs} runs; at most {MAX_RUNS} in one matrix")
+    return m
+
+
+def _str(data: Mapping[str, Any], key: str, where: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise MatrixError(f"{where}: {key} is text")
+    return value
+
+
+def _variants(items: Any, revision: str, base: Path, where: str) -> tuple[Variant, ...]:
+    if not isinstance(items, list) or not items:
+        raise MatrixError(f"{where}: [[variants]]: at least one")
+    out: list[Variant] = []
+    for i, v in enumerate(items, 1):
+        w = f"{where}: variant {i}"
+        if not isinstance(v, dict):
+            raise MatrixError(f"{w}: a table")
+        if unknown := sorted(set(v) - {"name", "revision", "patch", "note"}):
+            raise MatrixError(f"{w}: unknown keys {unknown}")
+        name = _str(v, "name", w)
+        if slug(name, default="") != name:
+            raise MatrixError(f"{w}: name {name!r}: lower case, digits and '-' only")
+        patch = _expand(_str(v, "patch", w), base) if "patch" in v else None
+        if patch is not None and not patch.is_file():
+            raise MatrixError(f"{w} ({name}): no patch file {patch}")
+        rev = v.get("revision", revision)
+        if not isinstance(rev, str) or not rev:
+            raise MatrixError(f"{w} ({name}): revision is text")
+        out.append(Variant(name, rev, patch, str(v.get("note", ""))))
+    names = [v.name for v in out]
+    if dupes := sorted({n for n in names if names.count(n) > 1}):
+        raise MatrixError(f"{where}: variant names twice: {dupes}")
+    return tuple(out)
+
+
+def _inputs(table: Any, base: Path, where: str) -> tuple[Path, ...]:
+    if not isinstance(table, dict) or set(table) != {"files"}:
+        raise MatrixError(f"{where}: [inputs] has files = [globs]")
+    patterns = table["files"]
+    if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+        raise MatrixError(f"{where}: inputs.files is a list of globs")
+    found: dict[Path, None] = {}
+    for pattern in patterns:
+        matches = sorted(Path(p) for p in glob.glob(str(_expand(pattern, base)), recursive=True))
+        files = [p for p in matches if p.is_file()]
+        if not files:
+            raise MatrixError(f"{where}: inputs.files {pattern!r} matches no file")
+        found.update(dict.fromkeys(files))
+    return tuple(found)
+
+
+def _measures(items: Any, where: str) -> tuple[str, ...]:
+    if not isinstance(items, list):
+        raise MatrixError(f"{where}: [[measures]] is a list of tables")
+    names: list[str] = []
+    for i, m in enumerate(items, 1):
+        if not isinstance(m, dict) or set(m) != {"name"}:
+            raise MatrixError(f"{where}: measure {i}: a table with name only")
+        name = _str(m, "name", f"{where}: measure {i}")
+        if name in BUILT_IN or name in names:
+            raise MatrixError(f"{where}: measure {name!r} is built in or given twice")
+        names.append(name)
+    return tuple(names)
+
+
+def argv(m: Matrix, variant: Variant, item: Path, repeat: int, root: Path) -> tuple[str, ...]:
+    """One run's command, with its placeholders filled."""
+    values = {
+        "root": str(root),
+        "input": str(item),
+        "matrix_dir": str(m.path.parent),
+        "variant": variant.name,
+        "repeat": str(repeat),
+    }
+    return tuple(a.format(**values) for a in m.command)
+
+
+def plan(
+    m: Matrix,
+    roots: Mapping[str, Path] | None = None,
+    history: Iterable[Mapping[str, Any]] = (),
+) -> Plan:
+    """Every run of ``m`` (variants, then inputs, then repeats), with estimates.
+
+    ``roots``: where each variant's checkout will be (default ``<repository>-variants/<name>``,
+    a placeholder until the runner makes them). ``history``: earlier run records (``variant``,
+    ``input``, ``seconds``).
+    """
+    roots = dict(roots or {})
+    seen: dict[tuple[str, str], list[float]] = {}
+    for rec in history:
+        try:
+            seen.setdefault((str(rec["variant"]), str(rec["input"])), []).append(
+                float(rec["seconds"])
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    runs: list[Run] = []
+    known, unknown = 0.0, 0
+    for v in m.variants:
+        root = roots.get(v.name) or m.repository.with_name(f"{m.repository.name}-variants") / v.name
+        for item in m.inputs:
+            times = seen.get((v.name, str(item)))
+            for r in range(1, m.repeats + 1):
+                runs.append(Run(v.name, item, r, argv(m, v, item, r, root)))
+                if times:
+                    known += statistics.fmean(times)
+                else:
+                    unknown += 1
+    notes = []
+    if unknown and known:
+        notes.append(f"{unknown} runs have no earlier record: the estimate covers the others")
+    if not (m.repository / ".git").exists():
+        notes.append(f"{m.repository} is not a git checkout: variants cannot be made from it")
+    return Plan(m, tuple(runs), known, unknown, m.timeout * len(runs), tuple(notes))
+
+
+def matrices(work_item_dir: Path) -> list[Path]:
+    """The matrix files of a work item, by name."""
+    return sorted((Path(work_item_dir) / DIR_NAME).glob("*.toml"))
+
+
+def summarise(values: list[float], how: str) -> float | None:
+    """Best (the least) or median of a run's repeats; None without values."""
+    if not values:
+        return None
+    return min(values) if how == "best" else statistics.median(values)
