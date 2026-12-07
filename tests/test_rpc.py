@@ -252,8 +252,15 @@ def test_mcp_bridge_routes_between_core_and_app(tmp_path, monkeypatch):
         TOKEN,
         lambda: [
             ToolSpec("list_work_items", "the app's copy", lambda: app_calls.append("list") or []),
-            ToolSpec("query", "the graph", lambda: app_calls.append("query") or "nodes"),
-            ToolSpec("publish_view", "the app shows it", lambda: app_calls.append("view") or "ok"),
+            ToolSpec(
+                "query", "the graph", lambda: app_calls.append("query") or "nodes", effect="view"
+            ),
+            ToolSpec(
+                "publish_view",
+                "the app shows it",
+                lambda: app_calls.append("view") or "ok",
+                effect="write",
+            ),
         ],
         lambda spec, initiator: True,
     )
@@ -283,6 +290,26 @@ def test_mcp_bridge_routes_between_core_and_app(tmp_path, monkeypatch):
         both = json.loads(status["content"][0]["text"])
         assert not status["isError"] and both["core"]["work_items_dir"] == str(wid)
         assert isinstance(both["app"], dict)
+
+        ro = Bridge(repo, io.StringIO(), start=start, read_only=True)  # the same processes
+        tools = ro.handle({"jsonrpc": "2.0", "id": 6, "method": "tools/list"})["result"]["tools"]
+        names = {t["name"] for t in tools}
+        assert {"list_work_items", "read_work_item", "query", "graphkit_status"} <= names
+        assert not names & {"create_work_item", "save_iteration", "publish_view", "add_material"}
+        refused = ro.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {"name": "publish_view", "arguments": {}},
+            }
+        )["result"]
+        assert refused["isError"] and "read-only" in refused["content"][0]["text"]
+        assert app_calls == ["query", "view"]  # not run
+        init = ro.handle({"jsonrpc": "2.0", "id": 8, "method": "initialize", "params": {}})
+        assert "read-only" in init["result"]["instructions"]
+        ro.app.drop()
+        ro.core.drop()
     finally:
         stop.set()
         server.join(2)
