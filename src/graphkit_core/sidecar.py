@@ -102,7 +102,15 @@ from graphkit_core.work_items.tools import material_tools, work_item_tools
 
 # Successful calls of these tell every client to refresh (as the app does).
 WORK_ITEM_WRITES = frozenset({"create_work_item", "save_iteration", "revise_charter"})
-MATERIAL_WRITES = frozenset({"add_material", "import_material", "annotate_materials", "keep_view"})
+MATERIAL_WRITES = frozenset(
+    {
+        "add_material",
+        "import_material",
+        "annotate_materials",
+        "keep_view",
+        "keep_variant_comparison",
+    }
+)
 DRIVING_WRITES = frozenset({"claim_work_item", "release_work_item"})  # the marker only
 PART_WRITES = frozenset({"save_part"})
 VIEW_WRITES = frozenset({"publish_view"})
