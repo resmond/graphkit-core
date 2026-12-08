@@ -5,6 +5,7 @@ be large; the work item keeps only what a person chooses to keep, such as the co
 
     <runs dir>/<work item>/<matrix>-<YYYYmmdd-HHMMSS>/
       matrix.toml          # the matrix as it was started, and its patches beside it
+      changes/<variant>.diff  # the diff of a variant given as git changes, at the start
       run.json             # work item, matrix, repository, started, machine, variants' commits,
                            #   the build path copies ran on, and notes (e.g. its revision differs)
       records.jsonl        # one line per repeat: variant, input, repeat, seconds, ok, exit,
@@ -57,6 +58,7 @@ FINISHED = "finished.json"
 LOG = "runner.log"
 PID = "runner.pid"
 ROOTS = "roots"
+CHANGES = "changes"  # the diffs of variants given as changes, as they were at the start
 TAIL_LINES = 20
 _RUN_ID = re.compile(r"^[a-z0-9-]+-\d{8}-\d{6}$")
 
@@ -179,6 +181,20 @@ def build_notes(build: dict[str, Any] | None, made: list[dict[str, Any]]) -> lis
     ]
 
 
+def changes_diff(m: Matrix, v: Variant) -> tuple[bytes, dict[str, Any]]:
+    """The diff a variant's ``changes`` name (a commit against its parent, or a range a..b),
+    within ``m.paths`` when given; and where it came from. RunError if git cannot say."""
+    assert v.changes is not None
+    repo = v.source or m.repository
+    a, b = v.changes.split("..", 1) if ".." in v.changes else (f"{v.changes}^", v.changes)
+    base, tip = commit_of(repo, a), commit_of(repo, b)
+    diff = _git(repo, "diff", "--binary", base, tip, "--", *m.paths)
+    if not diff.strip():
+        where = f" within {', '.join(m.paths)}" if m.paths else ""
+        raise RunError(f"variant {v.name}: {v.changes} changes nothing{where}")
+    return diff, {"from": str(repo), "changes": v.changes, "base": base, "tip": tip}
+
+
 def remove_root(m: Matrix, root: Path) -> None:
     if not root.exists():
         return
@@ -291,6 +307,16 @@ def new_run(m: Matrix, work_item: str, runs_dir: Path | None = None) -> Path:
             rel = v.patch.relative_to(m.path.parent)
             (d / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(v.patch, d / rel)
+    changes = {}
+    for v in m.variants:
+        if v.changes is not None:  # kept as a patch: what was started is what runs
+            try:
+                diff, changes[v.name] = changes_diff(m, v)
+            except RunError:
+                shutil.rmtree(d, ignore_errors=True)
+                raise
+            (d / CHANGES).mkdir(exist_ok=True)
+            (d / CHANGES / f"{v.name}.diff").write_bytes(diff)
     meta = {
         "work_item": work_item,
         "matrix": m.name,
@@ -300,6 +326,7 @@ def new_run(m: Matrix, work_item: str, runs_dir: Path | None = None) -> Path:
         "started": now(),
         "runs": m.runs,
         "machine": machine(),
+        **({"changes": changes} if changes else {}),
     }
     (d / RUN_META).write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return d
@@ -414,6 +441,10 @@ def _run_matrix(run_dir: Path, meta: dict[str, Any]) -> Matrix:
     for v in data.get("variants", []):
         if isinstance(v, dict) and "patch" in v:
             v["patch"] = str((run_dir / v["patch"]).resolve())
+        elif isinstance(v, dict) and "changes" in v:  # the diff kept when it was started
+            v.pop("changes")
+            v.pop("from", None)
+            v["patch"] = str((run_dir / CHANGES / f"{v['name']}.diff").resolve())
     return matrix_from_dict(data, Path(meta["matrix_file"]))
 
 

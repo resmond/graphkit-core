@@ -30,6 +30,12 @@ part (``run`` effect, the person approving each start).
     patch = "patches/b.diff"                        # relative to this file
     note = "checkObjShape: obj.recompute(True)"
 
+    [[variants]]
+    name = "fix"
+    changes = "fix/importcsg-31390"                 # or a patch from git: what this commit
+    from = "~/src/FreeCAD-importcsg-31390"          #   changed (or a range a..b), in this
+                                                    #   checkout (default: the repository)
+
     [inputs]
     files = ["inputs/*.csg", "large/*.csg"]         # globs, relative to this file; sorted
 
@@ -50,6 +56,11 @@ checkout, made by the runner), ``{input}`` (an input's absolute path), ``{matrix
 removed after it). The same placeholders work in ``[env]`` values; ``{input}`` must appear in
 the command or in ``[env]`` (a program that cannot take arguments, such as FreeCADCmd running a
 script, reads it from the environment).
+
+A variant's change is a ``patch`` file, or ``changes``: the change a commit made (``<rev>``,
+its diff against its parent) or a range (``<a>..<b>``), read with git from ``from`` (default:
+the repository) and applied on the variant's revision; with ``paths``, only within them. A
+run keeps the diff it was started with, so a branch that moves later does not change it.
 
 An **axis** is a setting every input is run with, once per value (a preference, a flag): its
 name is a placeholder for the command or ``[env]``. With axes, every input is run once per
@@ -121,6 +132,8 @@ class Variant:
     revision: str
     patch: Path | None = None
     note: str = ""
+    changes: str | None = None  # a commit (its diff against its parent) or a range a..b
+    source: Path | None = None  # the checkout ``changes`` is read from (None: the repository)
 
 
 @dataclass(frozen=True)
@@ -196,6 +209,8 @@ class Plan:
                     "name": v.name,
                     "revision": v.revision,
                     **({"patch": str(v.patch)} if v.patch else {}),
+                    **({"changes": v.changes} if v.changes else {}),
+                    **({"from": str(v.source)} if v.source else {}),
                     **({"note": v.note} if v.note else {}),
                 }
                 for v in m.variants
@@ -375,7 +390,7 @@ def _variants(items: Any, revision: str, base: Path, where: str) -> tuple[Varian
         w = f"{where}: variant {i}"
         if not isinstance(v, dict):
             raise MatrixError(f"{w}: a table")
-        if unknown := sorted(set(v) - {"name", "revision", "patch", "note"}):
+        if unknown := sorted(set(v) - {"name", "revision", "patch", "note", "changes", "from"}):
             raise MatrixError(f"{w}: unknown keys {unknown}")
         name = _str(v, "name", w)
         if slug(name, default="") != name:
@@ -383,10 +398,18 @@ def _variants(items: Any, revision: str, base: Path, where: str) -> tuple[Varian
         patch = _expand(_str(v, "patch", w), base) if "patch" in v else None
         if patch is not None and not patch.is_file():
             raise MatrixError(f"{w} ({name}): no patch file {patch}")
+        changes = _str(v, "changes", f"{w} ({name})") if "changes" in v else None
+        if changes is not None and patch is not None:
+            raise MatrixError(f"{w} ({name}): a patch or changes, not both")
+        if changes is not None and (changes.startswith("-") or changes.count("..") > 1):
+            raise MatrixError(f"{w} ({name}): changes is a revision or a range a..b")
+        if "from" in v and changes is None:
+            raise MatrixError(f"{w} ({name}): from goes with changes")
+        source = _expand(_str(v, "from", f"{w} ({name})"), base) if "from" in v else None
         rev = v.get("revision", revision)
         if not isinstance(rev, str) or not rev:
             raise MatrixError(f"{w} ({name}): revision is text")
-        out.append(Variant(name, rev, patch, str(v.get("note", ""))))
+        out.append(Variant(name, rev, patch, str(v.get("note", "")), changes, source))
     names = [v.name for v in out]
     if dupes := sorted({n for n in names if names.count(n) > 1}):
         raise MatrixError(f"{where}: variant names twice: {dupes}")

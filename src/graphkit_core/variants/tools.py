@@ -89,7 +89,7 @@ def variant_tools(
 
     def plan_variants(id: str, name: str) -> dict[str, Any]:  # noqa: A002
         m = load_matrix(matrix_path(id, name))
-        return plan(m, history=runner.history(id, name, runs_dir())).describe()
+        return with_changes(m, plan(m, history=runner.history(id, name, runs_dir())).describe())
 
     def save_variant_matrix(
         id: str,  # noqa: A002
@@ -121,7 +121,25 @@ def variant_tools(
             m = matrix_from_dict(data, vdir / f"{name}.toml")
         except MatrixError as exc:
             return {"saved": written, "problem": str(exc)}
-        return {"saved": written, "matrix": plan(m).describe()}
+        return {"saved": written, "matrix": with_changes(m, plan(m).describe())}
+
+    def with_changes(m: Any, described: dict[str, Any]) -> dict[str, Any]:
+        """The dry run, with what each variant's git changes resolve to (or why not)."""
+        notes = list(described.get("notes", []))
+        for v in m.variants:
+            if v.changes is None:
+                continue
+            try:
+                diff, came = runner.changes_diff(m, v)
+            except runner.RunError as exc:
+                notes.append(str(exc))
+                continue
+            files = diff.count(b"diff --git ")
+            notes.append(
+                f"variant {v.name}: {v.changes} = {came['base'][:10]}..{came['tip'][:10]}, "
+                f"{files} file{'s' if files != 1 else ''} changed"
+            )
+        return {**described, "notes": notes}
 
     def run_variants(id: str, name: str, when: str = "now") -> dict[str, Any]:  # noqa: A002
         m = load_matrix(matrix_path(id, name))
@@ -232,7 +250,8 @@ def variant_tools(
             "paths (copy only these repository paths into each variant's root, to run on an "
             "existing build; build: that build's directory, to record its revision) and "
             "[env], repeats, summary (best | median), timeout, [[variants]] (name, revision, "
-            "patch relative to the .toml, note), [inputs] files (globs), [[axes]] (name, "
+            "patch relative to the .toml or changes: a commit or range a..b read with git "
+            "from 'from' (default the repository), note), [inputs] files (globs), [[axes]] (name, "
             "values: every input runs once per value, the name a placeholder for the command "
             "or [env]; one matrix instead of one per setting), [[measures]] (name, kind "
             "time | value; read from 'MEASURE {json}' output lines). Returns the dry run, or "

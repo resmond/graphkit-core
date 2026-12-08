@@ -182,6 +182,72 @@ def test_axes_run_every_input_once_per_setting(setup):
     assert plan["estimate"]["runs_without_estimate"] == 0  # every setting has a record now
 
 
+def _commit_fix(repo, tmp_path, factor="3"):
+    """A worktree on a fix branch with one commit that changes calc (and a file outside mod)."""
+    wt = tmp_path / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "fix/calc", str(wt))
+    (wt / "mod" / "calc.py").write_text(CALC.replace("2 * x", f"{factor} * x"))
+    (wt / "other.txt").write_text("changed too\n")
+    _git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "fix")
+    return wt
+
+
+def test_a_variant_may_be_a_commit(setup, tmp_path):
+    store, iid, repo, inputs, runs_dir = setup
+    tools = tools_for(store, runs_dir)
+    wt = _commit_fix(repo, tmp_path)
+    toml = matrix_toml(repo, inputs).replace(
+        'patch = "calc/fix.diff"', f'changes = "fix/calc"\nfrom = "{wt}"'
+    )
+    saved = save(tools, iid, toml)
+    assert "problem" not in saved, saved
+    (note,) = [n for n in saved["matrix"]["notes"] if n.startswith("variant fix")]
+    assert "1 file changed" in note  # within paths: other.txt is left out
+    assert saved["matrix"]["variants"][1]["changes"] == "fix/calc"
+
+    m = load_matrix(store.root / iid / "variants" / "calc.toml")
+    d = runner.new_run(m, iid, runs_dir)
+    kept = (d / "changes" / "fix.diff").read_text()
+    assert "+    return 3 * x" in kept and "other.txt" not in kept
+    meta = json.loads((d / "run.json").read_text())
+    assert meta["changes"]["fix"]["from"] == str(wt)
+    # the branch moves on after the run was prepared: the run keeps what it started with
+    (wt / "mod" / "calc.py").write_text(CALC.replace("2 * x", "5 * x"))
+    _git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "more")
+    result = runner.execute(d)
+    assert result["state"] == "finished", result
+    two = [r for r in runner.records(d) if r["input"].endswith("two.txt") and r["variant"] == "fix"]
+    assert {r["measures"]["value"] for r in two} == {6.0}
+
+    ranged = toml.replace('changes = "fix/calc"', 'changes = "fix/calc~2..fix/calc"')
+    saved = save(tools, iid, ranged)  # both commits of the branch
+    (note,) = [n for n in saved["matrix"]["notes"] if n.startswith("variant fix")]
+    assert "1 file changed" in note
+
+
+def test_what_is_wrong_with_changes_is_said(setup, tmp_path):
+    store, iid, repo, inputs, runs_dir = setup
+    tools = tools_for(store, runs_dir)
+    base = matrix_toml(repo, inputs)
+    both = base.replace('patch = "calc/fix.diff"', 'patch = "calc/fix.diff"\nchanges = "HEAD"')
+    assert "not both" in save(tools, iid, both)["problem"]
+    lone = base.replace('note = "triple"', 'note = "triple"\nfrom = "/x"')
+    assert "from goes with changes" in save(tools, iid, lone)["problem"]
+    wt = _commit_fix(repo, tmp_path)
+    (wt / "other.txt").write_text("only outside\n")
+    _git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "outside")
+    outside = base.replace('patch = "calc/fix.diff"', f'changes = "fix/calc"\nfrom = "{wt}"')
+    saved = save(tools, iid, outside)
+    assert any("changes nothing within mod" in n for n in saved["matrix"]["notes"])
+    m = load_matrix(store.root / iid / "variants" / "calc.toml")
+    with pytest.raises(runner.RunError, match="changes nothing"):
+        runner.new_run(m, iid, runs_dir)
+    assert not list((runs_dir / iid).iterdir())  # nothing half made is left
+    unknown = base.replace('patch = "calc/fix.diff"', 'changes = "no-such-branch"')
+    saved = save(tools, iid, unknown)
+    assert any("no-such-branch" in n for n in saved["matrix"]["notes"])
+
+
 def test_the_build_a_copy_runs_on_is_recorded(setup, tmp_path):
     _, _, repo, inputs, _ = setup
     path = tmp_path / "m" / "calc.toml"
