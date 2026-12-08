@@ -64,9 +64,15 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
     if p.params:
         out["params"] = _plain(p.params)
     if p.selection is not None:
-        sel: dict[str, Any] = {"query": p.selection.query}
-        if p.selection.args:
-            sel["args"] = _plain(p.selection.args)
+        sel: dict[str, Any] = {}
+        if p.selection.query is not None:
+            sel["query"] = p.selection.query
+            if p.selection.args:
+                sel["args"] = _plain(p.selection.args)
+        else:
+            sel["lenses"] = list(p.selection.lenses)
+            if p.selection.combine != "all":
+                sel["combine"] = p.selection.combine
         out["selection"] = sel
     if p.interest is not None:
         i = p.interest

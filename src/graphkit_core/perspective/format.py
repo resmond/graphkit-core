@@ -123,7 +123,8 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
         "where": "{property = value} for equality, or {property = {op = value}} with op one of "
         + ", ".join(OPERATORS),
         "params": "defaults for '{name}' placeholders in strings; set when applying",
-        "selection": "query (a named query of the source) and args",
+        "selection": "query (a named query of the source) and args; or lenses (saved lenses' "
+        "names) and combine: all (in every lens, the default) or any",
         "interest": {
             "focus": "'selection' (the view's selection; the default) or a list of node ids",
             "follow": "edge types walked from the focus (default: all)",
@@ -167,8 +168,10 @@ def _fail(where: str, msg: str) -> PerspectiveError:
 
 @dataclass(frozen=True)
 class Selection:
-    query: str
+    query: str | None = None  # a named query of the source, or
     args: Mapping[str, Any] = field(default_factory=dict)
+    lenses: tuple[str, ...] = ()  # saved lenses' members (D26), the host finds them
+    combine: str = "all"  # lenses: in all (intersection) or in any (union)
 
 
 @dataclass(frozen=True)
@@ -209,7 +212,7 @@ class Perspective:
             raise _fail("params", f"unknown {sorted(unknown)}; declared: {sorted(self.params)}")
         sel = None
         if self.selection is not None:
-            sel = Selection(self.selection.query, _subst(self.selection.args, values))
+            sel = replace(self.selection, args=_subst(self.selection.args, values))
         rules = tuple(
             Rule(r.kind, _subst(r.match, values), _subst(r.set, values)) for r in self.rules
         )
@@ -391,15 +394,30 @@ def parse(data: Mapping[str, Any]) -> Perspective:
     sel = None
     if "selection" in data:
         raw = data["selection"]
-        if not isinstance(raw, Mapping) or not isinstance(raw.get("query"), str):
-            raise _fail("selection", "a table with query (a string) and optional args")
-        extra = set(raw) - {"query", "args"}
+        if not isinstance(raw, Mapping):
+            raise _fail("selection", "a table: query and args, or lenses and combine")
+        extra = set(raw) - {"query", "args", "lenses", "combine"}
         if extra:
-            raise _fail("selection", f"unknown {sorted(extra)}; keys: query, args")
-        args = raw.get("args", {})
-        if not isinstance(args, Mapping):
-            raise _fail("selection.args", "a table")
-        sel = Selection(raw["query"], MappingProxyType(dict(args)))
+            raise _fail("selection", f"unknown {sorted(extra)}; keys: query, args, lenses, combine")
+        if ("query" in raw) == ("lenses" in raw):
+            raise _fail("selection", "query (a named query) or lenses (saved lenses), one of them")
+        if "query" in raw:
+            if not isinstance(raw["query"], str) or "combine" in raw:
+                raise _fail("selection", "query: a string, with optional args")
+            args = raw.get("args", {})
+            if not isinstance(args, Mapping):
+                raise _fail("selection.args", "a table")
+            sel = Selection(raw["query"], MappingProxyType(dict(args)))
+        else:
+            lenses = raw["lenses"]
+            if isinstance(lenses, str):
+                lenses = [lenses]
+            if not lenses or not all(isinstance(x, str) and x for x in lenses) or "args" in raw:
+                raise _fail("selection.lenses", "a lens's name, or a list of them")
+            how = raw.get("combine", "all")
+            if how not in ("all", "any"):
+                raise _fail("selection.combine", "all (in every lens) or any (in some lens)")
+            sel = Selection(lenses=tuple(lenses), combine=how)
     interest = _interest(data["interest"]) if "interest" in data else None
     rules = data.get("rules", [])
     if interest is None and isinstance(rules, list):

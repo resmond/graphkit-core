@@ -125,7 +125,7 @@ def test_card_default_fields(graph):
             {"name": "x", "rules": [{"match": {"where": {"f": {"like": 1}}}, "opacity": 1}]},
             "rules[0].match.where.f: one operator",
         ),
-        ({"name": "x", "selection": {"name": "q"}}, "selection: a table with query"),
+        ({"name": "x", "selection": {"name": "q"}}, "selection: unknown .'name'.; keys: query"),
     ],
 )
 def test_errors_say_where(data, where):
@@ -281,3 +281,21 @@ def test_an_unquoted_overlay_name_is_explained():
             'name = "x"\n[[rules]]\nmatch = { where = { dag-mutation.directness = "d" } }\n'
             'color = "#fff"\n'
         )
+
+
+def test_a_selection_from_lenses_round_trips():
+    from graphkit_core.perspective.write import dumps, to_dict
+
+    p = loads('name = "x"\n[selection]\nlenses = ["dag-mutators", "hot"]\ncombine = "any"\n')
+    assert p.selection.lenses == ("dag-mutators", "hot") and p.selection.combine == "any"
+    assert p.selection.query is None and p.bind().selection == p.selection
+    assert loads(dumps(to_dict(p))).selection == p.selection
+    assert loads('name = "x"\n[selection]\nlenses = "one"\n').selection.combine == "all"
+    for bad, msg in (
+        ('query = "q"\nlenses = ["a"]', "one of them"),
+        ("lenses = []", "a lens's name"),
+        ('lenses = ["a"]\ncombine = "both"', "all .in every lens"),
+        ('query = "q"\ncombine = "any"', "query: a string"),
+    ):
+        with pytest.raises(PerspectiveError, match=msg):
+            loads(f'name = "x"\n[selection]\n{bad}\n')
