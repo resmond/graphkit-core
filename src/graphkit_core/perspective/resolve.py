@@ -54,7 +54,7 @@ class EdgeLook:
     opacity: float = 1.0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class Looks:
     perspective: str | None
     nodes: Mapping[str, NodeLook] = field(default_factory=dict)
@@ -68,6 +68,13 @@ class Looks:
     @property
     def arranged(self) -> bool:
         return self.camera is not None
+
+    def __repr__(self) -> str:  # short: a console echoes it after every gk.use(...)
+        shape = ", arranged" if self.arranged else ""
+        return (
+            f"Looks(perspective={self.perspective!r}, {len(self.nodes)} nodes, "
+            f"{len(self.edges)} edges{shape})"
+        )
 
 
 def _target(camera: Camera, positions: Mapping, focus: tuple[str, ...]) -> tuple:

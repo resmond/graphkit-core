@@ -299,3 +299,7 @@ def test_a_selection_from_lenses_round_trips():
     ):
         with pytest.raises(PerspectiveError, match=msg):
             loads(f'name = "x"\n[selection]\n{bad}\n')
+
+
+def test_looks_repr_is_short(graph):
+    assert repr(resolve(None, graph)) == "Looks(perspective=None, 4 nodes, 3 edges)"
