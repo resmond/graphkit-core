@@ -268,3 +268,26 @@ def test_a_source_names_its_results_and_reviews():
     assert neo4j_entry("c", base).results == () and neo4j_entry("c", base).reviews is None
     with pytest.raises(ConfigError, match="results is a folder"):
         neo4j_entry("c", {**base, "results": 3})
+
+
+def test_anchor_lines_come_from_the_projects_checkout(run, tmp_path):
+    import subprocess
+
+    from graphkit_core.lens.results import git_source_lines
+
+    repo = tmp_path / "checkout"
+    (repo / "src" / "App").mkdir(parents=True)
+    (repo / "src" / "App" / "Document.cpp").write_text("// one\nvoid f()\n{\n}\n")
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "one"]):
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            check=True,
+        )
+    sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
+    lines = git_source_lines({"freecad": repo}, "freecad")
+    assert lines("src/App/Document.cpp", f"weekly-1-g{sha[:10]}")[1] == "void f()"
+    assert lines("src/App/missing.cpp", sha) is None
+    assert git_source_lines({"openscad": repo}, "freecad") is None
+    assert git_source_lines({"*": repo}, "freecad") is not None

@@ -134,6 +134,7 @@ class SourceEntry:
     describe: Callable[[], SourceDescription] | None = None
     results: tuple[Path, ...] = ()  # folders of results collections about this graph (lenses)
     reviews: Path | None = None  # where verdicts on them are written (None: in each run)
+    checkouts: Mapping[str, Path] = field(default_factory=dict)  # by project ("*": any)
     # the text a node stands for (the text viewer), from the opened source; None: no text
     text: Callable[[GraphSource], TextProvider] | None = None
 
@@ -232,7 +233,13 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
 
     results, reviews = results_of(name, cfg)
     return SourceEntry(
-        factory, start_of(cfg), describe=describe, text=text, results=results, reviews=reviews
+        factory,
+        start_of(cfg),
+        describe=describe,
+        text=text,
+        results=results,
+        reviews=reviews,
+        checkouts=checkouts,
     )
 
 

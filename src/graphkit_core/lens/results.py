@@ -179,6 +179,14 @@ class Results:
                 problems=tuple(map(str, rec.get("problems") or ())),
             )
         self.job = job or self.run_dir.name
+        self.project = next(
+            (
+                str(r.provenance["project"])
+                for r in self.records.values()
+                if r.provenance.get("project")
+            ),
+            "",
+        )
         self.reviews_dir = Path(reviews_dir).expanduser() if reviews_dir else None
         self.reviews: dict[str, Review] = {}
         self.reload_reviews()
@@ -337,6 +345,27 @@ class Results:
             f.write(json.dumps(out, ensure_ascii=False) + "\n")
         self.reload_reviews()
         return out
+
+
+def git_source_lines(checkouts: Mapping[str, Path], project: str = "") -> SourceLines | None:
+    """Source lines at a revision from the project's checkout (``git show``), for anchors; None
+    when there is no checkout for it."""
+    import subprocess
+
+    checkout = checkouts.get(project) or checkouts.get("*")
+    if checkout is None:
+        return None
+
+    def lines(file: str, revision: str) -> list[str] | None:
+        out = subprocess.run(
+            ["git", "-C", str(checkout), "show", f"{commit_of(revision)}:{file}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return out.stdout.splitlines() if out.returncode == 0 else None
+
+    return lines
 
 
 def find_run(run: str, folders: Iterable[str | Path] = ()) -> Path:
