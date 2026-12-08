@@ -134,6 +134,10 @@ def markdown(
             f"- Variant `{v['name']}`: {v['commit'][:10]} ({v['root']})"
             + (f" - {v['note']}" if v.get("note") else "")
         )
+    if b := meta.get("build"):
+        lines.append(
+            f"- Build: `{b.get('path')}` at {(b.get('commit') or 'an unknown revision')[:10]}"
+        )
     m = meta.get("machine") or {}
     if m:
         lines.append(f"- Machine: {m.get('cpu')}, {m.get('cores')} cores, {m.get('system')}")
@@ -141,6 +145,8 @@ def markdown(
         lines.append(
             f"- Ended: {fin.get('state')}, {fin.get('runs')} runs, {fin.get('failed')} failed"
         )
+    for note in meta.get("notes") or []:
+        lines.append(f"- **Note:** {note}")
     lines += ["", f"Each cell: the {comparison['summary']} of the successful repeats.", ""]
     differs = comparison.get("differs", {})
     for measure, table in comparison["tables"].items():

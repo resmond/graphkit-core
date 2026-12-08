@@ -17,6 +17,7 @@ part (``run`` effect, the person approving each start).
     timeout = 300                                   # seconds, per run
     command = ["FreeCADCmd", "{matrix_dir}/import_one.py", "{root}", "{input}"]
     paths = ["src/Mod/OpenSCAD"]                    # optional: copy only these (see below)
+    build = "~/src/FreeCAD/build"                   # optional: the build they run on
 
     [env]                                           # optional: added to each run's environment
     FREECAD_USER_HOME = "{tmp}"
@@ -48,7 +49,10 @@ script, reads it from the environment).
 
 A variant's root is a copy of the repository at the variant's revision with its patch applied:
 with ``paths``, only those paths (a module, run on an existing build, e.g. first on its
-``sys.path``); without, a whole worktree. Every run also measures ``seconds`` (wall
+``sys.path``); without, a whole worktree. A copy runs on a build made from some other revision,
+so the runner records the build's revision (``build``: a checkout, or a CMake build directory
+whose source is one; by default the repository) and notes variants at another revision. Every
+run also measures ``seconds`` (wall
 time) and ``ok`` (exit status 0, no timeout). Other measures come from the run's output: a line
 ``MEASURE {"volume": 1080.0}`` (a JSON object after the word), the last such value winning.
 A measure's ``kind`` says how to compare it: a ``value`` (the default) should agree across
@@ -91,6 +95,7 @@ _KEYS = {
     "measures",
     "paths",
     "env",
+    "build",
 }
 
 
@@ -122,6 +127,7 @@ class Matrix:
     paths: tuple[str, ...] = ()
     env: tuple[tuple[str, str], ...] = ()
     timing: tuple[str, ...] = ()  # the measures that are times (not marked when they differ)
+    build: Path | None = None  # the build a path copy runs on (None: the repository)
 
     @property
     def runs(self) -> int:
@@ -164,6 +170,7 @@ class Plan:
             ],
             "inputs": [str(i) for i in m.inputs],
             "roots": f"copies of {list(m.paths)}" if m.paths else "whole worktrees",
+            **({"build": str(m.build)} if m.build else {}),
             **({"env": dict(m.env)} if m.env else {}),
             "repeats": m.repeats,
             "summary": m.summary,
@@ -228,6 +235,7 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
     for p in paths:
         if Path(p).is_absolute() or ".." in Path(p).parts:
             raise MatrixError(f"{where}: paths {p!r}: relative to the repository, without '..'")
+    build = _expand(_str(data, "build", where), base) if "build" in data else None
     env = data.get("env", {})
     if not isinstance(env, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in env.items()
@@ -267,6 +275,7 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
         paths=tuple(p.strip().rstrip("/") for p in paths),
         env=tuple(env.items()),
         timing=timing,
+        build=build,
     )
     if m.runs > MAX_RUNS:
         raise MatrixError(f"{where}: {m.runs} runs; at most {MAX_RUNS} in one matrix")

@@ -138,6 +138,10 @@ def test_a_run_makes_roots_runs_cells_and_cleans_up(setup, paths):
     assert not neg["ok"] and neg["exit"] == 1 and neg["tail"][-1] == "negative input"
     meta = json.loads((d / "run.json").read_text())
     assert [v["root"] for v in meta["variants"]] == ["copy" if paths else "worktree"] * 2
+    if paths:  # a copy runs on the repository's build, at the same revision here: no note
+        assert meta["build"]["commit"] == meta["variants"][0]["commit"] and "notes" not in meta
+    else:
+        assert "build" not in meta  # a worktree is its own build
     assert not (d / "roots").exists() and not (d / "tmp").exists()  # cleaned up
     worktrees = subprocess.run(
         ["git", "-C", str(repo), "worktree", "list"], capture_output=True, text=True
@@ -149,6 +153,46 @@ def test_a_run_makes_roots_runs_cells_and_cleans_up(setup, paths):
     assert [i.rsplit("/", 1)[-1] for i in c["differs"]["value"]] == ["one.txt", "two.txt"]
     assert "| `two.txt` **(differs)** | 4 | 6 |" in c["markdown"]
     assert "`fix` on `neg.txt`: negative input" in c["markdown"]
+
+
+def test_the_build_a_copy_runs_on_is_recorded(setup, tmp_path):
+    _, _, repo, inputs, _ = setup
+    path = tmp_path / "m" / "calc.toml"
+    (path.parent / "calc").mkdir(parents=True)
+    (path.parent / "calc" / "fix.diff").write_text(PATCH)
+    path.write_text(matrix_toml(repo, inputs))
+    first = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
+    (repo / "other.txt").write_text("moved on\n")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "two")
+    m = load_matrix(path)
+    build = runner.build_info(m)
+    assert build["path"] == str(repo) and build["commit"] != first  # the repository, at HEAD
+    made = [{"name": "base", "commit": first}, {"name": "fix", "commit": first}]
+    (note,) = runner.build_notes(build, made)
+    assert f"is at {build['commit'][:10]}" in note and "variants base, fix are at" in note
+    assert runner.build_notes(build, [{"name": "base", "commit": build["commit"]}]) == []
+
+    cmake = tmp_path / "build"  # a CMake build directory names its source
+    cmake.mkdir()
+    (cmake / "CMakeCache.txt").write_text(f"X:BOOL=ON\nCMAKE_HOME_DIRECTORY:INTERNAL={repo}\n")
+    path.write_text(f'build = "{cmake}"\n' + matrix_toml(repo, inputs))
+    m = load_matrix(path)
+    assert m.build == cmake
+    assert runner.build_info(m) == {
+        "path": str(cmake),
+        "source": str(repo),
+        "commit": build["commit"],
+    }
+    elsewhere = tmp_path / "plain"
+    elsewhere.mkdir()
+    (unknown,) = runner.build_notes({"path": "x", "source": str(elsewhere), "commit": None}, made)
+    assert "unknown" in unknown
+    meta = {"matrix": "calc", "build": build, "notes": [note]}
+    text = cmp.markdown(cmp.compare([], ["base"], ["x"], []), ["base"], ["x"], meta)
+    assert f"- Build: `{repo}` at {build['commit'][:10]}" in text
+    assert f"- **Note:** {note}" in text
 
 
 def test_a_patch_that_does_not_apply_fails_the_run_and_says_why(setup):

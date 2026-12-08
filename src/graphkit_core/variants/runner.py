@@ -5,7 +5,8 @@ be large; the work item keeps only what a person chooses to keep, such as the co
 
     <runs dir>/<work item>/<matrix>-<YYYYmmdd-HHMMSS>/
       matrix.toml          # the matrix as it was started, and its patches beside it
-      run.json             # work item, matrix, repository, started, machine, variants' commits
+      run.json             # work item, matrix, repository, started, machine, variants' commits,
+                           #   the build path copies ran on, and notes (e.g. its revision differs)
       records.jsonl        # one line per repeat: variant, input, repeat, seconds, ok, exit,
                            #   timed_out, measures {}, tail (the output's last lines)
       runner.log           # the runner's own progress and errors
@@ -85,6 +86,7 @@ class RunInfo:
             "done": f"{self.records}/{self.total}",
             "started": self.meta.get("started"),
             **({"finished": self.finished} if self.finished else {}),
+            **({"notes": self.meta["notes"]} if self.meta.get("notes") else {}),
             "path": str(self.path),
         }
 
@@ -132,6 +134,47 @@ def make_root(m: Matrix, v: Variant, root: Path) -> dict[str, Any]:
                 f"{res.stderr.decode(errors='replace').strip()}"
             )
     return {"name": v.name, "revision": v.revision, "commit": sha, "root": kind}
+
+
+def build_info(m: Matrix) -> dict[str, Any] | None:
+    """The build that path copies run on, and the revision its source is at now (None for
+    whole worktrees, which bring their own). A CMake build directory names its source in
+    ``CMakeCache.txt``. The source may have moved since it was built: the revision is the
+    best evidence there is, not proof."""
+    if not m.paths and m.build is None:
+        return None
+    where = m.build or m.repository
+    source = where
+    try:
+        for line in (where / "CMakeCache.txt").read_text(errors="replace").splitlines():
+            if line.startswith("CMAKE_HOME_DIRECTORY:"):
+                source = Path(line.split("=", 1)[1].strip())
+                break
+    except OSError:
+        pass
+    try:
+        commit: str | None = commit_of(source, "HEAD")
+    except RunError:
+        commit = None
+    return {"path": str(where), "source": str(source), "commit": commit}
+
+
+def build_notes(build: dict[str, Any] | None, made: list[dict[str, Any]]) -> list[str]:
+    """What a person should know about the build against the variants' revisions."""
+    if build is None:
+        return []
+    if not build.get("commit"):
+        return [f"the build's revision is unknown ({build['source']} is not a git checkout)"]
+    other = [v for v in made if v.get("commit") != build["commit"]]
+    if not other:
+        return []
+    revisions = sorted({str(v["commit"])[:10] for v in other})
+    return [
+        f"the build ({build['path']}) is at {build['commit'][:10]}, but variant"
+        f"{'s' if len(other) > 1 else ''} {', '.join(v['name'] for v in other)} "
+        f"{'are' if len(other) > 1 else 'is'} at {', '.join(revisions)}: the copied paths run "
+        "on a build of another revision"
+    ]
 
 
 def remove_root(m: Matrix, root: Path) -> None:
@@ -296,6 +339,13 @@ def execute(
             commits.append(made)
             say(f"variant {v.name}: {made['root']} made at {made['commit'][:10]}")
         meta["variants"] = commits
+        if (build := build_info(m)) is not None:
+            meta["build"] = build
+            say(f"build: {build['path']} at {(build['commit'] or 'unknown')[:10]}")
+        if notes := build_notes(build, commits):
+            meta["notes"] = notes
+            for note in notes:
+                say(f"note: {note}")
         (run_dir / RUN_META).write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         scratch = run_dir / "tmp"
         scratch.mkdir(exist_ok=True)
