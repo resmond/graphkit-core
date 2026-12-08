@@ -20,6 +20,10 @@ its password)::
     # checkouts the graph was read from, by project, for the read-only text viewer
     # (a single checkout: checkout = "~/src/FreeCAD")
     checkouts = { freecad = "~/src/FreeCAD", openscad = "~/src/openscad" }
+    # model jobs' results collections about this graph (run directories), for lenses (D26),
+    # and where the person's verdicts on them are written (default: inside each run)
+    results = "~/.cache/codegraph/llm-runs"          # or a list of folders
+    reviews = "~/src/codegraph/annotations/reviews"  # optional
 
     [sources.mill]
     kind = "hal"                      # a LinuxCNC HAL configuration, read from its files
@@ -128,6 +132,8 @@ class SourceEntry:
     home: Path | None = None  # the source's own files, if any (where work items are looked for)
     # what it offers (named queries, types), read without connecting; None: only by opening it
     describe: Callable[[], SourceDescription] | None = None
+    results: tuple[Path, ...] = ()  # folders of results collections about this graph (lenses)
+    reviews: Path | None = None  # where verdicts on them are written (None: in each run)
     # the text a node stands for (the text viewer), from the opened source; None: no text
     text: Callable[[GraphSource], TextProvider] | None = None
 
@@ -224,7 +230,25 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
             providers.append(TableText(m.text.tables, rows))
         return Texts(providers) if providers else None
 
-    return SourceEntry(factory, start_of(cfg), describe=describe, text=text)
+    results, reviews = results_of(name, cfg)
+    return SourceEntry(
+        factory, start_of(cfg), describe=describe, text=text, results=results, reviews=reviews
+    )
+
+
+def results_of(name: str, cfg: Mapping[str, Any]) -> tuple[tuple[Path, ...], Path | None]:
+    """``results`` (a folder of results collections, or a list of them) and ``reviews``."""
+    raw = cfg.get("results", [])
+    folders = [raw] if isinstance(raw, str) else raw
+    if not isinstance(folders, list) or not all(isinstance(f, str) for f in folders):
+        raise ConfigError(f"[sources.{name}]: results is a folder, or a list of folders")
+    reviews = cfg.get("reviews")
+    if reviews is not None and not isinstance(reviews, str):
+        raise ConfigError(f"[sources.{name}]: reviews is a folder")
+    return (
+        tuple(Path(f).expanduser() for f in folders),
+        Path(reviews).expanduser() if reviews else None,
+    )
 
 
 def checkouts_of(name: str, cfg: Mapping[str, Any]) -> dict[str, Path]:
