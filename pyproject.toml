@@ -202,6 +202,7 @@ name = "Perspectives know only the model, so any renderer or host can use them (
 type = "forbidden"
 source_modules = ["graphkit_core.perspective"]
 forbidden_modules = [
+    "graphkit_core.lens",
     "graphkit_core.sources",
     "graphkit_core.tools",
     "graphkit_core.versioned",

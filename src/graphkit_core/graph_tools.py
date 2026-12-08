@@ -135,7 +135,12 @@ def graph_tools(view: View) -> list[ToolSpec]:
 
     def node(node_id: str) -> dict[str, Any]:
         n = view.node(node_id)
-        return {"id": n.id, "type": n.type, "label": n.label, "properties": dict(n.properties)}
+        out = {"id": n.id, "type": n.type, "label": n.label, "properties": dict(n.properties)}
+        overlay_of = getattr(view, "overlay_of", None)  # a view showing results (D26)
+        extra = overlay_of(node_id) if overlay_of is not None else {}
+        if extra:
+            out["overlay"] = dict(extra)
+        return out
 
     def query_names(schema: Mapping[str, Any]) -> Mapping[str, Any]:
         """The open source's named queries as the name's enum (none open: any name)."""
@@ -205,7 +210,9 @@ def graph_tools(view: View) -> list[ToolSpec]:
                 ),
                 ToolSpec(
                     "node",
-                    "A shown node's type, label and properties.",
+                    "A shown node's type, label and properties, and its overlay values when "
+                    "results are shown (a model job's answers, named by job, with the review "
+                    "state; stale when judged at another revision).",
                     node,
                     _obj({"node_id": NODE_ID}, ["node_id"]),
                 ),

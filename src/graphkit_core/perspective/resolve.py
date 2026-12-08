@@ -5,13 +5,19 @@ node type's or edge type's ``style``: ``color``, and for edges ``style``), then 
 in order, later ones overriding earlier ones. Card text is made here, so every renderer shows
 the same lines.
 
+An **overlay** (decision D26) adds values to nodes without touching their facts: a results
+collection's answers, named by job (``dag-mutation.directness``). Rules' ``where`` and cards see
+them as properties. **Lens memberships** (a lens's name -> its member ids) let a rule match
+``lens = "..."``; ``highlight`` marks nodes (a lens picked in a host) with a border, over the
+rules.
+
 With an ``[arrangement]``, every node also gets a world position (x, y, z), and ``Looks``
 carries the camera and the point it orbits (the target), for the renderer to project.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -22,6 +28,7 @@ from graphkit_core.perspective.format import LINE_STYLES, Interest, Perspective,
 
 CARD_FIELDS = 4
 CARD_VALUE = 48  # characters of a value shown on a card
+HIGHLIGHT = "#ffb000"  # the border of a highlighted node
 
 
 @dataclass(frozen=True)
@@ -151,8 +158,19 @@ def _tier(interest: Interest, has_focus: bool, d: int | None) -> str:
     return "context" if d is not None and d <= interest.context else "background"
 
 
-def _node_matches(rule: Rule, node: Node, selected: set[str], tier: str | None) -> bool:
+def _node_matches(
+    rule: Rule,
+    node: Node,
+    selected: set[str],
+    tier: str | None,
+    props: Mapping[str, Any] | None = None,
+    lenses: Mapping[str, Collection[str]] | None = None,
+) -> bool:
     m = rule.match
+    if "lens" in m:
+        names = [m["lens"]] if isinstance(m["lens"], str) else m["lens"]
+        if not any(node.id in (lenses or {}).get(n, ()) for n in names):
+            return False
     if "tier" in m and (tier is None or not _one_of(m["tier"], tier)):
         return False
     if "type" in m and not _one_of(m["type"], node.type):
@@ -161,7 +179,7 @@ def _node_matches(rule: Rule, node: Node, selected: set[str], tier: str | None) 
         return False
     if "selected" in m and (node.id in selected) != m["selected"]:
         return False
-    return _where(m.get("where"), node.properties)
+    return _where(m.get("where"), node.properties if props is None else props)
 
 
 def _edge_matches(rule: Rule, edge: Edge) -> bool:
@@ -175,12 +193,14 @@ def _short(v: Any) -> str:
     return s if len(s) <= CARD_VALUE else s[: CARD_VALUE - 1] + "…"
 
 
-def _lines(look: NodeLook, fields: list[str] | None, node: Node, title: str) -> tuple[str, ...]:
+def _lines(
+    look: NodeLook, fields: list[str] | None, props: Mapping[str, Any], title: str
+) -> tuple[str, ...]:
     if look.form == "name-type":
         return (title,)
     if look.form == "card":
-        names = fields if fields is not None else list(node.properties)[:CARD_FIELDS]
-        return tuple(f"{k}: {_short(node.properties[k])}" for k in names if k in node.properties)
+        names = fields if fields is not None else list(props)[:CARD_FIELDS]
+        return tuple(f"{k}: {_short(props[k])}" for k in names if k in props)
     return ()
 
 
@@ -189,8 +209,17 @@ def resolve(
     graph: Graph,
     types: TypeRegistry | None = None,
     selected: Iterable[str] = (),
+    overlay: Mapping[str, Mapping[str, Any]] | None = None,
+    lenses: Mapping[str, Collection[str]] | None = None,
+    highlight: Collection[str] = (),
 ) -> Looks:
-    """Every node's and edge's look under ``perspective`` (None: the types' defaults only)."""
+    """Every node's and edge's look under ``perspective`` (None: the types' defaults only).
+
+    ``overlay``: node id -> values seen as its properties (never written to the graph);
+    ``lenses``: lens name -> member ids, for ``lens`` matches; ``highlight``: node ids drawn
+    with the highlight border."""
+    overlay = overlay or {}
+    marked = set(highlight)
     types = types or TypeRegistry()
     rules = perspective.rules if perspective else ()
     chosen = list(dict.fromkeys(selected))
@@ -211,13 +240,17 @@ def resolve(
             tier = _tier(interest, bool(focus), d)
             look = replace(look, tier=tier, distance=d, depth=TIER_DEPTH[tier])
         fields: list[str] | None = None
+        extra = overlay.get(node.id)
+        props = {**node.properties, **extra} if extra else node.properties
         for rule in rules:
-            if rule.kind == "node" and _node_matches(rule, node, set(chosen), tier):
+            if rule.kind == "node" and _node_matches(rule, node, set(chosen), tier, props, lenses):
                 ch = dict(rule.set)
                 if "fields" in ch:
                     fields = list(ch.pop("fields"))
                 look = replace(look, **ch)
-        nodes[node.id] = replace(look, lines=_lines(look, fields, node, t.title))
+        if node.id in marked:
+            look = replace(look, border_color=HIGHLIGHT, opacity=max(look.opacity, 0.85))
+        nodes[node.id] = replace(look, lines=_lines(look, fields, props, t.title))
     edges: dict[str, EdgeLook] = {}
     for edge in graph.edges.values():
         t = types.edge_type(edge.type)

@@ -291,3 +291,25 @@ def test_anchor_lines_come_from_the_projects_checkout(run, tmp_path):
     assert lines("src/App/missing.cpp", sha) is None
     assert git_source_lines({"openscad": repo}, "freecad") is None
     assert git_source_lines({"*": repo}, "freecad") is not None
+
+
+def test_overlay_values_and_memberships(run, tmp_path):
+    from graphkit_core.lens import memberships, overlay_values
+
+    res = Results(run)
+    values = overlay_values([res], revision="weekly-2026.12.09-3-gabcdef1234")
+    assert set(values) == {"add", "link", "touch", "ctor"}  # "lost" has no answer
+    assert values["link"]["dag-mutation.conditional"] == "some-paths"  # corrected
+    assert values["add"]["dag-mutation.review"] == "accepted"
+    assert values["add"]["dag-mutation.stale"] is True
+    assert set(overlay_values([res], uids=["add", "nope"])) == {"add"}
+    store = LensStore(tmp_path / "lenses")
+    store.save(
+        'name = "DAG mutators"\n[results]\nrun = "2026-12-06-dag-mutation"\n'
+        'where = { directness = "direct" }\nreview = "not-rejected"\n'
+    )
+    found, problems = memberships(
+        ["dag-mutators", "missing"], store, lambda n: Results(run.parent / n)
+    )
+    assert found["dag-mutators"] == {"add", "link"}
+    assert found["missing"] == frozenset() and problems[0].startswith("lens missing:")

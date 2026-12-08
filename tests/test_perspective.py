@@ -232,3 +232,52 @@ def test_distances_walk_both_ways_by_default():
 def test_interest_errors(data, where):
     with pytest.raises(PerspectiveError, match=where):
         parse(data)
+
+
+LENSED = """
+name = "lensed"
+
+[[rules]]
+match = { lens = "dag-mutators" }
+color = "#c33"
+
+[[rules]]
+match = { where = { "dag-mutation.directness" = "indirect" } }
+form = "card"
+fields = ["dag-mutation.directness", "file"]
+
+[[rules]]
+match = { lens = ["dag-mutators", "unknown"], where = { "dag-mutation.stale" = true } }
+desaturate = 0.6
+"""
+
+
+def test_overlay_values_and_lens_membership_in_rules(graph):
+    """D26: a results overlay is seen as properties; rules match lens membership; a highlight
+    marks nodes over the rules; the graph's facts are untouched."""
+    p = loads(LENSED)
+    assert p.lenses == ("dag-mutators", "unknown")
+    overlay = {
+        "a": {"dag-mutation.directness": "direct", "dag-mutation.stale": True},
+        "b": {"dag-mutation.directness": "indirect"},
+    }
+    looks = resolve(
+        p, graph, TYPES, overlay=overlay, lenses={"dag-mutators": {"a", "c"}}, highlight=["b"]
+    )
+    a, b, c, d = (looks.nodes[k] for k in "abcd")
+    assert a.color == "#c33" and c.color == "#c33" and d.color is None
+    assert a.desaturate == 0.6 and c.desaturate == 0.0  # c has no overlay: not stale
+    assert b.form == "card"
+    assert b.lines == ("dag-mutation.directness: indirect", "file: src/Gui/B.cpp")
+    assert b.border_color == "#ffb000" and a.border_color is None
+    assert "dag-mutation.directness" not in graph.nodes["b"].properties
+    # without memberships a lens rule matches nothing
+    assert resolve(p, graph, TYPES).nodes["a"].color == "#4a7"  # the type's colour
+
+
+def test_an_unquoted_overlay_name_is_explained():
+    with pytest.raises(PerspectiveError, match='quote its name: "dag-mutation.directness"'):
+        loads(
+            'name = "x"\n[[rules]]\nmatch = { where = { dag-mutation.directness = "d" } }\n'
+            'color = "#fff"\n'
+        )

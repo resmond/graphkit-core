@@ -74,7 +74,7 @@ EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "opacity": "0.0 to 1.0; an edge is never more opaque than its fainter end",
     }
 )
-NODE_MATCH = ("type", "id", "selected", "tier", "where")
+NODE_MATCH = ("type", "id", "selected", "tier", "lens", "where")
 EDGE_MATCH = ("edge", "where")
 LATER = {
     "time axis": "an axis by first or last commit, once the graph has history",
@@ -111,7 +111,10 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "id": "node id, or a list of them",
             "selected": "true: only nodes selected in the view",
             "tier": f"interest tier, or a list of them: {', '.join(TIERS)} (needs [interest])",
-            "where": "property conditions, all must hold",
+            "lens": "a saved lens's name, or a list of them: nodes in any of them (D26)",
+            "where": "property conditions, all must hold; overlay values from a results "
+            "collection count as properties, named by job and quoted "
+            '("dag-mutation.directness" = "direct")',
         },
         "edge_match": {
             "edge": "edge type name, or a list of them (required for an edge rule)",
@@ -245,6 +248,15 @@ class Perspective:
         )
 
     @property
+    def lenses(self) -> tuple[str, ...]:
+        """The lenses its rules match on, for the host to find their members."""
+        names: list[str] = []
+        for r in self.rules:
+            v = r.match.get("lens") if r.kind == "node" else None
+            names += [v] if isinstance(v, str) else list(v or ())
+        return tuple(dict.fromkeys(names))
+
+    @property
     def uses_selection(self) -> bool:
         if self.interest is not None and self.interest.focus == "selection":
             return True
@@ -282,7 +294,12 @@ def _check_where(where: str, conds: Any) -> None:
     for prop, cond in conds.items():
         if isinstance(cond, Mapping):
             if len(cond) != 1 or next(iter(cond)) not in OPERATORS:
-                raise _fail(f"{where}.{prop}", f"one operator of {', '.join(OPERATORS)}")
+                k = next(iter(cond), "field")
+                raise _fail(
+                    f"{where}.{prop}",
+                    f"one operator of {', '.join(OPERATORS)}; for an overlay value, quote its "
+                    f'name: "{prop}.{k}" = ...',
+                )
             op, arg = next(iter(cond.items()))
             if op == "in" and not isinstance(arg, list):
                 raise _fail(f"{where}.{prop}.in", "a list")
@@ -326,7 +343,7 @@ def _rule(i: int, raw: Any) -> Rule:
     for k, v in match.items():
         if k not in allowed_match:
             raise _fail(f"{at}.match.{k}", f"unknown; a {kind} rule matches on {allowed_match}")
-        if k in ("type", "id", "edge"):
+        if k in ("type", "id", "edge", "lens"):
             _str_or_list(f"{at}.match.{k}", v)
         elif k == "tier":
             _str_or_list(f"{at}.match.tier", v)
