@@ -39,6 +39,15 @@ def test_save_and_load_round_trip(tmp_path):
     assert "ssh_tunnel" in text and "api_key" not in text
 
 
+def test_graph_overlay_settings_round_trip():
+    assert (Settings().message_size, Settings().properties_floating) == ("compact", True)
+    s = Settings(message_size="large", properties_floating=False, properties_opacity=0.8)
+    save_settings(s)
+    assert load_settings() == s
+    settings_path().write_text("properties_opacity = 1")  # a whole number is a number
+    assert load_settings().properties_opacity == 1.0
+
+
 def test_local_llm_config_to_mapping_round_trips():
     full = LocalLLMConfig.from_mapping(
         "x",
@@ -69,6 +78,10 @@ def test_local_llm_config_to_mapping_round_trips():
         ('[llm.x]\nurl = "ftp://h"', "url"),
         ('[llm.x]\nurl = "http://h/v1"\napi_key = "k"', "no keys"),
         ("not toml [", "settings.toml"),
+        ('message_size = "huge"', "message_size"),
+        ("properties_floating = 1", "properties_floating"),
+        ("properties_opacity = 0.1", "properties_opacity"),
+        ("properties_opacity = true", "properties_opacity"),
     ],
 )
 def test_bad_settings_are_refused(text, message):

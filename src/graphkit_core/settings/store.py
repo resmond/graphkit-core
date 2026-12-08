@@ -11,6 +11,9 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     shared_parts_dir = ""             # the job builder's shared parts (codegraph's), if any
     editor_link = false               # open the editor link (VS Code, scripts) at start
     classic_panels = false            # show the Work items and Chat panels at start
+    message_size = "compact"          # the graph's message box: compact, normal, large
+    properties_floating = true        # properties as a card over the graph (false: a panel)
+    properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
 
     [claude]
     model = "claude-opus-5-5"
@@ -40,6 +43,8 @@ from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
 THEMES = ("light", "dark")
 CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+MESSAGE_SIZES = ("compact", "normal", "large")
+MIN_OPACITY = 0.2
 
 
 class SettingsError(ValueError):
@@ -72,6 +77,9 @@ class Settings:
     shared_parts_dir: str = ""  # empty: no shared parts on the job builder's search path
     editor_link: bool = False  # open the editor link (D18) at start
     classic_panels: bool = False  # show the Work items and Chat panels at start (VS Code has them)
+    message_size: str = "compact"  # the graph's message box (D27)
+    properties_floating: bool = True  # properties over the graph; False: docked beside it
+    properties_opacity: float = 1.0  # the floating card's opacity
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> Settings:
@@ -87,6 +95,9 @@ class Settings:
                 "shared_parts_dir",
                 "editor_link",
                 "classic_panels",
+                "message_size",
+                "properties_floating",
+                "properties_opacity",
             }
         )
         if unknown:
@@ -110,6 +121,19 @@ class Settings:
         classic_panels = data.get("classic_panels", False)
         if not isinstance(classic_panels, bool):
             raise SettingsError("classic_panels is true or false")
+        message_size = data.get("message_size", "compact")
+        if message_size not in MESSAGE_SIZES:
+            raise SettingsError(f"message_size is one of {', '.join(MESSAGE_SIZES)}")
+        floating = data.get("properties_floating", True)
+        if not isinstance(floating, bool):
+            raise SettingsError("properties_floating is true or false")
+        opacity = data.get("properties_opacity", 1.0)
+        if (
+            isinstance(opacity, bool)
+            or not isinstance(opacity, int | float)
+            or not MIN_OPACITY <= opacity <= 1.0
+        ):
+            raise SettingsError(f"properties_opacity is a number from {MIN_OPACITY} to 1.0")
         try:
             llms = {
                 name: LocalLLMConfig.from_mapping(name, cfg)
@@ -127,6 +151,9 @@ class Settings:
             str(data.get("shared_parts_dir", "")),
             editor_link,
             classic_panels,
+            message_size=message_size,
+            properties_floating=floating,
+            properties_opacity=float(opacity),
         )
 
     def to_mapping(self) -> dict[str, Any]:
@@ -138,6 +165,9 @@ class Settings:
             "shared_parts_dir": self.shared_parts_dir,
             "editor_link": self.editor_link,
             "classic_panels": self.classic_panels,
+            "message_size": self.message_size,
+            "properties_floating": self.properties_floating,
+            "properties_opacity": self.properties_opacity,
             "claude": {
                 "model": self.claude.model,
                 "effort": self.claude.effort,
