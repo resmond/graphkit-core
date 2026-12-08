@@ -99,6 +99,62 @@ def test_a_measure_may_be_a_time(item):
     assert m.timing == ("import_seconds", "parse")  # by name, or said
 
 
+AXES = """
+[env]
+LEGACY = "{legacy}"
+
+[[axes]]
+name = "legacy"
+values = ["off", "on"]
+"""
+
+
+def test_axes_cross_settings_with_inputs(item):
+    _, _, path, _ = item
+    path.write_text(path.read_text() + AXES)
+    m = load_matrix(path)
+    assert m.settings() == [{"legacy": "off"}, {"legacy": "on"}] and m.runs == 2 * 2 * 2 * 3
+    big = str(m.inputs[0])
+    assert m.rows()[:2] == [f"{big} [legacy=off]", f"{big} [legacy=on]"]
+    p = plan(m, history=[{"variant": "base", "input": big, "seconds": 5, "axes": {"legacy": "on"}}])
+    assert p.known_seconds == 3 * 5 and p.unknown == 21  # only that setting has a record
+    runs = p.runs
+    assert [dict(r.setting) for r in runs[:4]] == [{"legacy": "off"}] * 3 + [{"legacy": "on"}]
+    assert dict(runs[3].env) == {"LEGACY": "on"}
+    d = p.describe()
+    assert d["axes"] == {"legacy": ["off", "on"]} and d["runs"] == 24
+    assert d["first_runs"][0]["setting"] == {"legacy": "off"}
+
+    two = AXES.replace("[[axes]]", '[[axes]]\nname = "size"\nvalues = ["s", "l"]\n\n[[axes]]', 1)
+    path.write_text(MATRIX.format(repo=item[3]) + two.replace('"{legacy}"', '"{legacy}-{size}"'))
+    m = load_matrix(path)
+    assert m.settings() == [
+        {"size": "s", "legacy": "off"},
+        {"size": "s", "legacy": "on"},
+        {"size": "l", "legacy": "off"},
+        {"size": "l", "legacy": "on"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("axes", "message"),
+    [
+        (AXES.replace('"legacy"\nvalues', '"Legacy"\nvalues'), "lower case letters"),
+        (AXES.replace('"legacy"\nvalues', '"repeat"\nvalues'), "a placeholder already"),
+        (AXES.replace('["off", "on"]', '["on", "on"]'), "values is a list of different texts"),
+        (AXES.replace('["off", "on"]', "[]"), "values is a list of different texts"),
+        (AXES.replace('"{legacy}"', '"x"'), "named neither in the command nor in .env."),
+        (AXES.replace("{legacy}", "{legacyy}"), "placeholders are"),
+        (AXES + 'unit = "x"\n', "a table with name and values"),
+    ],
+)
+def test_what_is_wrong_with_axes_is_said(item, axes, message):
+    _, _, path, _ = item
+    path.write_text(path.read_text() + axes)
+    with pytest.raises(MatrixError, match=message):
+        load_matrix(path)
+
+
 def test_earlier_records_give_an_estimate(item):
     _, _, path, _ = item
     m = load_matrix(path)

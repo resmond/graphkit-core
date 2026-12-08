@@ -152,7 +152,7 @@ def variant_tools(
         info = runner.info(d)
         m = runner.run_matrix(d)
         variants = [v.name for v in m.variants]
-        inputs = [str(i) for i in m.inputs]
+        inputs = m.rows()  # every input, once per setting of the axes
         result = cmp.compare(
             runner.records(d), variants, inputs, list(m.measures), m.summary, m.timing
         )
@@ -230,10 +230,13 @@ def variant_tools(
             "same name is replaced. Format: repository, revision, command (a list of "
             "arguments with {root} {input} {matrix_dir} {variant} {repeat} {tmp}), optional "
             "paths (copy only these repository paths into each variant's root, to run on an "
-            "existing build) and [env], repeats, summary (best | median), timeout, "
-            "[[variants]] (name, revision, patch relative to the .toml, note), [inputs] files "
-            "(globs), [[measures]] (name; read from 'MEASURE {json}' output lines). Returns "
-            "the dry run, or what is wrong. The user approves it.",
+            "existing build; build: that build's directory, to record its revision) and "
+            "[env], repeats, summary (best | median), timeout, [[variants]] (name, revision, "
+            "patch relative to the .toml, note), [inputs] files (globs), [[axes]] (name, "
+            "values: every input runs once per value, the name a placeholder for the command "
+            "or [env]; one matrix instead of one per setting), [[measures]] (name, kind "
+            "time | value; read from 'MEASURE {json}' output lines). Returns the dry run, or "
+            "what is wrong. The user approves it.",
             save_variant_matrix,
             _obj(
                 {

@@ -8,7 +8,8 @@ be large; the work item keeps only what a person chooses to keep, such as the co
       run.json             # work item, matrix, repository, started, machine, variants' commits,
                            #   the build path copies ran on, and notes (e.g. its revision differs)
       records.jsonl        # one line per repeat: variant, input, repeat, seconds, ok, exit,
-                           #   timed_out, measures {}, tail (the output's last lines)
+                           #   timed_out, measures {}, tail (the output's last lines), and
+                           #   axes {} (the setting) when the matrix has axes
       runner.log           # the runner's own progress and errors
       finished.json        # written last: finished, stopped or failed, with the counts
       roots/<variant>/     # removed when the run ends unless kept
@@ -47,6 +48,7 @@ from graphkit_core.variants.matrix import (
     matrix_from_dict,
     run_env,
 )
+from graphkit_core.variants.matrix import row as row_of
 from graphkit_core.versioned import now
 
 RECORDS = "records.jsonl"
@@ -207,11 +209,17 @@ def measures_in(output: str) -> dict[str, Any]:
 
 
 def run_cell(
-    m: Matrix, v: Variant, item: Path, repeat: int, root: Path, scratch: Path
+    m: Matrix,
+    v: Variant,
+    item: Path,
+    repeat: int,
+    root: Path,
+    scratch: Path,
+    setting: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     tmp = Path(tempfile.mkdtemp(prefix="run-", dir=scratch))
-    args = argv(m, v, item, repeat, root, tmp)
-    env = {**os.environ, **run_env(m, v, item, repeat, root, tmp)}
+    args = argv(m, v, item, repeat, root, tmp, setting)
+    env = {**os.environ, **run_env(m, v, item, repeat, root, tmp, setting)}
     t0 = time.perf_counter()
     timed_out, code = False, None
     try:
@@ -249,6 +257,7 @@ def run_cell(
         "timed_out": timed_out,
         "measures": {k: found[k] for k in m.measures if k in found},
         "tail": out.splitlines()[-TAIL_LINES:],
+        **({"axes": dict(setting)} if setting else {}),
     }
 
 
@@ -350,21 +359,21 @@ def execute(
         scratch = run_dir / "tmp"
         scratch.mkdir(exist_ok=True)
         with (run_dir / RECORDS).open("a", encoding="utf-8") as out:
-            for v in m.variants:
-                for item in m.inputs:
-                    for r in range(1, m.repeats + 1):
-                        if stopped():
-                            state = "stopped"
-                            raise _Stop
-                        rec = run_cell(m, v, item, r, roots[v.name], scratch)
-                        out.write(json.dumps(rec) + "\n")
-                        out.flush()
-                        counts["runs"] += 1
-                        counts["failed"] += not rec["ok"]
-                        say(
-                            f"{v.name} {item.name} #{r}: {'ok' if rec['ok'] else 'FAILED'} "
-                            f"{rec['seconds']:.2f}s"
-                        )
+            cells = [(v, i, s) for v in m.variants for i in m.inputs for s in m.settings()]
+            for v, item, setting in cells:
+                for r in range(1, m.repeats + 1):
+                    if stopped():
+                        state = "stopped"
+                        raise _Stop
+                    rec = run_cell(m, v, item, r, roots[v.name], scratch, setting)
+                    out.write(json.dumps(rec) + "\n")
+                    out.flush()
+                    counts["runs"] += 1
+                    counts["failed"] += not rec["ok"]
+                    say(
+                        f"{v.name} {row_of(item.name, setting)} #{r}: "
+                        f"{'ok' if rec['ok'] else 'FAILED'} {rec['seconds']:.2f}s"
+                    )
         shutil.rmtree(scratch, ignore_errors=True)
     except _Stop:
         say("stopped")

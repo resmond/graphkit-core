@@ -31,7 +31,7 @@ SCRIPT = """\
 import json, os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "mod"))
 import calc
-x = float(open(sys.argv[2]).read())
+x = float(open(sys.argv[2]).read()) * float(os.environ.get("FACTOR", "1"))
 if x < 0:
     raise SystemExit("negative input")
 assert os.path.isdir(os.environ["SCRATCH"]) and not os.listdir(os.environ["SCRATCH"])
@@ -153,6 +153,33 @@ def test_a_run_makes_roots_runs_cells_and_cleans_up(setup, paths):
     assert [i.rsplit("/", 1)[-1] for i in c["differs"]["value"]] == ["one.txt", "two.txt"]
     assert "| `two.txt` **(differs)** | 4 | 6 |" in c["markdown"]
     assert "`fix` on `neg.txt`: negative input" in c["markdown"]
+
+
+def test_axes_run_every_input_once_per_setting(setup):
+    store, iid, repo, inputs, runs_dir = setup
+    tools = tools_for(store, runs_dir)
+    toml = matrix_toml(repo, inputs).replace(
+        'SCRATCH = "{tmp}"', 'SCRATCH = "{tmp}"\nFACTOR = "{factor}"'
+    )
+    toml += '\n[[axes]]\nname = "factor"\nvalues = ["1", "10"]\n'
+    saved = save(tools, iid, toml)
+    assert "problem" not in saved, saved
+    assert saved["matrix"]["runs"] == 2 * 3 * 2 * 2
+    m = load_matrix(store.root / iid / "variants" / "calc.toml")
+    d = runner.new_run(m, iid, runs_dir)
+    result = runner.execute(d)
+    assert result == {**result, "state": "finished", "runs": 24, "failed": 8}
+    by = {
+        (r["variant"], r["input"].rsplit("/", 1)[-1], r["axes"]["factor"]): r
+        for r in runner.records(d)
+    }
+    assert by[("fix", "two.txt", "10")]["measures"] == {"value": 60.0}
+    assert by[("base", "two.txt", "1")]["measures"] == {"value": 4.0}
+    c = json.loads(tools.call("compare_variants", {"id": iid, "run": d.name}).content)
+    assert "| `two.txt [factor=10]` **(differs)** | 40 | 60 |" in c["markdown"]
+    assert "| `two.txt [factor=1]` **(differs)** | 4 | 6 |" in c["markdown"]
+    plan = json.loads(tools.call("plan_variants", {"id": iid, "name": "calc"}).content)
+    assert plan["estimate"]["runs_without_estimate"] == 0  # every setting has a record now
 
 
 def test_the_build_a_copy_runs_on_is_recorded(setup, tmp_path):

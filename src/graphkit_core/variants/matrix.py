@@ -33,6 +33,10 @@ part (``run`` effect, the person approving each start).
     [inputs]
     files = ["inputs/*.csg", "large/*.csg"]         # globs, relative to this file; sorted
 
+    [[axes]]                                        # optional: settings crossed with inputs
+    name = "legacy"                                 # a placeholder, {legacy}, in [env] or
+    values = ["off", "on"]                          #   the command
+
     [[measures]]
     name = "volume"                                 # read from the run's output
 
@@ -46,6 +50,11 @@ checkout, made by the runner), ``{input}`` (an input's absolute path), ``{matrix
 removed after it). The same placeholders work in ``[env]`` values; ``{input}`` must appear in
 the command or in ``[env]`` (a program that cannot take arguments, such as FreeCADCmd running a
 script, reads it from the environment).
+
+An **axis** is a setting every input is run with, once per value (a preference, a flag): its
+name is a placeholder for the command or ``[env]``. With axes, every input is run once per
+combination of their values, and each combination is a row of its own in the comparison,
+``<input> [legacy=on]``; one matrix and one table, rather than one matrix per setting.
 
 A variant's root is a copy of the repository at the variant's revision with its patch applied:
 with ``paths``, only those paths (a module, run on an existing build, e.g. first on its
@@ -66,6 +75,7 @@ input), else they are unknown and only the worst case (``timeout`` per run) is g
 from __future__ import annotations
 
 import glob
+import re
 import statistics
 import tomllib
 from collections.abc import Iterable, Mapping
@@ -76,6 +86,7 @@ from typing import Any
 from graphkit_core.versioned import slug
 
 DIR_NAME = "variants"
+AXIS_NAME = re.compile(r"[a-z][a-z0-9_]*")  # a placeholder: {legacy}
 SUMMARIES = ("best", "median")
 PLACEHOLDERS = ("root", "input", "matrix_dir", "variant", "repeat", "tmp")
 BUILT_IN = ("seconds", "ok")
@@ -96,6 +107,7 @@ _KEYS = {
     "paths",
     "env",
     "build",
+    "axes",
 }
 
 
@@ -128,10 +140,29 @@ class Matrix:
     env: tuple[tuple[str, str], ...] = ()
     timing: tuple[str, ...] = ()  # the measures that are times (not marked when they differ)
     build: Path | None = None  # the build a path copy runs on (None: the repository)
+    axes: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (name, values) per axis
 
     @property
     def runs(self) -> int:
-        return len(self.variants) * len(self.inputs) * self.repeats
+        return len(self.variants) * len(self.inputs) * len(self.settings()) * self.repeats
+
+    def settings(self) -> list[dict[str, str]]:
+        """Every combination of the axes' values ([{}] without axes), the first axis slowest."""
+        combos: list[dict[str, str]] = [{}]
+        for name, values in self.axes:
+            combos = [{**c, name: v} for c in combos for v in values]
+        return combos
+
+    def rows(self) -> list[str]:
+        """The comparison's rows: every input, once per setting."""
+        return [row(item, s) for item in self.inputs for s in self.settings()]
+
+
+def row(item: Path | str, setting: Mapping[str, str] | None = None) -> str:
+    """An input with its setting, as the comparison names it: ``<input> [legacy=on]``."""
+    if not setting:
+        return str(item)
+    return f"{item} [{', '.join(f'{k}={v}' for k, v in setting.items())}]"
 
 
 @dataclass(frozen=True)
@@ -141,6 +172,7 @@ class Run:
     repeat: int
     argv: tuple[str, ...]
     env: tuple[tuple[str, str], ...] = ()  # the [env] additions, filled for this run
+    setting: tuple[tuple[str, str], ...] = ()  # the axes' values for this run
 
 
 @dataclass(frozen=True)
@@ -169,6 +201,7 @@ class Plan:
                 for v in m.variants
             ],
             "inputs": [str(i) for i in m.inputs],
+            **({"axes": {a: list(vs) for a, vs in m.axes}} if m.axes else {}),
             "roots": f"copies of {list(m.paths)}" if m.paths else "whole worktrees",
             **({"build": str(m.build)} if m.build else {}),
             **({"env": dict(m.env)} if m.env else {}),
@@ -189,8 +222,15 @@ class Plan:
 
 def _first(r: Run) -> Any:
     """One run as the dry run shows it: its command, and its environment when [env] adds one
-    (``{input}`` may be named only there, so the commands alone would all read the same)."""
-    return {"argv": list(r.argv), "env": dict(r.env)} if r.env else list(r.argv)
+    (``{input}`` may be named only there, so the commands alone would all read the same), and
+    its setting with axes."""
+    if not (r.env or r.setting):
+        return list(r.argv)
+    return {
+        "argv": list(r.argv),
+        **({"env": dict(r.env)} if r.env else {}),
+        **({"setting": dict(r.setting)} if r.setting else {}),
+    }
 
 
 def _expand(path: str, base: Path) -> Path:
@@ -226,8 +266,10 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
     command = data["command"]
     if not (isinstance(command, list) and command and all(isinstance(a, str) for a in command)):
         raise MatrixError(f"{where}: command is a list of arguments (text), not a shell line")
+    axes = _axes(data.get("axes", []), where)
+    names = (*PLACEHOLDERS, *(a for a, _ in axes))
     for arg in command:
-        _check_placeholders(arg, f"{where}: command argument {arg!r}")
+        _check_placeholders(arg, f"{where}: command argument {arg!r}", names)
 
     paths = data.get("paths", [])
     if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
@@ -242,9 +284,12 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
     ):
         raise MatrixError(f"{where}: [env] maps names to text")
     for k, v in env.items():
-        _check_placeholders(v, f"{where}: env {k}")
+        _check_placeholders(v, f"{where}: env {k}", names)
     if not any("{input}" in a for a in [*command, *env.values()]):
         raise MatrixError(f"{where}: neither the command nor [env] names {{input}}")
+    for a, _ in axes:
+        if not any(f"{{{a}}}" in t for t in [*command, *env.values()]):
+            raise MatrixError(f"{where}: axis {a!r} is named neither in the command nor in [env]")
 
     variants = _variants(data["variants"], revision, base, where)
     inputs = _inputs(data["inputs"], base, where)
@@ -276,17 +321,43 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
         env=tuple(env.items()),
         timing=timing,
         build=build,
+        axes=axes,
     )
     if m.runs > MAX_RUNS:
         raise MatrixError(f"{where}: {m.runs} runs; at most {MAX_RUNS} in one matrix")
     return m
 
 
-def _check_placeholders(text: str, where: str) -> None:
+def _check_placeholders(text: str, where: str, names: Iterable[str] = PLACEHOLDERS) -> None:
+    names = tuple(names)
     try:
-        text.format(**dict.fromkeys(PLACEHOLDERS, ""))
+        text.format(**dict.fromkeys(names, ""))
     except (KeyError, IndexError, ValueError) as exc:
-        raise MatrixError(f"{where}: placeholders are {', '.join(PLACEHOLDERS)} ({exc})") from None
+        raise MatrixError(f"{where}: placeholders are {', '.join(names)} ({exc})") from None
+
+
+def _axes(items: Any, where: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    if not isinstance(items, list):
+        raise MatrixError(f"{where}: [[axes]] is a list of tables")
+    out: list[tuple[str, tuple[str, ...]]] = []
+    for i, a in enumerate(items, 1):
+        if not isinstance(a, dict) or set(a) != {"name", "values"}:
+            raise MatrixError(f"{where}: axis {i}: a table with name and values")
+        name = _str(a, "name", f"{where}: axis {i}")
+        if not AXIS_NAME.fullmatch(name):
+            raise MatrixError(f"{where}: axis {name!r}: lower case letters, digits and _")
+        if name in PLACEHOLDERS or name in (n for n, _ in out):
+            raise MatrixError(f"{where}: axis {name!r} is a placeholder already, or given twice")
+        values = a["values"]
+        if (
+            not isinstance(values, list)
+            or not values
+            or not all(isinstance(v, str) and v for v in values)
+            or len(set(values)) != len(values)
+        ):
+            raise MatrixError(f"{where}: axis {name!r}: values is a list of different texts")
+        out.append((name, tuple(values)))
+    return tuple(out)
 
 
 def _str(data: Mapping[str, Any], key: str, where: str) -> str:
@@ -360,9 +431,16 @@ def _measures(items: Any, where: str) -> tuple[tuple[str, ...], tuple[str, ...]]
 
 
 def _values(
-    m: Matrix, variant: Variant, item: Path, repeat: int, root: Path, tmp: Path | None
+    m: Matrix,
+    variant: Variant,
+    item: Path,
+    repeat: int,
+    root: Path,
+    tmp: Path | None,
+    setting: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     return {
+        **(setting or {}),
         "root": str(root),
         "input": str(item),
         "matrix_dir": str(m.path.parent),
@@ -373,18 +451,30 @@ def _values(
 
 
 def argv(
-    m: Matrix, variant: Variant, item: Path, repeat: int, root: Path, tmp: Path | None = None
+    m: Matrix,
+    variant: Variant,
+    item: Path,
+    repeat: int,
+    root: Path,
+    tmp: Path | None = None,
+    setting: Mapping[str, str] | None = None,
 ) -> tuple[str, ...]:
     """One run's command, with its placeholders filled (``{tmp}`` stays until there is one)."""
-    values = _values(m, variant, item, repeat, root, tmp)
+    values = _values(m, variant, item, repeat, root, tmp, setting)
     return tuple(a.format(**values) for a in m.command)
 
 
 def run_env(
-    m: Matrix, variant: Variant, item: Path, repeat: int, root: Path, tmp: Path | None = None
+    m: Matrix,
+    variant: Variant,
+    item: Path,
+    repeat: int,
+    root: Path,
+    tmp: Path | None = None,
+    setting: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """The ``[env]`` additions of one run, placeholders filled."""
-    values = _values(m, variant, item, repeat, root, tmp)
+    values = _values(m, variant, item, repeat, root, tmp, setting)
     return {k: v.format(**values) for k, v in m.env}
 
 
@@ -393,19 +483,18 @@ def plan(
     roots: Mapping[str, Path] | None = None,
     history: Iterable[Mapping[str, Any]] = (),
 ) -> Plan:
-    """Every run of ``m`` (variants, then inputs, then repeats), with estimates.
+    """Every run of ``m`` (variants, then inputs, then settings, then repeats), with estimates.
 
     ``roots``: where each variant's checkout will be (default ``<repository>-variants/<name>``,
     a placeholder until the runner makes them). ``history``: earlier run records (``variant``,
-    ``input``, ``seconds``).
+    ``input``, ``seconds``, and ``axes`` when the matrix has them).
     """
     roots = dict(roots or {})
     seen: dict[tuple[str, str], list[float]] = {}
     for rec in history:
         try:
-            seen.setdefault((str(rec["variant"]), str(rec["input"])), []).append(
-                float(rec["seconds"])
-            )
+            key = (str(rec["variant"]), row(str(rec["input"]), rec.get("axes")))
+            seen.setdefault(key, []).append(float(rec["seconds"]))
         except (KeyError, TypeError, ValueError):
             continue
     runs: list[Run] = []
@@ -413,14 +502,16 @@ def plan(
     for v in m.variants:
         root = roots.get(v.name) or m.repository.with_name(f"{m.repository.name}-variants") / v.name
         for item in m.inputs:
-            times = seen.get((v.name, str(item)))
-            for r in range(1, m.repeats + 1):
-                env = tuple(run_env(m, v, item, r, root).items())
-                runs.append(Run(v.name, item, r, argv(m, v, item, r, root), env))
-                if times:
-                    known += statistics.fmean(times)
-                else:
-                    unknown += 1
+            for setting in m.settings():
+                times = seen.get((v.name, row(item, setting)))
+                for r in range(1, m.repeats + 1):
+                    env = tuple(run_env(m, v, item, r, root, None, setting).items())
+                    args = argv(m, v, item, r, root, None, setting)
+                    runs.append(Run(v.name, item, r, args, env, tuple(setting.items())))
+                    if times:
+                        known += statistics.fmean(times)
+                    else:
+                        unknown += 1
     notes = []
     if unknown and known:
         notes.append(f"{unknown} runs have no earlier record: the estimate covers the others")

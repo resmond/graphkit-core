@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.variants.matrix import summarise
+from graphkit_core.variants.matrix import row, summarise
 
 TIME = "seconds"
 REL_TOL = 1e-6
@@ -52,6 +52,7 @@ def compare(
     timing: Iterable[str] = (),
 ) -> dict[str, Any]:
     """The tables: {measure: {input: {variant: cell}}}, plus failures and differences.
+    ``inputs`` are the matrix's rows: with axes, an input with its setting (``matrix.row``).
 
     Only successful repeats count towards a measure's value; time is taken from successful
     repeats too, so a fast failure does not look like a fast fix. ``timing``: measures that are
@@ -60,7 +61,8 @@ def compare(
     times = set(timing)
     cells: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for rec in records:
-        cells.setdefault((str(rec["variant"]), str(rec["input"])), []).append(rec)
+        key = (str(rec["variant"]), row(str(rec["input"]), rec.get("axes")))
+        cells.setdefault(key, []).append(rec)
     tables: dict[str, dict[str, dict[str, str]]] = {"ok": {}}
     values: dict[str, dict[str, dict[str, float | None]]] = {}
     failures: list[dict[str, str]] = []
