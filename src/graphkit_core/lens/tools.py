@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from graphkit_core.lens.format import LensStore, members
-from graphkit_core.lens.results import VERDICTS, Results
+from graphkit_core.lens.results import VERDICTS, Results, SourceLines
 from graphkit_core.tools import ToolSpec, grouped
 
 PAGE = 50
@@ -38,6 +38,7 @@ def lens_tools(
     runs: Callable[[], Iterable[Path]] = lambda: (),
     run_query: Callable[[str, Mapping[str, Any]], Iterable[str]] | None = None,
     author: Callable[[], str] = lambda: "",
+    source_lines: Callable[[Results], SourceLines | None] = lambda res: None,
 ) -> list[ToolSpec]:
     def list_lenses() -> dict[str, Any]:
         return {
@@ -110,7 +111,7 @@ def lens_tools(
         note: str = "",
     ) -> dict[str, Any]:
         res = results_for(run)
-        rec = res.review(uid, verdict, corrected, note, author())
+        rec = res.review(uid, verdict, corrected, note, author(), source_lines(res))
         return {
             "recorded": {k: rec[k] for k in ("uid", "symbol", "verdict", "corrected", "reviewer")},
             "file": str(res.write_dir()),

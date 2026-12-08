@@ -78,6 +78,9 @@ from graphkit_core.graph_tools import perspective_file_tools
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
 from graphkit_core.job_builder.scan import Facts
 from graphkit_core.job_builder.tools import draft_tools, part_tools
+from graphkit_core.lens import LensStore, Results, find_run, runs_in
+from graphkit_core.lens.results import RECORDS, git_source_lines
+from graphkit_core.lens.tools import lens_tools
 from graphkit_core.perspective import Perspective, PerspectiveError, PerspectiveStore, parse
 from graphkit_core.presenter import PresenterLink
 from graphkit_core.projection import builder as job_panel
@@ -169,6 +172,14 @@ class Core:
             ),
             *view_tools(lambda: self.views, self.author, self.made_with),
             *perspective_file_tools(self.perspectives, self.shown_perspective, self.shown_steps),
+            *lens_tools(
+                lambda: LensStore(self.work_items_dir / "lenses"),
+                self.results_for,
+                self.result_runs,
+                None,  # no source is open in the core: query lenses are the app's
+                self.author,
+                self.lens_source_lines,
+            ),
             self.focus.spec(),
         ]
         self.dispatcher = Dispatcher(
@@ -248,6 +259,41 @@ class Core:
             return Facts(source, sources=names, problem=f"{source}: {exc}")
         edges = tuple(t.name for t in desc.types.edge_types)
         return Facts(source, True, desc.queries, edges, names)
+
+    # ---- lenses (D26): results collections named by the source config ------------------------
+    def _result_sources(self) -> list[source_config.SourceEntry]:
+        try:
+            entries = source_config.registry(lenient=True)
+        except (source_config.ConfigError, OSError, ValueError):
+            return []
+        return [e for e in entries.values() if e.results]
+
+    def result_runs(self) -> list[Path]:
+        """Every source's results collections (its ``results`` folders)."""
+        return runs_in(f for e in self._result_sources() for f in e.results)
+
+    def _source_of(self, run: str) -> source_config.SourceEntry | None:
+        """The source whose results folders hold ``run`` (a name, or a run directory)."""
+        path = Path(run).expanduser()
+        for e in self._result_sources():
+            folders = [Path(f).expanduser() for f in e.results]
+            if path.is_absolute():
+                if path.parent in folders:
+                    return e
+            elif any((f / run / RECORDS).is_file() for f in folders):
+                return e
+        return None
+
+    def results_for(self, run: str) -> Results:
+        """A results collection by name or path, with the reviews folder of the source whose
+        results folders hold it."""
+        e = self._source_of(run)
+        folders = [f for x in self._result_sources() for f in x.results]
+        return Results(find_run(run, folders), e.reviews if e else None)
+
+    def lens_source_lines(self, results: Results):
+        e = self._source_of(str(results.run_dir))
+        return git_source_lines(e.checkouts, results.project) if e else None
 
     # ---- projections (B3): panels described as data, events from the hosts ------------------
     def panel(self, params: Any) -> Any:

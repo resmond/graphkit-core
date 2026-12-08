@@ -264,3 +264,48 @@ def test_the_bridge_restarts_a_core_on_older_code(tmp_path, runtime, monkeypatch
         for pid in pids:
             if discovery._alive(pid):
                 os.kill(pid, signal.SIGTERM)
+
+
+def test_lens_tools_read_the_sources_results(core, tmp_path, monkeypatch):
+    """D26 through the core: results collections from the source config's results folders,
+    verdicts written to the source's reviews folder."""
+    runs = tmp_path / "runs"
+    run = runs / "2026-12-06-dag-mutation"
+    run.mkdir(parents=True)
+    rec = {
+        "uid": "freecad:c:add",
+        "qname": "App::add",
+        "file": "src/A.cpp",
+        "line": 1,
+        "end": 2,
+        "answer": {"directness": "direct", "summary": "adds"},
+        "problems": [],
+        "provenance": {"job": "dag-mutation", "revision": "r1"},
+    }
+    (run / "records.jsonl").write_text(json.dumps(rec) + "\n")
+    config = tmp_path / "sources.toml"
+    config.write_text(
+        '[sources.g]\nkind = "neo4j"\nuri = "bolt://localhost:7687"\npreset = "codegraph"\n'
+        'auth_command = "echo neo4j/x"\n'
+        f'results = "{runs}"\nreviews = "{tmp_path / "reviews"}"\n'
+    )
+    monkeypatch.setenv("QT_GRAPHKIT_APP_CONFIG", str(config))
+    with connect(core) as c:
+        listed = c.tool("list_lenses", {}, initiator="host-agent")
+        assert json.loads(listed["content"])["results"] == [run.name]
+        out = c.tool("read_result", {"run": run.name, "uid": "freecad:c:add"}, initiator="user")
+        assert json.loads(out["content"])["review"] == "unreviewed"
+        out = c.tool(
+            "review_result",
+            {"run": run.name, "uid": "freecad:c:add", "verdict": "accepted"},
+            initiator="host-agent",
+        )
+        assert not out["is_error"], out
+        refused = c.tool(
+            "review_result",
+            {"run": run.name, "uid": "freecad:c:add", "verdict": "rejected"},
+            initiator="agent",
+        )
+        assert refused["is_error"]
+    (written,) = (tmp_path / "reviews" / "dag-mutation").glob("*.jsonl")
+    assert json.loads(written.read_text())["reviewer"] == "Ada"
