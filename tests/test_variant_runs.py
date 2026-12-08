@@ -264,3 +264,13 @@ def test_compare_counts_only_successful_repeats():
     assert c["tables"]["ok"]["x"] == {"a": "2/2", "b": "1/2"}
     assert "v" not in c["differs"] and c["differs"]["ok"] == ["x"]
     assert c["failures"] == [{"variant": "b", "input": "x", "error": "boom"}]
+
+
+def test_times_are_not_marked_when_they_differ():
+    recs = [
+        {"variant": "a", "input": "x", "ok": True, "seconds": 2.0, "measures": {"t": 1.0, "v": 1}},
+        {"variant": "b", "input": "x", "ok": True, "seconds": 2.5, "measures": {"t": 1.3, "v": 2}},
+    ]
+    c = cmp.compare(recs, ["a", "b"], ["x"], ["t", "v"], "best", timing=["t"])
+    assert c["differs"] == {"v": ["x"]}  # the time t differs too, as times do
+    assert "t" in cmp.compare(recs, ["a", "b"], ["x"], ["t", "v"])["differs"]  # unless said

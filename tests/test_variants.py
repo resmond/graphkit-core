@@ -87,6 +87,18 @@ def test_the_dry_run_shows_each_runs_environment(item):
     assert dict(last.env) == {"CSG_INPUT": str(last.input)}
 
 
+def test_a_measure_may_be_a_time(item):
+    _, _, path, _ = item
+    assert load_matrix(path).timing == ()  # volume: a value
+    more = (
+        '\n[[measures]]\nname = "import_seconds"\n\n[[measures]]\nname = "parse"\nkind = "time"\n'
+    )
+    path.write_text(path.read_text() + more + '\n[[measures]]\nname = "seconds_left"\n')
+    m = load_matrix(path)
+    assert m.measures == ("volume", "import_seconds", "parse", "seconds_left")
+    assert m.timing == ("import_seconds", "parse")  # by name, or said
+
+
 def test_earlier_records_give_an_estimate(item):
     _, _, path, _ = item
     m = load_matrix(path)
@@ -116,6 +128,8 @@ def test_earlier_records_give_an_estimate(item):
         (lambda t: 'shell = "yes"\n' + t, "unknown keys"),
         (lambda t: t.replace("command = [", 'command = "sh -c" #['), "list of arguments"),
         (lambda t: t.replace('name = "volume"', 'name = "seconds"'), "built in"),
+        (lambda t: t + 'kind = "speed"\n', "kind is one of value, time"),
+        (lambda t: t + 'unit = "mm3"\n', "name, and kind if wanted"),
     ],
 )
 def test_what_is_wrong_is_said(item, change, message):

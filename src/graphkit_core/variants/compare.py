@@ -49,12 +49,15 @@ def compare(
     inputs: list[str],
     measures: list[str],
     how: str = "best",
+    timing: Iterable[str] = (),
 ) -> dict[str, Any]:
     """The tables: {measure: {input: {variant: cell}}}, plus failures and differences.
 
     Only successful repeats count towards a measure's value; time is taken from successful
-    repeats too, so a fast failure does not look like a fast fix.
+    repeats too, so a fast failure does not look like a fast fix. ``timing``: measures that are
+    times, which are not marked when the variants differ (like ``seconds``).
     """
+    times = set(timing)
     cells: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for rec in records:
         cells.setdefault((str(rec["variant"]), str(rec["input"])), []).append(rec)
@@ -95,6 +98,8 @@ def compare(
                 tables[measure][item][v] = text
     differs: dict[str, list[str]] = {}
     for measure in measures:
+        if measure in times:
+            continue
         for item in inputs:
             got = [x for x in values[measure][item].values() if x is not None]
             if len(got) > 1 and any(

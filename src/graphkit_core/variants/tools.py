@@ -153,7 +153,9 @@ def variant_tools(
         m = runner.run_matrix(d)
         variants = [v.name for v in m.variants]
         inputs = [str(i) for i in m.inputs]
-        result = cmp.compare(runner.records(d), variants, inputs, list(m.measures), m.summary)
+        result = cmp.compare(
+            runner.records(d), variants, inputs, list(m.measures), m.summary, m.timing
+        )
         notes = {v.name: v.note for v in m.variants}
         meta = {
             **info.meta,

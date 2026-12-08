@@ -35,6 +35,10 @@ part (``run`` effect, the person approving each start).
     [[measures]]
     name = "volume"                                 # read from the run's output
 
+    [[measures]]
+    name = "import_seconds"
+    kind = "time"                                   # time | value; see below
+
 The command is a list of arguments, never a shell line. Placeholders: ``{root}`` (the variant's
 checkout, made by the runner), ``{input}`` (an input's absolute path), ``{matrix_dir}``,
 ``{variant}``, ``{repeat}`` (1 to ``repeats``) and ``{tmp}`` (an empty directory of the run's own,
@@ -47,6 +51,9 @@ with ``paths``, only those paths (a module, run on an existing build, e.g. first
 ``sys.path``); without, a whole worktree. Every run also measures ``seconds`` (wall
 time) and ``ok`` (exit status 0, no timeout). Other measures come from the run's output: a line
 ``MEASURE {"volume": 1080.0}`` (a JSON object after the word), the last such value winning.
+A measure's ``kind`` says how to compare it: a ``value`` (the default) should agree across
+variants, so the comparison marks inputs where it does not; a ``time`` always varies a little,
+so it is not marked. A name ending in ``seconds`` is a time unless ``kind`` says otherwise.
 
 Estimates come from earlier runs' records when given (the mean seconds of the same variant and
 input), else they are unknown and only the worst case (``timeout`` per run) is given.
@@ -69,6 +76,7 @@ SUMMARIES = ("best", "median")
 PLACEHOLDERS = ("root", "input", "matrix_dir", "variant", "repeat", "tmp")
 BUILT_IN = ("seconds", "ok")
 MEASURE_PREFIX = "MEASURE "
+KINDS = ("value", "time")  # how a measure is compared across variants
 MAX_RUNS = 10_000
 _KEYS = {
     "title",
@@ -113,6 +121,7 @@ class Matrix:
     timeout: float = 300.0
     paths: tuple[str, ...] = ()
     env: tuple[tuple[str, str], ...] = ()
+    timing: tuple[str, ...] = ()  # the measures that are times (not marked when they differ)
 
     @property
     def runs(self) -> int:
@@ -159,6 +168,7 @@ class Plan:
             "repeats": m.repeats,
             "summary": m.summary,
             "measures": [*BUILT_IN, *m.measures],
+            **({"times": ["seconds", *m.timing]} if m.timing else {}),
             "runs": len(self.runs),
             "estimate": {
                 "seconds_known": round(self.known_seconds, 1),
@@ -230,7 +240,7 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
 
     variants = _variants(data["variants"], revision, base, where)
     inputs = _inputs(data["inputs"], base, where)
-    measures = _measures(data.get("measures", []), where)
+    measures, timing = _measures(data.get("measures", []), where)
 
     repeats = data.get("repeats", 1)
     if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 100:
@@ -256,6 +266,7 @@ def matrix_from_dict(data: Mapping[str, Any], path: Path) -> Matrix:
         timeout=float(timeout),
         paths=tuple(p.strip().rstrip("/") for p in paths),
         env=tuple(env.items()),
+        timing=timing,
     )
     if m.runs > MAX_RUNS:
         raise MatrixError(f"{where}: {m.runs} runs; at most {MAX_RUNS} in one matrix")
@@ -318,18 +329,25 @@ def _inputs(table: Any, base: Path, where: str) -> tuple[Path, ...]:
     return tuple(found)
 
 
-def _measures(items: Any, where: str) -> tuple[str, ...]:
+def _measures(items: Any, where: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The measures' names, and those of them that are times."""
     if not isinstance(items, list):
         raise MatrixError(f"{where}: [[measures]] is a list of tables")
     names: list[str] = []
+    timing: list[str] = []
     for i, m in enumerate(items, 1):
-        if not isinstance(m, dict) or set(m) != {"name"}:
-            raise MatrixError(f"{where}: measure {i}: a table with name only")
+        if not isinstance(m, dict) or "name" not in m or not set(m) <= {"name", "kind"}:
+            raise MatrixError(f"{where}: measure {i}: a table with name, and kind if wanted")
         name = _str(m, "name", f"{where}: measure {i}")
         if name in BUILT_IN or name in names:
             raise MatrixError(f"{where}: measure {name!r} is built in or given twice")
+        kind = m.get("kind", "time" if name.endswith("seconds") else "value")
+        if kind not in KINDS:
+            raise MatrixError(f"{where}: measure {name!r}: kind is one of {', '.join(KINDS)}")
         names.append(name)
-    return tuple(names)
+        if kind == "time":
+            timing.append(name)
+    return tuple(names), tuple(timing)
 
 
 def _values(
