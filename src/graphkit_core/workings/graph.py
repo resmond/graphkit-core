@@ -1,0 +1,164 @@
+"""The workings graph: the presentation chain of the view as nodes, in the order it acts (D32).
+
+    Query ─THEN→ Interest ─THEN→ Rules ─THEN→ Shape ─THEN→ Camera ─THEN→ Roll-out ─THEN→ Steps
+                                   │HAS
+                                   ├→ rule #0, rule #1, ...
+    Why: <node> ─MATCHED→ the rules that set its look
+
+Each stage is a node whose properties are the values in effect (shown as a card); ``fields``
+(in ``tuning``) says which of them can be tuned. With ``why`` given (a node selected in the
+main view), a Why node says how that node got its look and links the rules that matched it.
+Node ids are stable (``stage:<name>``, ``rule:<k>``, ``why``) so a window can keep its layout
+across changes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry
+from graphkit_core.workings.tuning import Workings
+
+TYPES = TypeRegistry(
+    [
+        NodeType("Stage", "Stage", style={"color": "#3d6c9e"}),
+        NodeType("Rule", "Rule", style={"color": "#5a6f3a"}),
+        NodeType("Why", "Why", style={"color": "#9e6a1e"}),
+    ],
+    [
+        EdgeType("THEN", "then", style={"color": "#7a8ea8"}),
+        EdgeType("HAS", "has", style={"color": "#6f7f5a", "style": "dotted"}),
+        EdgeType("MATCHED", "matched", style={"color": "#ffb000"}),
+    ],
+)
+VALUE = 40  # characters of a value on a card
+
+
+@dataclass(frozen=True)
+class Why:
+    """How one node of the main view got its look (from its ``NodeLook``)."""
+
+    node: str
+    label: str
+    rules: tuple[int, ...] = ()
+    tier: str | None = None
+    distance: int | None = None
+    port: str | None = None
+    form: str | None = None
+    rolled_out: bool = False
+
+
+def _short(v: Any) -> Any:
+    if isinstance(v, Mapping):
+        v = ", ".join(f"{k}={_short(x)}" for k, x in v.items())
+    elif isinstance(v, list | tuple):
+        v = ", ".join(str(_short(x)) for x in v)
+    if isinstance(v, str) and len(v) > VALUE:
+        return v[: VALUE - 1] + "…"
+    return v
+
+
+def _flat(data: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in data.items():
+        if isinstance(v, Mapping) and all(not isinstance(x, Mapping) for x in v.values()):
+            if len(v) <= 3 and all(isinstance(x, int | float) for x in v.values()):
+                out[f"{prefix}{k}"] = _short(v)  # spacing = x=190, y=62
+                continue
+        if isinstance(v, Mapping):
+            out |= _flat(v, f"{prefix}{k}.")
+        else:
+            out[f"{prefix}{k}"] = _short(v)
+    return out
+
+
+def rule_label(k: int, rule: Mapping[str, Any]) -> str:
+    """``#2 type=Component → form, color``: the match and what it sets."""
+    match = rule.get("match") or {}
+    what = ", ".join(f"{m}={_short(v)}" for m, v in match.items()) or "every node"
+    sets = ", ".join(c for c in rule if c != "match")
+    return f"#{k} {what} → {sets}"
+
+
+def workings_graph(state: Workings, why: Why | None = None, shown: int | None = None) -> Graph:
+    """The presentation chain of ``state`` as a graph (see the module's doc)."""
+    g = Graph()
+    p = state.perspective
+    settings = state.settings.to_dict()
+    chain: list[str] = []
+
+    def stage(name: str, label: str, props: Mapping[str, Any]) -> None:
+        g.add_node(Node(f"stage:{name}", "Stage", label, dict(props)))
+        chain.append(f"stage:{name}")
+
+    if p is None:
+        stage("query", "No perspective", {"shown": shown} if shown is not None else {})
+    else:
+        sel = p.get("selection") or {}
+        props: dict[str, Any] = {"perspective": p.get("name")}
+        if shown is not None:
+            props["shown"] = shown
+        if "query" in sel:
+            label = f"Query: {sel['query']}"
+            props |= {f"args.{k}": _short(v) for k, v in (sel.get("args") or {}).items()}
+        elif "lenses" in sel:
+            label = "Lenses: " + ", ".join(sel["lenses"])
+            props["combine"] = sel.get("combine", "all")
+        else:
+            label = "Shown nodes"
+        stage("query", label, props)
+        if "interest" in p:
+            stage("interest", "Interest", _flat(p["interest"]))
+        rules = p.get("rules") or []
+        if rules:
+            stage("rules", f"Rules ({len(rules)})", {"later rules": "override earlier ones"})
+            for k, r in enumerate(rules):
+                props = {c: _short(v) for c, v in r.items() if c != "match"}
+                g.add_node(Node(f"rule:{k}", "Rule", rule_label(k, r), props))
+                g.add_edge(Edge(f"has:{k}", "HAS", "stage:rules", f"rule:{k}"))
+    shape = next((s for s in ("pose", "nest", "arrangement") if p and s in p), None)
+    if shape == "pose":
+        pose = p["pose"]
+        stage("shape", f"Pose: {pose.get('focus')} on the {pose.get('face')}", _flat(pose))
+    elif shape == "nest":
+        stage("shape", "Nest", _flat(p["nest"]))
+    elif shape == "arrangement":
+        stage("shape", "Arrangement", _flat(p["arrangement"]))
+    else:
+        stage("shape", "Layered layout", settings["layout"])
+    if p is not None and "camera" in p:
+        stage("camera", "Camera", _flat(p["camera"]))
+    note = {} if p is None else {"note": "only without a perspective"}
+    stage("roll_out", "Roll-out", {**note, **settings["roll_out"]})
+    stage("steps", "Change steps", {f"{k} ms": v for k, v in settings["steps"].items()})
+    for a, b in zip(chain, chain[1:], strict=False):
+        g.add_edge(Edge(f"then:{a}>{b}", "THEN", a, b))
+    if why is not None:
+        _add_why(g, why, p)
+    return g
+
+
+def _add_why(g: Graph, why: Why, p: Mapping[str, Any] | None) -> None:
+    props: dict[str, Any] = {"node": why.node}
+    if why.form:
+        props["form"] = why.form
+    if why.tier:
+        props["tier"] = why.tier
+    if why.distance is not None:
+        props["steps from focus"] = why.distance
+    if why.port:
+        props["under port"] = why.port
+    props["rules"] = ", ".join(f"#{k}" for k in why.rules) or "none matched"
+    if why.rolled_out:
+        props["rolled out"] = True
+    g.add_node(Node("why", "Why", f"Why: {why.label}", props))
+    rules: Sequence[Any] = (p or {}).get("rules") or []
+    for k in why.rules:
+        if 0 <= k < len(rules):
+            g.add_edge(Edge(f"matched:{k}", "MATCHED", "why", f"rule:{k}"))
+    if why.port and "stage:shape" in g:
+        g.add_edge(Edge("matched:shape", "MATCHED", "why", "stage:shape"))
+    if why.tier and "stage:interest" in g:
+        g.add_edge(Edge("matched:interest", "MATCHED", "why", "stage:interest"))

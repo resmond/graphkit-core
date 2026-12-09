@@ -41,12 +41,16 @@ from graphkit_core.perspective.format import (
     parse,
 )
 from graphkit_core.perspective.resolve import EdgeLook, Looks, NodeLook, distances, resolve
+from graphkit_core.perspective.settings import SettingsError, ViewSettings, parse_settings
 from graphkit_core.perspective.store import PerspectiveStore
 from graphkit_core.perspective.trail import Step, Trail
 from graphkit_core.perspective.write import camera_dict, dumps, to_dict
 
 __all__ = [
     "Detail",
+    "SettingsError",
+    "ViewSettings",
+    "parse_settings",
     "detail_lines",
     "rolled_out",
     "VIEWPOINTS",

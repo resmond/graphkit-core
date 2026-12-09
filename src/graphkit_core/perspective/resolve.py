@@ -50,6 +50,10 @@ class NodeLook:
     height: float | None = None
     ports: tuple[str, ...] = ()  # a posed focus's ports, in slot order along its face
     port_at: tuple[float, ...] = ()  # where each stands along the face, 0 to 1
+    # why it looks so (D32): the perspective's rules that matched it (indices into its rules,
+    # node and edge rules counted alike) and, in a pose, the port it stands under
+    rules: tuple[int, ...] = ()
+    port: str | None = None
 
 
 @dataclass(frozen=True)
@@ -262,15 +266,19 @@ def resolve(
         fields: list[str] | None = None
         extra = overlay.get(node.id)
         props = {**node.properties, **extra} if extra else node.properties
-        for rule in rules:
+        matched: list[int] = []
+        for k, rule in enumerate(rules):
             if rule.kind == "node" and _node_matches(rule, node, set(chosen), tier, props, lenses):
                 ch = dict(rule.set)
                 if "fields" in ch:
                     fields = list(ch.pop("fields"))
                 look = replace(look, **ch)
+                matched.append(k)
         if node.id in marked:
             look = replace(look, border_color=HIGHLIGHT, opacity=max(look.opacity, 0.85))
-        nodes[node.id] = replace(look, lines=_lines(look, fields, props, t.title))
+        nodes[node.id] = replace(
+            look, lines=_lines(look, fields, props, t.title), rules=tuple(matched)
+        )
     edges: dict[str, EdgeLook] = {}
     for edge in graph.edges.values():
         t = types.edge_type(edge.type)
@@ -303,6 +311,7 @@ def resolve(
                 height=h,
                 ports=composed.ports.get(i, ()),
                 port_at=composed.port_at.get(i, ()),
+                port=composed.slot.get(i),
             )
         camera = perspective.camera or Camera()
         target = _target(camera, composed.positions, focus)

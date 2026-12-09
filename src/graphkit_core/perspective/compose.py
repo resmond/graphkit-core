@@ -75,6 +75,7 @@ class Composed:
     port_at: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     boxes: tuple[Box, ...] = ()
     direction: str = "horizontal"
+    slot: Mapping[str, str] = field(default_factory=dict)  # a pose: node -> the port it is under
 
 
 @dataclass(frozen=True)
@@ -300,6 +301,7 @@ def pose_layout(
         {focus: tuple(at)},
         (),
         "horizontal" if sideways else "vertical",
+        {i: p for p, members in slots if p != OTHER for i in members},
     )
 
 
