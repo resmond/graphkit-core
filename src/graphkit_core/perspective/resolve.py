@@ -49,6 +49,7 @@ class NodeLook:
     width: float | None = None  # a size a pose gives (D30); None: the renderer's own
     height: float | None = None
     ports: tuple[str, ...] = ()  # a posed focus's ports, in slot order along its face
+    port_at: tuple[float, ...] = ()  # where each stands along the face, 0 to 1
 
 
 @dataclass(frozen=True)
@@ -299,6 +300,7 @@ def resolve(
                 width=w,
                 height=h,
                 ports=composed.ports.get(i, ()),
+                port_at=composed.port_at.get(i, ()),
             )
         camera = perspective.camera or Camera()
         target = _target(camera, composed.positions, focus)

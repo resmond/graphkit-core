@@ -141,3 +141,13 @@ def test_a_port_no_node_stands_under_keeps_its_slot():
     g.add_edge(Edge("x", "USES", "Gui", "QWidget", {"n": 1}, source_port="Memory"))
     c = pose_layout(Pose("Gui", "top", spacing={"x": 100, "y": 50}), g)
     assert c.ports["Gui"] == ("UI", "Threading", "Scene", "out", "Memory")
+
+
+def test_a_slot_is_as_wide_as_its_lines_and_its_port_stands_at_its_centre():
+    c = pose_layout(Pose("Gui", "top", spacing={"x": 100, "y": 50}, stack=1), uses())
+    at, size = c.port_at["Gui"], c.sizes["Gui"][0]
+    assert list(at) == sorted(at) and 0 < at[0] and at[-1] < 1
+    threading = c.ports["Gui"].index("Threading")
+    port_x = at[threading] * size - size / 2  # the focus is centred on x = 0
+    xs = [c.positions[i][0] for i in ("QThread", "QTimer")]
+    assert xs[0] != xs[1] and abs(sum(xs) / 2 - port_x) < 1e-6  # two lines, either side

@@ -160,7 +160,7 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "weight": "edge property: a node stands under the port its heaviest edges use",
             "spacing": "{x, y}: scene units between nodes",
             "gap": "from the focus's centre to the first nodes",
-            "stack": "nodes in a port's column (or row) before wrapping",
+            "stack": "nodes in a line away from the face before the next line starts beside it",
         },
         "nest": {
             "by": "properties, outermost first: a box (virtual container) per value",

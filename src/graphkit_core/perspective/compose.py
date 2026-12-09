@@ -14,9 +14,10 @@ and glides them the same way; a perspective has an ``[arrangement]``, a ``[pose]
 
 A port is the ``source_port`` (or ``target_port``) of the edges between the focus and the
 others, in the order the edges come; a node stands under the port its heaviest edges use
-(``weight``: an edge property, 1 when missing). Each port has a slot of equal width; nodes not
-connected to the focus stand after the last slot. The focus gets a size that spans the slots,
-and its ports' order (``NodeLook.ports``); the renderer puts those ports at the slots' centres
+(``weight``: an edge property, 1 when missing). Each port has a slot as wide as the columns of
+nodes under it (one at least); nodes not connected to the focus stand after the last slot. The
+focus gets a size that spans the slots, its ports' order (``NodeLook.ports``) and where they
+stand (``NodeLook.port_at``, 0 to 1 along the face); the renderer puts the ports there
 and draws them on the face (``direction``: vertical for top and bottom, else horizontal).
 
 **Nest.** Containers within containers, drawn as boxes behind their members:
@@ -70,6 +71,8 @@ class Composed:
     positions: Mapping[str, tuple[float, float, float]] = field(default_factory=dict)
     sizes: Mapping[str, tuple[float | None, float | None]] = field(default_factory=dict)
     ports: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # where each port stands along the face, 0 to 1 (its slot's centre; slots differ in size)
+    port_at: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     boxes: tuple[Box, ...] = ()
     direction: str = "horizontal"
 
@@ -81,7 +84,7 @@ class Pose:
     weight: str = "n"
     spacing: Mapping[str, float] = field(default_factory=lambda: {"x": 220.0, "y": 90.0})
     gap: float = 170.0  # from the focus's centre to the first row (or column) of nodes
-    stack: int = 6  # nodes in a port's column (top, bottom) or row (left, right) before wrapping
+    stack: int = 6  # nodes in a line away from the face before the next line starts beside it
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -235,41 +238,36 @@ def pose_layout(pose: Pose, graph: Graph, order: Iterable[str] = ()) -> Composed
     slots = [(p, groups[p]) for p in ports]  # a port none stands under keeps its slot
     if rest:
         slots.append((OTHER, rest))
-    sx, sy = pose.spacing["x"], pose.spacing["y"]
     s = pose.stack
     sideways = pose.face in ("left", "right")
-    deep = max((math.ceil(len(m) / s) for _, m in slots), default=1)  # columns per slot
-    tall = max((min(len(m), s) for _, m in slots), default=1)  # rows per slot
     ported = [p for p, _ in slots if p != OTHER]
     positions: dict[str, tuple[float, float, float]] = {focus: (0.0, 0.0, 0.0)}
-    if not sideways:
-        slot = max(deep, 1) * sx
-        extent = max(len(ported), 1) * slot
-        sign = 1.0 if pose.face == "top" else -1.0
-        for k, (_, members) in enumerate(slots):
-            cx = -extent / 2 + (k + 0.5) * slot
-            cols = math.ceil(len(members) / s)
-            for t, i in enumerate(members):
-                col, row = divmod(t, s)
-                x = cx + (col - (cols - 1) / 2) * sx
-                positions[i] = (x, sign * (pose.gap + row * sy), 0.0)
-        sizes = {focus: (extent - 0.15 * sx, None)}
-    else:
-        slot = max(tall, 1) * sy
-        extent = max(len(ported), 1) * slot
-        sign = 1.0 if pose.face == "left" else -1.0
-        for k, (_, members) in enumerate(slots):
-            cy = -extent / 2 + (k + 0.5) * slot
-            rows = min(len(members), s)
-            for t, i in enumerate(members):
-                col, row = divmod(t, s)
-                y = cy + (row - (rows - 1) / 2) * sy
-                positions[i] = (sign * (pose.gap + col * sx), y, 0.0)
-        sizes = {focus: (None, extent - 0.15 * sy)}
+    step = pose.spacing["y" if sideways else "x"]  # along the face
+    across = pose.spacing["x" if sideways else "y"]  # away from it
+    # a slot holds its nodes in lines of `stack` running away from the face, side by side
+    lines = [max(math.ceil(len(m) / s), 1) for _, m in slots]
+    widths = [n * step for n in lines]
+    extent = sum(w for (p, _), w in zip(slots, widths, strict=True) if p != OTHER) or step
+    size = extent - 0.15 * step
+    sign = 1.0 if pose.face in ("top", "left") else -1.0
+    at: list[float] = []
+    start = -extent / 2
+    for (port, members), width, n in zip(slots, widths, lines, strict=True):
+        centre = start + width / 2
+        start += width
+        if port != OTHER:
+            at.append((centre + size / 2) / size)
+        for t, i in enumerate(members):
+            line, depth = divmod(t, s)
+            along = centre + (line - (n - 1) / 2) * step
+            away = sign * (pose.gap + depth * across)
+            positions[i] = (away, along, 0.0) if sideways else (along, away, 0.0)
+    sizes = {focus: (None, size) if sideways else (size, None)}
     return Composed(
         positions,
         sizes,
         {focus: tuple(ported)},
+        {focus: tuple(at)},
         (),
         "horizontal" if sideways else "vertical",
     )
@@ -376,7 +374,7 @@ def nest_layout(nest: Nest, graph: Graph, order: Iterable[str] = ()) -> Composed
 
     for r, (x, y) in zip(roots, at, strict=True):
         place(r, x, y, 0)
-    return Composed(positions, {}, {}, tuple(boxes), "horizontal")
+    return Composed(positions, boxes=tuple(boxes), direction="horizontal")
 
 
 def _flow(
