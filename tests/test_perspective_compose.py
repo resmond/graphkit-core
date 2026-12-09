@@ -134,3 +134,10 @@ def test_a_perspective_with_a_pose_parses_binds_resolves_and_writes_back():
 def test_bad_poses_and_nests(raw, message):
     with pytest.raises(PerspectiveError, match=message):
         parse({"name": "p", **raw})
+
+
+def test_a_port_no_node_stands_under_keeps_its_slot():
+    g = uses()
+    g.add_edge(Edge("x", "USES", "Gui", "QWidget", {"n": 1}, source_port="Memory"))
+    c = pose_layout(Pose("Gui", "top", spacing={"x": 100, "y": 50}), g)
+    assert c.ports["Gui"] == ("UI", "Threading", "Scene", "out", "Memory")

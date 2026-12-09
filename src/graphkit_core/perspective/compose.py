@@ -232,7 +232,7 @@ def pose_layout(pose: Pose, graph: Graph, order: Iterable[str] = ()) -> Composed
     total = {i: sum(w.values()) for i, w in weights.items()}
     for p in ports:
         groups[p].sort(key=lambda i: (-total[i], ids.index(i)))
-    slots = [(p, groups[p]) for p in ports if groups[p]]
+    slots = [(p, groups[p]) for p in ports]  # a port none stands under keeps its slot
     if rest:
         slots.append((OTHER, rest))
     sx, sy = pose.spacing["x"], pose.spacing["y"]
