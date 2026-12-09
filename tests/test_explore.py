@@ -2,7 +2,7 @@
 
 import pytest
 
-from graphkit_core.model import Edge, Graph, Node
+from graphkit_core.model import Edge, Graph, Node, Subgraph
 from graphkit_core.sources import Explorer, GraphQuery, InMemorySource
 
 
@@ -92,3 +92,12 @@ def test_a_replacing_load_keeps_what_both_show():
     (change,) = events
     assert "hub" not in change.removed_nodes and "c0" not in change.added_nodes
     assert "c2" in change.removed_nodes and change.added_nodes == []
+
+
+def test_a_kept_node_keeps_properties_the_new_result_leaves_out():
+    g = Graph()
+    g.add_node(Node("gui", "Component", "Gui", {"kind": "module", "layer": "3 Core"}))
+    ex = Explorer(InMemorySource(g))
+    ex.load(["gui"], depth=0)
+    ex.apply_load(Subgraph((Node("gui", "Component", "Gui", {"calls": 5}),)))
+    assert ex.graph.node("gui").properties == {"kind": "module", "layer": "3 Core", "calls": 5}

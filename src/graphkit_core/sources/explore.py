@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from dataclasses import replace as replace_dc
 from typing import Any
 
 from graphkit_core.model import Direction, Graph, GraphChange, Node, Subgraph
@@ -75,6 +76,19 @@ class Explorer:
                 # keep what the result shows too, so its nodes stay where they are drawn and
                 # glide to their new places (a focus moving into a pose, D30)
                 keep = {n.id for n in sub.nodes}
+                # a node kept keeps the properties the new result does not give (a component's
+                # kind and layer, when a derived graph shows it with only its name)
+                sub = replace_dc(
+                    sub,
+                    nodes=tuple(
+                        replace_dc(
+                            n, properties={**self.graph.node(n.id).properties, **n.properties}
+                        )
+                        if n.id in self.graph
+                        else n
+                        for n in sub.nodes
+                    ),
+                )
                 links = {e.id for e in sub.edges}
                 for e in list(self.graph.edges.values()):
                     if e.id not in links:
