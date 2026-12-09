@@ -73,6 +73,9 @@ def test_codegraph_preset_is_consistent():
     assert labels.index("Symbol") > max(labels.index(k) for k in ("Function", "Class", "Field"))
     assert "KgDoc" in CODEGRAPH.exclude_labels
     for q in CODEGRAPH.queries:
+        if q.returns == "graph":  # a derived graph: columns nodes and edges
+            assert "AS nodes" in q.cypher and "AS edges" in q.cypher
+            continue
         assert "$limit" in q.cypher and " AS n" in q.cypher or "RETURN n" in q.cypher
         for p in q.spec.params:
             assert f"${p}" in q.cypher, (q.spec.name, p)

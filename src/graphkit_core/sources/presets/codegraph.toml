@@ -291,3 +291,109 @@ MATCH (w:Workbench {name: $name})
 OPTIONAL MATCH (w)-[:PROVIDES_TYPE]->(t)
 WITH collect(DISTINCT w) + collect(DISTINCT t) AS ns
 UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+
+[[queries]]
+name = "components"
+title = "Components and what they depend on (FreeCAD)"
+params = ["split_qt", "include_tests", "min_weight"]
+returns = "graph"
+doc = """A derived graph: FreeCAD's components in layers (application, workbenches, core, bundled \
+and platform libraries) and how often each includes or imports another. split_qt: Qt's modules \
+apart; include_tests: tests and tools too; min_weight: the uses that keep a library shown."""
+cypher = '''
+MATCH (m:Module {project: $project})-[:CONTAINS]->(f:File)
+CALL (f) {
+  OPTIONAL MATCH (f)-[i:INCLUDES]->(g:File)<-[:CONTAINS]-(gm:Module)
+  RETURN collect([elementId(i), g, gm.name]) AS incs
+}
+CALL (f) {
+  OPTIONAL MATCH (f)<-[:DECLARED_IN]-(:PyModule)-[i:IMPORTS]->(:PyModule)
+        -[:DECLARED_IN]->(g:File)<-[:CONTAINS]-(gm:Module)
+  RETURN collect([elementId(i), g, gm.name]) AS imps
+}
+CALL (f) {
+  // imports of FreeCAD's compiled modules and of Python bindings, by name
+  OPTIONAL MATCH (f)<-[:DECLARED_IN]-(:PyModule)-[i:IMPORTS]->(x:PyExternal)
+  WITH i, split(x.id, '.')[0] AS top
+  WITH i, CASE
+      WHEN top = 'FreeCAD' THEN 'App'
+      WHEN top = 'FreeCADGui' THEN 'Gui'
+      WHEN top IN ['PySide', 'PySide2', 'PySide6', 'shiboken6'] THEN 'lib:qt6'
+      WHEN top = 'pivy' THEN 'bundled:coin'
+      WHEN top = 'vtkmodules' THEN 'lib:vtk-9.7'
+      WHEN top ENDS WITH 'Gui' THEN 'Mod/' + left(top, size(top) - 3)
+      ELSE 'Mod/' + top END AS c
+  RETURN collect([elementId(i), c]) AS exts
+}
+WITH f, m, [o IN incs WHERE o[0] IS NOT NULL] AS incs, [o IN imps WHERE o[0] IS NOT NULL] AS imps,
+     [o IN exts WHERE o[0] IS NOT NULL] AS exts
+// rows: every file once (self), and both ends of each include and import
+UNWIND [[null, f, m.name, 'self', null, null]]
+  + [o IN incs | [o[0], f, m.name, 'src', 'includes', null]]
+  + [o IN incs | [o[0], o[1], o[2], 'dst', 'includes', null]]
+  + [o IN imps + exts | [o[0], f, m.name, 'src', 'imports', null]]
+  + [o IN imps | [o[0], o[1], o[2], 'dst', 'imports', null]]
+  + [o IN exts | [o[0], null, null, 'dst', 'imports', o[1]]] AS row
+WITH row, row[1] AS file, row[2] AS mod, split(coalesce(row[1].path, ''), '/') AS p
+WITH row, file, mod, p, [i IN range(0, size(p) - 2) WHERE p[i] = '3rdParty'][0] AS third
+WITH row, file, CASE
+    WHEN row[5] IS NOT NULL THEN row[5]
+    WHEN mod = '.pixi' AND $split_qt IN [true, 'true'] AND p[4] = 'qt6' AND size(p) > 6
+      THEN 'lib:qt6/' + p[5]
+    WHEN mod = '.pixi' THEN 'lib:' + replace(p[4], '.h', '')
+    WHEN third IS NOT NULL THEN 'bundled:' + p[third + 1]
+    WHEN mod IN ['zipios++', 'CXX'] THEN 'bundled:' + mod
+    ELSE mod END AS c
+WITH row, file, c, CASE
+    WHEN c IN ['tests', 'Tools', 'Mod/Test', 'Mod/TemplatePyMod'] THEN '0 Tests and tools'
+    WHEN c = 'Main' THEN '1 Application'
+    WHEN c STARTS WITH 'Mod/' AND NOT c ENDS WITH '.py' THEN '2 Workbenches'
+    WHEN c IN ['App', 'Base', 'Gui', 'Ext'] THEN '3 Core'
+    WHEN c STARTS WITH 'bundled:' THEN '4 Bundled libraries'
+    WHEN c STARTS WITH 'lib:' THEN '5 Platform libraries'
+    END AS layer
+WITH row, file, c, layer
+WHERE layer IS NOT NULL AND ($include_tests IN [true, 'true'] OR layer <> '0 Tests and tools')
+WITH collect(CASE WHEN row[3] = 'self' THEN [c, layer, EXISTS { (file)<-[:DECLARED_IN]-() }] END)
+       AS selves,
+     collect(CASE WHEN row[3] <> 'self' THEN [row[0], row[3], c, row[4]] END) AS ends
+// components: their files, and how many declare a symbol (none: only in git history)
+UNWIND selves AS s
+WITH ends, s[0] AS c, s[1] AS layer, count(*) AS files,
+     sum(CASE WHEN s[2] THEN 1 ELSE 0 END) AS declaring
+ORDER BY files DESC
+WITH ends, collect({c: c, layer: layer, files: files, declaring: declaring}) AS comps
+// each include or import: the components at its two ends
+UNWIND ends AS e
+WITH comps, e[0] AS rel, e[3] AS via, collect([e[1], e[2]]) AS pair
+WHERE size(pair) = 2
+WITH comps, via, [x IN pair WHERE x[0] = 'src'][0][1] AS a, [x IN pair WHERE x[0] = 'dst'][0][1] AS b
+WHERE a <> b
+WITH comps, a, b, sum(CASE WHEN via = 'includes' THEN 1 ELSE 0 END) AS includes,
+     sum(CASE WHEN via = 'imports' THEN 1 ELSE 0 END) AS imports
+WITH comps, collect({a: a, b: b, includes: includes, imports: imports, n: includes + imports}) AS links
+// a module is kept when it declares symbols; a library when it is used min_weight times
+WITH links, [k IN comps WHERE CASE WHEN k.c CONTAINS ':'
+      THEN reduce(t = 0, l IN links | t + CASE WHEN l.b = k.c THEN l.n ELSE 0 END)
+           >= toInteger($min_weight)
+      ELSE k.declaring > 0 END] AS kept
+WITH kept, [k IN kept | k.c] AS names, links,
+     {qt6: 'Qt 6', opencascade: 'OpenCASCADE', boost: 'Boost', `vtk-9.7`: 'VTK',
+      gcc: 'C++ standard library', smesh: 'SMESH', xercesc: 'Xerces-C', `pcl-1.15`: 'PCL',
+      sysroot: 'C library', eigen3: 'Eigen', freetype2: 'FreeType', shiboken6: 'Shiboken',
+      `python3.13`: 'Python', coin: 'Coin3D', WildMagic4: 'Wild Magic', CXX: 'PyCXX',
+      OndselSolver: 'Ondsel solver', salomesmesh: 'SALOME SMESH'} AS shown
+WITH kept, names, shown, [l IN links WHERE l.a IN names AND l.b IN names] AS links
+WITH shown, links, kept, [k IN kept | toInteger(left(k.layer, 1))] AS levels, [k IN kept | k.c] AS names
+RETURN [i IN range(0, size(kept) - 1) | {
+          id: kept[i].c, type: 'Component', layer: kept[i].layer, files: kept[i].files,
+          kind: CASE WHEN kept[i].c CONTAINS ':' THEN split(kept[i].c, ':')[0] ELSE 'module' END,
+          uses: reduce(t = 0, l IN links | t + CASE WHEN l.a = kept[i].c THEN l.n ELSE 0 END),
+          used_by: reduce(t = 0, l IN links | t + CASE WHEN l.b = kept[i].c THEN l.n ELSE 0 END),
+          text: CASE WHEN kept[i].c CONTAINS ':'
+                  THEN coalesce(shown[split(kept[i].c, ':')[-1]], split(kept[i].c, ':')[-1])
+                  ELSE replace(kept[i].c, 'Mod/', '') END}] AS nodes,
+       [l IN links | {source: l.a, target: l.b, type: 'DEPENDS_ON', n: l.n,
+          includes: l.includes, imports: l.imports,
+          rise: levels[[i IN range(0, size(names) - 1) WHERE names[i] = l.b][0]]
+              - levels[[i IN range(0, size(names) - 1) WHERE names[i] = l.a][0]]}] AS edges'''

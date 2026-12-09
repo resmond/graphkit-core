@@ -75,10 +75,13 @@ class TextMap:
 
 @dataclass(frozen=True)
 class NamedQuery:
-    """Cypher returning nodes as column ``n`` (one row each); ``$limit`` is always passed."""
+    """Cypher returning nodes as column ``n`` (one row each); ``$limit`` is always passed.
+    ``returns="graph"``: a derived graph instead, as one row with columns ``nodes`` and
+    ``edges`` (``derived_graph``)."""
 
     spec: QuerySpec
     cypher: str
+    returns: str = "nodes"
 
 
 @dataclass(frozen=True)
@@ -166,6 +169,45 @@ def node_from_neo4j(
     return Node(f"{node_type}:{key}", node_type, text, shown)
 
 
+def derived_graph(
+    nodes: Iterable[Mapping[str, Any]], edges: Iterable[Mapping[str, Any]], limit: int
+) -> tuple[list[Node], list[Edge], bool]:
+    """Nodes and edges a query computed (counts, groupings), not stored ones (pure).
+
+    A node map has ``id``, ``type`` and optionally ``text``; its other keys are properties.
+    Its model id is ``"<type>:<id>"``. An edge map has ``source`` and ``target`` (node ``id``
+    values as the query gave them), ``type`` and properties. Nodes past ``limit`` are left out
+    (truncated), and so are edges with an end that is not shown."""
+    out: list[Node] = []
+    ids: dict[str, str] = {}
+    truncated = False
+    for m in nodes:
+        if m is None:
+            continue
+        key, node_type = str(m["id"]), str(m.get("type") or "Derived")
+        if key in ids:
+            continue
+        if len(out) >= limit:
+            truncated = True
+            break
+        ids[key] = f"{node_type}:{key}"
+        props = {k: _short(v) for k, v in sorted(m.items()) if k not in ("id", "type", "text")}
+        out.append(Node(ids[key], node_type, str(m.get("text") or key), props))
+    links: list[Edge] = []
+    for m in edges:
+        if m is None:
+            continue
+        a, b = ids.get(str(m["source"])), ids.get(str(m["target"]))
+        if a is None or b is None:
+            continue
+        edge_type = str(m.get("type") or "DERIVED")
+        props = {
+            k: _short(v) for k, v in sorted(m.items()) if k not in ("source", "target", "type")
+        }
+        links.append(Edge(f"{edge_type}:{a}->{b}", edge_type, a, b, props))
+    return out, links, truncated
+
+
 def _short(value: Any) -> Any:
     if isinstance(value, list) and len(value) > 8:
         value = [*value[:8], f"... {len(value) - 8} more"]
@@ -240,6 +282,7 @@ class Neo4jSource:
         self.defaults = {**mapping.defaults, **(defaults or {})}
         self._eid: dict[str, str] = {}  # model node id -> Neo4j elementId
         self._alias: dict[str, str] = {}  # a bare key -> its model node id
+        self._derived: set[str] = set()  # model ids of nodes a query computed (derived_graph)
         self._lock = threading.Lock()
         self._description = SourceDescription(
             name=mapping.name,
@@ -320,7 +363,9 @@ class Neo4jSource:
     def canonical(self, node_id: str) -> str:
         """The model id for ``node_id``: itself when it starts with a mapped type, else the id
         of the node a bare key (a codegraph ``uid``) names. KeyError when there is none."""
-        if any(m.type == node_id.partition(":")[0] for m in self.mapping.labels):
+        with self._lock:
+            derived = node_id in self._derived
+        if derived or any(m.type == node_id.partition(":")[0] for m in self.mapping.labels):
             return node_id
         self._resolve([node_id])
         with self._lock:
@@ -334,6 +379,9 @@ class Neo4jSource:
         for node_id in ids:
             with self._lock:
                 eid = self._eid.get(node_id)
+                derived = node_id in self._derived
+            if derived:
+                raise KeyError(f"{node_id!r}: computed by a query, not stored in the database")
             if eid is None:
                 node_type, _, key = node_id.partition(":")
                 m = next((x for x in self.mapping.labels if x.type == node_type), None)
@@ -429,6 +477,15 @@ class Neo4jSource:
             raise ValueError(f"query {q.named!r} needs {missing}")
         params = {**self.defaults, **dict(q.params)}
         rows = self._run(nq.cypher, **(params | {"limit": q.limit + 1}))
+        if nq.returns == "graph":
+            row = rows[0] if rows else {}
+            nodes_, edges_, cut = derived_graph(
+                row.get("nodes") or (), row.get("edges") or (), q.limit
+            )
+            with self._lock:
+                self._derived.update(n.id for n in nodes_)
+            note = f"limit {q.limit} reached" if cut else ""
+            return Subgraph(tuple(nodes_), tuple(edges_), cut, note)
         truncated = len(rows) > q.limit
         nodes = {}
         for row in rows[: q.limit]:

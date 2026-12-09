@@ -30,6 +30,19 @@ without code. Read with ``load_mapping(path)``; every problem is reported with i
     WITH collect(DISTINCT p) + collect(DISTINCT m) AS ns
     UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
 
+    [[queries]]                          # a derived graph: nodes and edges the query
+    name = "co_stars"                    # computes (counts, groupings), not stored ones.
+    returns = "graph"                    # One row, columns nodes and edges (lists of maps).
+    cypher = '''
+    MATCH (a:Person)-->(:Movie)<--(b:Person) WHERE a.name < b.name
+    WITH a, b, count(*) AS films
+    RETURN collect(DISTINCT {id: a.name, type: "Actor"}) + collect(DISTINCT {id: b.name,
+        type: "Actor"}) AS nodes,
+      collect({source: a.name, target: b.name, type: "CO_STARRED", films: films}) AS edges'''
+                                         # A node map: id, type, text (optional) and its
+                                         # properties; an edge map: source and target (node
+                                         # ids as given), type and its properties.
+
     [text]                               # optional: nodes with source text (text viewer)
     types = ["Function"]                 # node types (default: any with a file and a line)
     file = "file"                        # property names (these are the defaults)
@@ -78,7 +91,8 @@ TEXT = {"types", "file", "line", "end", "project", "revision", "tables", "whole"
 TABLE = {"types", "title", "columns", "cypher"}
 LABEL = {"label", "type", "key", "text", "color"}
 REL = {"relationship", "type", "title", "color"}
-QUERY = {"name", "title", "params", "doc", "cypher"}
+QUERY = {"name", "title", "params", "doc", "cypher", "returns"}
+RETURNS = ("nodes", "graph")
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -150,10 +164,16 @@ def mapping_from_dict(data: Mapping[str, Any], where: str = "mapping") -> Neo4jM
                 raise MappingError(f"{w}: bad parameter name {p!r}")
             if f"${p}" not in d["cypher"]:
                 raise MappingError(f"{w}: parameter {p!r} is not used in the Cypher")
-        if not re.search(r"\bRETURN\b.*\bn\b", d["cypher"], re.S | re.I):
+        returns = d.get("returns", "nodes")
+        if returns not in RETURNS:
+            raise MappingError(f"{w}: returns is one of {', '.join(RETURNS)}")
+        if returns == "graph":
+            if not re.search(r"\bRETURN\b.*\bnodes\b.*\bedges\b", d["cypher"], re.S | re.I):
+                raise MappingError(f"{w}: the Cypher must return columns nodes and edges")
+        elif not re.search(r"\bRETURN\b.*\bn\b", d["cypher"], re.S | re.I):
             raise MappingError(f"{w}: the Cypher must return nodes as column n")
         spec = QuerySpec(d["name"], d.get("title", ""), params, d.get("doc", ""))
-        queries.append(NamedQuery(spec, d["cypher"].strip()))
+        queries.append(NamedQuery(spec, d["cypher"].strip(), returns))
     names = [q.spec.name for q in queries]
     if len(names) != len(set(names)):
         raise MappingError(f"{where}: a query name is used twice: {names}")

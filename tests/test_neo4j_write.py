@@ -155,3 +155,51 @@ def test_a_bare_key_resolves_to_its_model_id(driver):
     assert s.canonical("Keanu Reeves") == "Person:Keanu Reeves" and len(driver.reads) == reads
     with pytest.raises(KeyError, match="not in"):
         s.canonical("Nobody")
+
+
+def test_a_named_query_can_return_a_derived_graph(driver, monkeypatch):
+    from graphkit_core.sources import GraphQuery
+    from graphkit_core.sources.mapping_file import mapping_from_dict
+    from graphkit_core.sources.neo4j import derived_graph
+
+    nodes = [{"id": "Gui", "type": "Component", "files": 9}, {"id": "Base", "type": "Component"}]
+    nodes += [None, {"id": "Gui", "type": "Component"}]  # a null and a repeat are skipped
+    edges = [{"source": "Gui", "target": "Base", "type": "DEPENDS_ON", "n": 532}]
+    edges += [{"source": "Gui", "target": "Qt", "type": "DEPENDS_ON"}]  # Qt not shown
+    shown, links, cut = derived_graph(nodes, edges, limit=10)
+    assert [(n.id, n.label, dict(n.properties)) for n in shown] == [
+        ("Component:Gui", "Gui", {"files": 9}),
+        ("Component:Base", "Base", {}),
+    ]
+    assert [(e.source, e.target, e.type, e.properties["n"]) for e in links] == [
+        ("Component:Gui", "Component:Base", "DEPENDS_ON", 532)
+    ]
+    assert not cut
+    shown, links, cut = derived_graph(nodes, edges, limit=1)
+    assert len(shown) == 1 and links == [] and cut
+
+    base = {"format": "qt-graphkit/neo4j-mapping/1", "name": "x", "labels": []}
+    base["labels"] = [{"label": "A", "key": "k"}]
+    q = {"name": "parts", "returns": "graph", "cypher": "RETURN [] AS nodes, [] AS edges"}
+    s = Neo4jSource("bolt://fake", ("u", "p"), mapping_from_dict(base | {"queries": [q]}))
+    monkeypatch.setattr(s, "_run", lambda cypher, **p: [{"nodes": nodes, "edges": edges}])
+    sub = s.query(GraphQuery(named="parts"))
+    assert {n.id for n in sub.nodes} == {"Component:Gui", "Component:Base"}
+    assert len(sub.edges) == 1
+    # a derived node is its own model id, and has nothing stored to expand
+    assert s.canonical("Component:Gui") == "Component:Gui"
+    with pytest.raises(KeyError, match="computed by a query"):
+        s._resolve(["Component:Gui"])
+
+
+def test_a_derived_graph_query_must_return_nodes_and_edges():
+    from graphkit_core.sources.mapping_file import MappingError, mapping_from_dict
+
+    base = {"format": "qt-graphkit/neo4j-mapping/1", "name": "x"}
+    base["labels"] = [{"label": "A", "key": "k"}]
+    for q, msg in [
+        ({"name": "q", "returns": "graph", "cypher": "RETURN n"}, "nodes and edges"),
+        ({"name": "q", "returns": "table", "cypher": "RETURN n"}, "returns is one of"),
+    ]:
+        with pytest.raises(MappingError, match=msg):
+            mapping_from_dict(base | {"queries": [q]})
