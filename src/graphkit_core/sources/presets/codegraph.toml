@@ -390,7 +390,8 @@ RETURN [i IN range(0, size(kept) - 1) | {
           kind: CASE WHEN kept[i].c CONTAINS ':' THEN split(kept[i].c, ':')[0] ELSE 'module' END,
           uses: reduce(t = 0, l IN links | t + CASE WHEN l.a = kept[i].c THEN l.n ELSE 0 END),
           used_by: reduce(t = 0, l IN links | t + CASE WHEN l.b = kept[i].c THEN l.n ELSE 0 END),
-          text: CASE WHEN kept[i].c CONTAINS ':'
+          text: CASE WHEN kept[i].c STARTS WITH 'lib:qt6/' THEN substring(kept[i].c, 8)
+                WHEN kept[i].c CONTAINS ':'
                   THEN coalesce(shown[split(kept[i].c, ':')[-1]], split(kept[i].c, ':')[-1])
                   ELSE replace(kept[i].c, 'Mod/', '') END}] AS nodes,
        [l IN links | {source: l.a, target: l.b, type: 'DEPENDS_ON', n: l.n,
