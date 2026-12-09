@@ -80,3 +80,15 @@ def test_load_replaces_or_adds():
     assert set(ex.graph.nodes) == {"c5"}
     with pytest.raises(ValueError):
         ex.load([])  # no seeds, no named query
+
+
+def test_a_replacing_load_keeps_what_both_show():
+    # a node in both results stays (so a renderer keeps it where it is drawn, D30)
+    ex, events = Explorer(hub_source()), []
+    ex.load(["hub"], depth=1)
+    ex.graph.subscribe(events.append)
+    ex.load(["c0"], depth=1)  # c0's neighbours: hub and c1
+    assert set(ex.graph.nodes) == {"c0", "hub", "c1"}
+    (change,) = events
+    assert "hub" not in change.removed_nodes and "c0" not in change.added_nodes
+    assert "c2" in change.removed_nodes and change.added_nodes == []

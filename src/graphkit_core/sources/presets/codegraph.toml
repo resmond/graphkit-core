@@ -398,3 +398,126 @@ RETURN [i IN range(0, size(kept) - 1) | {
           includes: l.includes, imports: l.imports,
           rise: levels[[i IN range(0, size(names) - 1) WHERE names[i] = l.b][0]]
               - levels[[i IN range(0, size(names) - 1) WHERE names[i] = l.a][0]]}] AS edges'''
+
+[[queries]]
+name = "uses_by_kind"
+title = "What a component uses, by kind (FreeCAD)"
+params = ["key", "name", "path", "ports", "per_port"]
+returns = "graph"
+doc = """A derived graph for a pose: the component (key, shown as name) and what the functions \
+under path call outside it, grouped by the class or namespace they belong to. ports: a list of \
+{name, match} - regular expressions on that owner; the first that matches is its kind, the rest \
+are Other. per_port: owners shown per kind, the most called first."""
+cypher = '''
+MATCH (f:Function {project: $project})-[c:CALLS]->(x:Symbol)
+WHERE f.file STARTS WITH $path AND NOT coalesce(f.test, false)
+  AND (x:External OR NOT coalesce(x.file, '') STARTS WITH $path)
+WITH coalesce(x.qname, x.name) AS name, c.n AS n
+WHERE name IS NOT NULL
+WITH CASE WHEN name CONTAINS '::'
+       THEN left(name, size(name) - size(last(split(name, '::'))) - 2) ELSE name END AS owner, n
+WITH owner, sum(n) AS calls
+WITH owner, calls,
+     [i IN range(0, size($ports) - 1) WHERE any(r IN $ports[i].match WHERE owner =~ r)] AS hit
+WITH owner, calls, CASE WHEN size(hit) > 0 THEN hit[0] ELSE size($ports) END AS k
+ORDER BY calls DESC
+WITH k, collect({owner: owner, calls: calls})[0..toInteger($per_port)] AS top
+ORDER BY k
+WITH collect({k: k, top: top}) AS groups
+WITH groups, [g IN groups | CASE WHEN g.k < size($ports) THEN $ports[g.k].name ELSE 'Other' END]
+       AS kinds
+RETURN [{id: $key, type: 'Component', text: $name}]
+       + reduce(acc = [], i IN range(0, size(groups) - 1) | acc + [m IN groups[i].top |
+           {id: 'ext:' + m.owner, type: 'Used', text: m.owner, kind: kinds[i], calls: m.calls}])
+       AS nodes,
+       reduce(acc = [], i IN range(0, size(groups) - 1) | acc + [m IN groups[i].top |
+           {source: $key, target: 'ext:' + m.owner, type: 'USES', source_port: kinds[i],
+            n: m.calls}]) AS edges'''
+
+[[queries]]
+name = "library_callers"
+title = "Who calls into a library, by kind of call (FreeCAD)"
+params = ["key", "name", "prefixes", "ports", "group", "members", "chains"]
+returns = "graph"
+doc = """A derived graph for a pose: the library (key, shown as name) and the code that calls it. \
+prefixes: the usr prefixes of the library's symbols (Coin3D: c:@S@So, c:@S@Sb). ports: a list of \
+{name, match} - regular expressions on the called symbol's name; calls that match none are left \
+out. group: area (a directory) or class (the calling class, a node of the graph). members: how \
+many callers, the heaviest first. chains: also the calls between the calling classes."""
+cypher = '''
+MATCH (f:Function {project: $project})-[c:CALLS]->(x:External {project: $project})
+WHERE any(p IN $prefixes WHERE x.usr STARTS WITH p) AND NOT coalesce(f.test, false)
+WITH f, c.n AS n,
+     [i IN range(0, size($ports) - 1) WHERE any(r IN $ports[i].match WHERE x.name =~ r)] AS hit
+WHERE size(hit) > 0
+WITH f, hit[0] AS k, sum(n) AS n
+OPTIONAL MATCH (owner:Class)-[:CONTAINS]->(f)
+WITH k, n, owner, split(f.file, '/') AS p, $group = 'class' AND owner IS NOT NULL AS byclass
+WITH k, n, byclass,
+     CASE WHEN byclass THEN owner.uid
+          WHEN p[1] = 'Mod' THEN p[2] + '/' + p[3]
+          WHEN size(p) > 3 THEN p[1] + '/' + p[2]
+          ELSE p[1] + '/*' END AS member,
+     CASE WHEN byclass THEN owner.name ELSE null END AS cname
+WITH member, cname, byclass, k, sum(n) AS n
+WITH member, cname, byclass, collect({k: k, n: n}) AS per, sum(n) AS total
+ORDER BY total DESC LIMIT toInteger($members)
+WITH collect({member: member, cname: cname, stored: byclass, per: per, total: total}) AS ms
+CALL (ms) {
+  WITH [m IN ms WHERE m.stored | m.member] AS uids
+  MATCH (a:Class {project: $project})-[:CONTAINS]->(:Function)-[cc:CALLS]->(:Function)
+        <-[:CONTAINS]-(b:Class {project: $project})
+  WHERE $chains IN [true, 'true'] AND a.uid IN uids AND b.uid IN uids AND a <> b
+  WITH a.uid AS s, b.uid AS t, sum(cc.n) AS n
+  RETURN collect({source: s, target: t, type: 'CALLS', n: n}) AS chains
+}
+UNWIND ms AS m
+UNWIND m.per AS e
+WITH ms, chains, m, e ORDER BY e.k, e.n DESC
+WITH ms, chains, collect({source: m.member, target: $key, type: 'CALLS_INTO',
+       target_port: $ports[e.k].name, n: e.n}) AS into
+RETURN [{id: $key, type: 'Component', text: $name}]
+       + [m IN ms | CASE WHEN m.stored
+           THEN {id: m.member, type: 'Class', stored: true, text: m.cname, calls: m.total}
+           ELSE {id: m.member, type: 'Area', text: m.member, calls: m.total} END] AS nodes,
+       into + chains AS edges'''
+
+[[queries]]
+name = "component_inside"
+title = "What a component holds: areas, then classes (FreeCAD)"
+params = ["key", "name", "path", "areas", "per_area"]
+returns = "graph"
+doc = """A derived graph for a nest: the component (key, shown as name) contains its areas (the \
+directories under path), each its largest classes (by methods; nodes of the graph), and the calls \
+between those classes. areas: how many areas, the largest first; per_area: classes in each."""
+cypher = '''
+MATCH (k:Class {project: $project})
+WHERE k.file STARTS WITH $path AND coalesce(k.def, false) AND NOT coalesce(k.test, false)
+WITH k, split(substring(k.file, size($path)), '/') AS rest
+WITH k, CASE WHEN size(rest) > 1 THEN rest[0] ELSE '(top)' END AS area
+CALL (k) {
+  OPTIONAL MATCH (k)-[:CONTAINS]->(m:Function)
+  RETURN count(m) AS methods
+}
+WITH area, k, methods ORDER BY methods DESC
+WITH area, collect({uid: k.uid, name: k.name, methods: methods})[0..toInteger($per_area)] AS top,
+     count(*) AS classes
+ORDER BY classes DESC LIMIT toInteger($areas)
+WITH collect({area: area, top: top, classes: classes}) AS areas
+WITH areas, reduce(acc = [], a IN areas | acc + [c IN a.top | c.uid]) AS uids
+CALL (uids) {
+  MATCH (a:Class {project: $project})-[:CONTAINS]->(:Function)-[cc:CALLS]->(:Function)
+        <-[:CONTAINS]-(b:Class {project: $project})
+  WHERE a.uid IN uids AND b.uid IN uids AND a <> b
+  WITH a.uid AS s, b.uid AS t, sum(cc.n) AS n
+  RETURN collect({source: s, target: t, type: 'CALLS', n: n}) AS calls
+}
+RETURN [{id: $key, type: 'Component', text: $name}]
+       + [a IN areas | {id: $key + '/' + a.area, type: 'Area', text: a.area, classes: a.classes}]
+       + reduce(acc = [], a IN areas | acc + [c IN a.top |
+           {id: c.uid, type: 'Class', stored: true, text: c.name, methods: c.methods,
+            area: a.area}]) AS nodes,
+       [a IN areas | {source: $key, target: $key + '/' + a.area, type: 'CONTAINS'}]
+       + reduce(acc = [], a IN areas | acc + [c IN a.top |
+           {source: $key + '/' + a.area, target: c.uid, type: 'CONTAINS'}])
+       + calls AS edges'''

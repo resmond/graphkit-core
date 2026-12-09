@@ -166,7 +166,7 @@ def test_a_named_query_can_return_a_derived_graph(driver, monkeypatch):
     nodes += [None, {"id": "Gui", "type": "Component"}]  # a null and a repeat are skipped
     edges = [{"source": "Gui", "target": "Base", "type": "DEPENDS_ON", "n": 532}]
     edges += [{"source": "Gui", "target": "Qt", "type": "DEPENDS_ON"}]  # Qt not shown
-    shown, links, cut = derived_graph(nodes, edges, limit=10)
+    shown, links, cut, made = derived_graph(nodes, edges, limit=10)
     assert [(n.id, n.label, dict(n.properties)) for n in shown] == [
         ("Component:Gui", "Gui", {"files": 9}),
         ("Component:Base", "Base", {}),
@@ -175,7 +175,7 @@ def test_a_named_query_can_return_a_derived_graph(driver, monkeypatch):
         ("Component:Gui", "Component:Base", "DEPENDS_ON", 532)
     ]
     assert not cut
-    shown, links, cut = derived_graph(nodes, edges, limit=1)
+    shown, links, cut, _ = derived_graph(nodes, edges, limit=1)
     assert len(shown) == 1 and links == [] and cut
 
     base = {"format": "qt-graphkit/neo4j-mapping/1", "name": "x", "labels": []}
@@ -203,3 +203,21 @@ def test_a_derived_graph_query_must_return_nodes_and_edges():
     ]:
         with pytest.raises(MappingError, match=msg):
             mapping_from_dict(base | {"queries": [q]})
+
+
+def test_a_derived_graph_can_hold_stored_nodes_and_edges_between_ports():
+    from graphkit_core.sources.neo4j import derived_graph
+
+    nodes = [
+        {"id": "bundled:coin", "type": "Component"},
+        {"id": "u123", "type": "Class", "stored": True, "text": "View3DInventorViewer"},
+    ]
+    edges = [
+        {"source": "u123", "target": "bundled:coin", "type": "USES", "target_port": "Render"},
+        {"source": "u123", "target": "bundled:coin", "type": "USES", "target_port": "Camera"},
+    ]
+    shown, links, _, made = derived_graph(nodes, edges, limit=10)
+    assert made == {"Component:bundled:coin"}  # the class is the database's own: expandable
+    assert "stored" not in shown[1].properties and shown[1].id == "Class:u123"
+    assert [(e.target_port, e.source_port) for e in links] == [("Render", None), ("Camera", None)]
+    assert len({e.id for e in links}) == 2  # one edge per port

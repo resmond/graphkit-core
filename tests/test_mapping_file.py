@@ -78,7 +78,7 @@ def test_bad_toml_names_the_file(tmp_path):
 def test_codegraph_preset_is_a_read_only_mapping_file():
     assert PRESETS["codegraph"] is CODEGRAPH
     assert not CODEGRAPH.write and "KgDoc" in CODEGRAPH.exclude_labels
-    assert len(CODEGRAPH.labels) == 22 and len(CODEGRAPH.queries) == 8
+    assert len(CODEGRAPH.labels) == 22 and len(CODEGRAPH.queries) == 11
 
 
 def test_query_defaults(tmp_path):

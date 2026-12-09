@@ -92,8 +92,13 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
         if a.rows != ROWS:
             arr["rows"] = a.rows
         out["arrangement"] = arr
+    if p.pose is not None:
+        out["pose"] = p.pose.to_dict()
+    if p.nest is not None:
+        out["nest"] = p.nest.to_dict()
+    composed = p.arrangement is not None or p.pose is not None or p.nest is not None
     cam = camera or p.camera
-    if cam is not None and (p.arrangement is not None or p.camera is not None):
+    if cam is not None and (composed or p.camera is not None):
         out["camera"] = camera_dict(cam)
     if p.rules:
         out["rules"] = [{"match": _plain(r.match), **_plain(r.set)} for r in p.rules]

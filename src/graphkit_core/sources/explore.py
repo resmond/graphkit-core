@@ -72,7 +72,16 @@ class Explorer:
     def apply_load(self, sub: Subgraph, replace: bool = True) -> Subgraph:
         with self.graph.batch():
             if replace:
-                self.graph.clear()
+                # keep what the result shows too, so its nodes stay where they are drawn and
+                # glide to their new places (a focus moving into a pose, D30)
+                keep = {n.id for n in sub.nodes}
+                links = {e.id for e in sub.edges}
+                for e in list(self.graph.edges.values()):
+                    if e.id not in links:
+                        self.graph.remove_edge(e.id)
+                for node_id in list(self.graph.nodes):
+                    if node_id not in keep:
+                        self.graph.remove_node(node_id)
                 self._exhausted.clear()
             self.graph.merge(sub)
         return sub

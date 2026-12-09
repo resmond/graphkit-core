@@ -171,15 +171,19 @@ def node_from_neo4j(
 
 def derived_graph(
     nodes: Iterable[Mapping[str, Any]], edges: Iterable[Mapping[str, Any]], limit: int
-) -> tuple[list[Node], list[Edge], bool]:
+) -> tuple[list[Node], list[Edge], bool, set[str]]:
     """Nodes and edges a query computed (counts, groupings), not stored ones (pure).
 
     A node map has ``id``, ``type`` and optionally ``text``; its other keys are properties.
-    Its model id is ``"<type>:<id>"``. An edge map has ``source`` and ``target`` (node ``id``
-    values as the query gave them), ``type`` and properties. Nodes past ``limit`` are left out
-    (truncated), and so are edges with an end that is not shown."""
+    Its model id is ``"<type>:<id>"``. ``stored: true`` says it is a node of the database
+    (``id`` its key, ``type`` its mapped type), so it can be expanded like any other. An edge
+    map has ``source`` and ``target`` (node ``id`` values as the query gave them), ``type``,
+    optionally ``source_port`` and ``target_port`` (the ports it is drawn between, D30), and
+    properties. Nodes past ``limit`` are left out (truncated), and so are edges with an end
+    that is not shown. Returns the nodes, the edges, whether truncated, and the derived ids."""
     out: list[Node] = []
     ids: dict[str, str] = {}
+    made: set[str] = set()
     truncated = False
     for m in nodes:
         if m is None:
@@ -191,7 +195,10 @@ def derived_graph(
             truncated = True
             break
         ids[key] = f"{node_type}:{key}"
-        props = {k: _short(v) for k, v in sorted(m.items()) if k not in ("id", "type", "text")}
+        if not m.get("stored"):
+            made.add(ids[key])
+        own = ("id", "type", "text", "stored")
+        props = {k: _short(v) for k, v in sorted(m.items()) if k not in own}
         out.append(Node(ids[key], node_type, str(m.get("text") or key), props))
     links: list[Edge] = []
     for m in edges:
@@ -201,11 +208,13 @@ def derived_graph(
         if a is None or b is None:
             continue
         edge_type = str(m.get("type") or "DERIVED")
-        props = {
-            k: _short(v) for k, v in sorted(m.items()) if k not in ("source", "target", "type")
-        }
-        links.append(Edge(f"{edge_type}:{a}->{b}", edge_type, a, b, props))
-    return out, links, truncated
+        ends = ("source", "target", "type", "source_port", "target_port")
+        props = {k: _short(v) for k, v in sorted(m.items()) if k not in ends}
+        sp, tp = m.get("source_port"), m.get("target_port")
+        sp, tp = (str(sp) if sp else None), (str(tp) if tp else None)
+        port = f"[{sp or ''}>{tp or ''}]" if sp or tp else ""
+        links.append(Edge(f"{edge_type}:{a}->{b}{port}", edge_type, a, b, props, sp, tp))
+    return out, links, truncated, made
 
 
 def _short(value: Any) -> Any:
@@ -479,11 +488,11 @@ class Neo4jSource:
         rows = self._run(nq.cypher, **(params | {"limit": q.limit + 1}))
         if nq.returns == "graph":
             row = rows[0] if rows else {}
-            nodes_, edges_, cut = derived_graph(
+            nodes_, edges_, cut, made = derived_graph(
                 row.get("nodes") or (), row.get("edges") or (), q.limit
             )
             with self._lock:
-                self._derived.update(n.id for n in nodes_)
+                self._derived.update(made)
             note = f"limit {q.limit} reached" if cut else ""
             return Subgraph(tuple(nodes_), tuple(edges_), cut, note)
         truncated = len(rows) > q.limit

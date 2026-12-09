@@ -24,6 +24,7 @@ from typing import Any
 from graphkit_core.model import Edge, Graph, Node, TypeRegistry
 from graphkit_core.perspective.arrange import Label, labelled
 from graphkit_core.perspective.camera import Camera
+from graphkit_core.perspective.compose import Box, nest_layout, pose_layout
 from graphkit_core.perspective.format import LINE_STYLES, Interest, Perspective, Rule
 
 CARD_FIELDS = 4
@@ -45,6 +46,9 @@ class NodeLook:
     scale: float = 1.0
     desaturate: float = 0.0
     position: tuple[float, float, float] | None = None  # world centre; None: no arrangement
+    width: float | None = None  # a size a pose gives (D30); None: the renderer's own
+    height: float | None = None
+    ports: tuple[str, ...] = ()  # a posed focus's ports, in slot order along its face
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,8 @@ class Looks:
     target: tuple[float, float, float] = (0.0, 0.0, 0.0)  # the point the camera orbits
     planes: Mapping[str, str] = field(default_factory=dict)  # relation plane -> its axes
     labels: tuple[Label, ...] = ()  # axis titles, band names, rank steps (world positions)
+    boxes: tuple[Box, ...] = ()  # containers behind their members (a nest, D30)
+    direction: str | None = None  # ports: "vertical" (top and bottom) or "horizontal"
 
     @property
     def arranged(self) -> bool:
@@ -125,8 +131,12 @@ def _holds(cond: Any, props: Mapping[str, Any], prop: str) -> bool:
     return False
 
 
-def _where(conds: Mapping[str, Any] | None, props: Mapping[str, Any]) -> bool:
+def holds(conds: Mapping[str, Any] | None, props: Mapping[str, Any]) -> bool:
+    """Whether every condition of a rule's ``where`` holds for these properties."""
     return all(_holds(c, props, p) for p, c in (conds or {}).items())
+
+
+_where = holds
 
 
 TIER_DEPTH = {"focus": 0.0, "context": 0.5, "background": 1.0}
@@ -272,9 +282,40 @@ def resolve(
         edges[edge.id] = replace(look, opacity=min([look.opacity, *ends]))
     name = perspective.name if perspective else None
     arrangement = perspective.arrangement if perspective else None
+    near = sorted(nodes, key=lambda i: (nodes[i].distance is None, nodes[i].distance or 0))
+    if perspective is not None and (perspective.pose or perspective.nest):
+        if perspective.pose is not None:
+            composed = pose_layout(perspective.pose, graph, near)
+            if not focus and perspective.pose.focus in graph:
+                focus = (perspective.pose.focus,)  # the camera looks at the posed node
+        else:
+            composed = nest_layout(perspective.nest, graph, near)
+        out = {}
+        for i, look in nodes.items():
+            w, h = composed.sizes.get(i, (None, None))
+            out[i] = replace(
+                look,
+                position=composed.positions.get(i),
+                width=w,
+                height=h,
+                ports=composed.ports.get(i, ()),
+            )
+        camera = perspective.camera or Camera()
+        target = _target(camera, composed.positions, focus)
+        return Looks(
+            name,
+            out,
+            edges,
+            focus,
+            camera,
+            target,
+            {},
+            (),
+            composed.boxes,
+            composed.direction,
+        )
     if arrangement is None:
         return Looks(name, nodes, edges, focus)
-    near = sorted(nodes, key=lambda i: (nodes[i].distance is None, nodes[i].distance or 0))
     positions, labels = labelled(arrangement, graph, order=near)
     nodes = {i: replace(look, position=positions.get(i)) for i, look in nodes.items()}
     camera = perspective.camera or Camera()

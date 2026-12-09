@@ -44,6 +44,13 @@ from typing import Any
 
 from graphkit_core.perspective.arrange import AXES, ROWS, SPACING, Arrangement, Axis
 from graphkit_core.perspective.camera import PROJECTIONS, VIEWPOINTS, Camera
+from graphkit_core.perspective.compose import (
+    ComposeError,
+    Nest,
+    Pose,
+    parse_nest,
+    parse_pose,
+)
 
 FORMS = ("dot", "name", "name-type", "card")
 TIERS = ("focus", "context", "background")
@@ -90,6 +97,8 @@ TOP = (
     "interest",
     "rules",
     "arrangement",
+    "pose",
+    "nest",
     "camera",
 )
 INTEREST = ("focus", "follow", "direction", "context")
@@ -143,6 +152,23 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "spacing": f"scene units per step, per axis (default {dict(SPACING)})",
             "relation planes": "each pair of bound axes; face-on to a plane shows the edges "
             "that set its axes",
+        },
+        "pose": {
+            "focus": "the node posed (a node id, or a '{param}')",
+            "face": "top (its out ports along its bottom, what it reaches below), bottom (in "
+            "ports along its top, what reaches it above), left or right",
+            "weight": "edge property: a node stands under the port its heaviest edges use",
+            "spacing": "{x, y}: scene units between nodes",
+            "gap": "from the focus's centre to the first nodes",
+            "stack": "nodes in a port's column (or row) before wrapping",
+        },
+        "nest": {
+            "by": "properties, outermost first: a box (virtual container) per value",
+            "contains": "edge types whose source contains its target (real containers)",
+            "direction": "per level, outermost first: row or column",
+            "wrap": "items per row (or column), per level",
+            "spacing": "{x, y}: the cell of one node",
+            "pad": "inside a box, around its members",
         },
         "camera": {
             "viewpoint": f"one of {', '.join(VIEWPOINTS)} (default face-xy)",
@@ -203,6 +229,8 @@ class Perspective:
     interest: Interest | None = None
     arrangement: Arrangement | None = None
     camera: Camera | None = None
+    pose: Pose | None = None  # D30: a focus on one face, its ports by category
+    nest: Nest | None = None  # D30: containers within containers
 
     def bind(self, **params: Any) -> Perspective:
         """This perspective with its parameters filled in ("{name}" in any string)."""
@@ -238,6 +266,12 @@ class Perspective:
             focus = _subst(list(camera.target), values)
             flat = [f for x in focus for f in (x if isinstance(x, list | tuple) else [x])]
             camera = replace(camera, target=tuple(str(f) for f in flat))
+        pose = self.pose
+        if pose is not None:
+            focus = _subst(pose.focus, values)
+            if isinstance(focus, list | tuple):
+                focus = focus[0] if focus else ""
+            pose = replace(pose, focus=str(focus))
         return Perspective(
             self.name,
             self.description,
@@ -248,6 +282,8 @@ class Perspective:
             interest,
             arrangement,
             camera,
+            pose,
+            self.nest,
         )
 
     @property
@@ -427,7 +463,17 @@ def parse(data: Mapping[str, Any]) -> Perspective:
                     raise _fail(f"rules[{i}].match.tier", "needs an [interest] table")
     if not isinstance(rules, list):
         raise _fail("rules", "an array of tables ([[rules]])")
+    shapes = [k for k in ("arrangement", "pose", "nest") if k in data]
+    if len(shapes) > 1:
+        raise _fail(shapes[1], f"one of arrangement, pose or nest; this has {', '.join(shapes)}")
+    try:
+        pose = parse_pose(data["pose"]) if "pose" in data else None
+        nest = parse_nest(data["nest"]) if "nest" in data else None
+    except ComposeError as exc:
+        raise PerspectiveError(str(exc)) from None
     return Perspective(
+        pose=pose,
+        nest=nest,
         name=name.strip(),
         description=desc,
         tags=tuple(tags),
