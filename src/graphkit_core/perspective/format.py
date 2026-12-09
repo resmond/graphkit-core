@@ -51,8 +51,11 @@ from graphkit_core.perspective.compose import (
     parse_nest,
     parse_pose,
 )
+from graphkit_core.perspective.palette import palette
 
 FORMS = ("dot", "name", "name-type", "card")
+# ways to make a node stand out, besides colour (D33)
+EMPHASES = ("none", "strong", "halo", "dashed", "bold")
 TIERS = ("focus", "context", "background")
 DIRECTIONS = ("out", "in", "both")
 LINE_STYLES = ("solid", "dashed", "dotted")
@@ -64,9 +67,11 @@ NODE_CHANNELS: Mapping[str, str] = MappingProxyType(
     {
         "form": f"level of detail: one of {', '.join(FORMS)}",
         "fields": "for form card: the properties listed, in order (default: the first four)",
-        "color": "fill colour, '#rgb' or '#rrggbb'",
-        "border_color": "border colour, '#rgb' or '#rrggbb'",
-        "text_color": "text colour, '#rgb' or '#rrggbb'",
+        "color": "fill colour: '#rgb', '#rrggbb', or a palette colour's name or alias",
+        "border_color": "border colour: '#rgb', '#rrggbb', or a palette name or alias",
+        "text_color": "text colour: '#rgb', '#rrggbb', or a palette name or alias",
+        "emphasis": f"standing out besides colour: one of {', '.join(EMPHASES)} (strong: a "
+        "heavy border; halo: a glow around it; dashed: a dashed border; bold: a bold name)",
         "opacity": "0.0 (invisible) to 1.0 (opaque)",
         "depth": "0.0 (front) to 1.0 (back); by default from the tier: focus 0, context 0.5, "
         "background 1",
@@ -76,7 +81,7 @@ NODE_CHANNELS: Mapping[str, str] = MappingProxyType(
 )
 EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
     {
-        "color": "line colour, '#rgb' or '#rrggbb'",
+        "color": "line colour: '#rgb', '#rrggbb', or a palette name or alias",
         "style": f"line style: one of {', '.join(LINE_STYLES)}",
         "opacity": "0.0 to 1.0; an edge is never more opaque than its fainter end",
     }
@@ -347,8 +352,10 @@ def _check_where(where: str, conds: Any) -> None:
 
 
 def _check_color(where: str, v: Any) -> None:
-    if not isinstance(v, str) or not _COLOR.match(v):
-        raise _fail(where, f"a colour '#rgb' or '#rrggbb', not {v!r}")
+    if isinstance(v, str) and (_COLOR.match(v) or palette().swatch(v) is not None):
+        return
+    names = ", ".join(sw.name for sw in palette().swatches)
+    raise _fail(where, f"a colour '#rgb' or '#rrggbb', or a palette name ({names}), not {v!r}")
 
 
 def _check_channel(where: str, kind: str, name: str, v: Any) -> None:
@@ -360,6 +367,9 @@ def _check_channel(where: str, kind: str, name: str, v: Any) -> None:
     elif name == "scale":
         if isinstance(v, bool) or not isinstance(v, int | float) or not 0.25 <= v <= 2:
             raise _fail(where, "a number from 0.25 to 2.0")
+    elif name == "emphasis":
+        if v not in EMPHASES:
+            raise _fail(where, f"one of {', '.join(EMPHASES)}, not {v!r}")
     elif name == "form":
         if v not in FORMS:
             raise _fail(where, f"one of {', '.join(FORMS)}, not {v!r}")

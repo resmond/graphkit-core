@@ -119,7 +119,7 @@ def test_card_default_fields(graph):
         ({"name": "x", "rules": [{"match": {}}]}, "rules[0]: sets no channel"),
         ({"name": "x", "rules": [{"match": {"edge": "C"}, "form": "dot"}]}, "not a edge channel"),
         ({"name": "x", "rules": [{"match": {"kind": "C"}, "opacity": 1}]}, "rules[0].match.kind"),
-        ({"name": "x", "rules": [{"color": "red"}]}, "rules[0].color: a colour"),
+        ({"name": "x", "rules": [{"color": "rouge"}]}, "rules[0].color: a colour"),
         ({"name": "x", "rules": [{"opacity": 2}]}, "a number from 0.0 to 1.0"),
         (
             {"name": "x", "rules": [{"match": {"where": {"f": {"like": 1}}}, "opacity": 1}]},
@@ -149,6 +149,7 @@ def test_vocabulary_names_every_channel():
         "depth",
         "scale",
         "desaturate",
+        "emphasis",
     }
     assert "interest" not in VOCABULARY["not_yet"] and "arrangement" not in VOCABULARY["not_yet"]
 

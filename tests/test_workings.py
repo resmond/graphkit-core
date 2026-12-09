@@ -73,8 +73,13 @@ def test_fields_carry_the_parsers_limits():
     assert shape["pose.face"].choices == ("top", "bottom", "left", "right")
     assert (shape["pose.gap"].lo, shape["pose.gap"].hi) == (20, 5000)
     assert shape["pose.stack"].kind == "whole"
-    rule = {f.path: f for f in fields(s, "rule:1")}
-    assert set(rule) == {"rules[1].style", "rules[1].opacity"}
+    rule = {f.path: f for f in fields(s, "rule:1")}  # an edge rule: its three channels
+    assert set(rule) == {"rules[1].color", "rules[1].style", "rules[1].opacity"}
+    assert rule["rules[1].style"].set and not rule["rules[1].color"].set
+    assert "azure" in rule["rules[1].color"].choices  # the palette's names
+    node_rule = {f.path: f for f in fields(s, "rule:0")}
+    assert node_rule["rules[0].emphasis"].choices[0] == "none"
+    assert not node_rule["rules[0].emphasis"].set
     query = {f.path: f for f in fields(s, "stage:query")}
     assert query["selection.args.members"].kind == "whole"
     steps = {f.path: f.value for f in fields(s, "stage:steps")}
@@ -162,3 +167,30 @@ def test_a_tuning_set_is_saved_and_read_back(tmp_path):
     assert back.describe()["paths"] == {"pose.clear.x": 2, "view.steps.in": 1}
     with pytest.raises(FileExistsError):
         store.save("Coin3D, roomier", [], s)
+
+
+def test_a_channel_is_added_and_taken_away():
+    s = state()
+    s2, t = tune(s, "rules[0].emphasis", "halo")
+    assert t.before is None and parse(s2.perspective).rules[0].set["emphasis"] == "halo"
+    s3, t3 = tune(s2, "rules[0].emphasis", None)
+    assert t3.after is None and "emphasis" not in parse(s3.perspective).rules[0].set
+    with pytest.raises(TuningError, match="sets no channel"):
+        tune(s, "rules[2].opacity", None)  # its only channel
+
+
+def test_guideposts_lead_on_and_offer_quick_settings():
+    from graphkit_core.workings import guideposts
+
+    s = state()
+    shape = {g.label: g for g in guideposts(s, "stage:shape")}
+    assert shape["← Rules (3)"].select == "stage:rules" and shape["Roll-out →"].select
+    assert not shape["Focus bottom"].enabled and shape["Focus left"].value == "left"
+    rule = {g.label: g for g in guideposts(s, "rule:0")}
+    assert rule["Halo"].path == "rules[0].emphasis" and not rule["No emphasis"].enabled
+    assert "Halo" not in {g.label for g in guideposts(s, "rule:1")}  # an edge rule
+    steps = {g.label: g for g in guideposts(s, "stage:steps")}
+    s2, _ = tune(s, steps["Brisk"].path, steps["Brisk"].value)
+    assert s2.settings.phase_ms == (300, 400, 300)
+    why = Why("a", "A", (2,), port="Fields")
+    assert [g.select for g in guideposts(s, "why", why)] == ["rule:2", "stage:shape"]

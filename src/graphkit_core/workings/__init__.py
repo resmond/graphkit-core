@@ -9,6 +9,7 @@ workings window (qt-graphkit) only shows the graph and offers the fields as cont
 """
 
 from graphkit_core.workings.graph import TYPES, Why, rule_label, workings_graph
+from graphkit_core.workings.guide import Guidepost, guideposts
 from graphkit_core.workings.store import TuningSet, TuningStore
 from graphkit_core.workings.tuning import (
     KINDS,
@@ -18,6 +19,7 @@ from graphkit_core.workings.tuning import (
     Workings,
     fields,
     parse_input,
+    rule_fields,
     split,
     tune,
     value_at,
@@ -27,6 +29,7 @@ __all__ = [
     "KINDS",
     "TYPES",
     "Field",
+    "Guidepost",
     "Tuning",
     "TuningError",
     "TuningSet",
@@ -34,7 +37,9 @@ __all__ = [
     "Why",
     "Workings",
     "fields",
+    "guideposts",
     "parse_input",
+    "rule_fields",
     "rule_label",
     "split",
     "tune",

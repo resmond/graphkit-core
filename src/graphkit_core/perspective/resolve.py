@@ -26,6 +26,7 @@ from graphkit_core.perspective.arrange import Label, labelled
 from graphkit_core.perspective.camera import Camera
 from graphkit_core.perspective.compose import Box, nest_layout, pose_layout
 from graphkit_core.perspective.format import LINE_STYLES, Interest, Perspective, Rule
+from graphkit_core.perspective.palette import palette
 
 CARD_FIELDS = 4
 CARD_VALUE = 48  # characters of a value shown on a card
@@ -45,6 +46,7 @@ class NodeLook:
     depth: float = 0.0  # 0 front, 1 back
     scale: float = 1.0
     desaturate: float = 0.0
+    emphasis: str = "none"  # strong, halo, dashed, bold: standing out besides colour (D33)
     position: tuple[float, float, float] | None = None  # world centre; None: no arrangement
     width: float | None = None  # a size a pose gives (D30); None: the renderer's own
     height: float | None = None
@@ -86,6 +88,17 @@ class Looks:
             f"Looks(perspective={self.perspective!r}, {len(self.nodes)} nodes, "
             f"{len(self.edges)} edges{shape})"
         )
+
+
+def _colours(look: NodeLook) -> NodeLook:
+    """Palette names and aliases in the colour channels, as colours (D33)."""
+    p = palette()
+    return replace(
+        look,
+        color=p.hex_of(look.color),
+        border_color=p.hex_of(look.border_color),
+        text_color=p.hex_of(look.text_color),
+    )
 
 
 def _target(camera: Camera, positions: Mapping, focus: tuple[str, ...]) -> tuple:
@@ -274,6 +287,7 @@ def resolve(
                     fields = list(ch.pop("fields"))
                 look = replace(look, **ch)
                 matched.append(k)
+        look = _colours(look)
         if node.id in marked:
             look = replace(look, border_color=HIGHLIGHT, opacity=max(look.opacity, 0.85))
         nodes[node.id] = replace(
@@ -289,6 +303,7 @@ def resolve(
         for rule in rules:
             if rule.kind == "edge" and _edge_matches(rule, edge):
                 look = replace(look, **rule.set)
+        look = replace(look, color=palette().hex_of(look.color))
         ends = [nodes[n].opacity for n in (edge.source, edge.target) if n in nodes]
         edges[edge.id] = replace(look, opacity=min([look.opacity, *ends]))
     name = perspective.name if perspective else None

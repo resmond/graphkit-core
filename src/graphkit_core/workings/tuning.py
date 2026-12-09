@@ -30,11 +30,13 @@ from graphkit_core.perspective.camera import PROJECTIONS, VIEWPOINTS
 from graphkit_core.perspective.compose import FACES
 from graphkit_core.perspective.format import (
     DIRECTIONS,
+    EMPHASES,
     FORMS,
     LINE_STYLES,
     PerspectiveError,
     parse,
 )
+from graphkit_core.perspective.palette import palette
 from graphkit_core.perspective.settings import (
     HELP,
     RANGES,
@@ -55,7 +57,35 @@ CHANNELS: Mapping[str, tuple[str, float | None, float | None, tuple[str, ...]]] 
     "desaturate": ("number", 0.0, 1.0, ()),
     "scale": ("number", 0.25, 2.0, ()),
     "style": ("choice", None, None, LINE_STYLES),
+    "emphasis": ("choice", None, None, EMPHASES),
     "fields": ("list", None, None, ()),
+}
+# a rule's channels, in the order a card lists them, by the rule's kind
+RULE_CHANNELS = {
+    "node": (
+        "form",
+        "color",
+        "border_color",
+        "text_color",
+        "emphasis",
+        "opacity",
+        "scale",
+        "desaturate",
+        "depth",
+        "fields",
+    ),
+    "edge": ("color", "style", "opacity"),
+}
+# what a channel added to a rule starts at (a colour: the palette's first)
+START = {
+    "form": "card",
+    "emphasis": "strong",
+    "opacity": 1.0,
+    "depth": 0.0,
+    "desaturate": 0.0,
+    "scale": 1.0,
+    "style": "solid",
+    "fields": [],
 }
 
 
@@ -81,6 +111,7 @@ class Field:
     hi: float | None = None
     choices: tuple[str, ...] = ()
     help: str = ""
+    set: bool = True  # False: a rule's channel it does not set yet (it can be added)
 
     @property
     def step(self) -> float:
@@ -149,10 +180,13 @@ def tune(state: Workings, path: str, value: Any) -> tuple[Workings, Tuning]:
     parts = split(path)
     before = value_at(state, path)
     if parts[0] == "view":
-        if len(parts) != 3:
-            raise TuningError(f"{path}: view.<section>.<key>")
         data = state.settings.to_dict()
-        _set(data, parts[1:], value)
+        if len(parts) == 2 and parts[1] in data and isinstance(value, Mapping):
+            data[parts[1]] = {**data[parts[1]], **value}  # a section at once (a preset)
+        elif len(parts) == 3:
+            _set(data, parts[1:], value)
+        else:
+            raise TuningError(f"{path}: view.<section>.<key>")
         try:
             settings = parse_settings(data)
         except SettingsError as exc:
@@ -166,7 +200,13 @@ def tune(state: Workings, path: str, value: Any) -> tuple[Workings, Tuning]:
             data["camera"].pop("yaw", None)  # a viewpoint replaces a turned camera
             data["camera"].pop("pitch", None)
         try:
-            _set(data, parts, value)
+            if value is None:  # take the value away (a rule's channel)
+                holder = _get(data, parts[:-1])
+                if not isinstance(holder, dict) or parts[-1] not in holder:
+                    raise KeyError(path)
+                del holder[parts[-1]]
+            else:
+                _set(data, parts, value)
         except (KeyError, IndexError, TypeError):
             raise TuningError(f"{path}: not in this perspective") from None
         try:
@@ -255,11 +295,7 @@ def fields(state: Workings, part: str) -> list[Field]:
         k = int(part.split(":", 1)[1])
         rules = p.get("rules") or []
         if 0 <= k < len(rules):
-            for ch, v in rules[k].items():
-                if ch == "match" or ch not in CHANNELS:
-                    continue
-                kind, lo, hi, choices = CHANNELS[ch]
-                out.append(Field(f"rules[{k}].{ch}", ch, kind, v, lo, hi, choices))
+            out += rule_fields(k, rules[k])
     elif part == "stage:shape":
         out += _shape_fields(state)
     elif part == "stage:camera" and "camera" in p:
@@ -281,6 +317,22 @@ def fields(state: Workings, part: str) -> list[Field]:
         for key, v in values.items():
             lo, hi, whole = RANGES[section, key]
             out.append(_num(f"view.{section}.{key}", key, v, lo, hi, whole, HELP[section, key]))
+    return out
+
+
+def rule_fields(k: int, rule: Mapping[str, Any]) -> list[Field]:
+    """A rule's channels: those it sets (``set``) and those it could (not ``set``, valued as
+    they would start when added)."""
+    kind = "edge" if "edge" in (rule.get("match") or {}) else "node"
+    out = []
+    for ch in RULE_CHANNELS[kind]:
+        what, lo, hi, choices = CHANNELS[ch]
+        if what == "color":
+            choices = tuple(sw.name for sw in palette().swatches)
+        on = ch in rule
+        value = rule[ch] if on else START.get(ch, choices[0] if choices else None)
+        label = ch.replace("_", " ")
+        out.append(Field(f"rules[{k}].{ch}", label, what, value, lo, hi, choices, set=on))
     return out
 
 
