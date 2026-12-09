@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,7 +44,7 @@ from graphkit_core.model import Graph
 
 FACES = ("top", "bottom", "left", "right")
 DIRECTIONS = ("row", "column")
-POSE_KEYS = ("focus", "face", "weight", "spacing", "gap", "stack")
+POSE_KEYS = ("focus", "face", "weight", "spacing", "gap", "stack", "clear")
 NEST_KEYS = ("by", "contains", "direction", "wrap", "spacing", "pad")
 OTHER = "(other)"  # the slot of nodes not connected to the focus
 
@@ -85,6 +85,8 @@ class Pose:
     spacing: Mapping[str, float] = field(default_factory=lambda: {"x": 220.0, "y": 90.0})
     gap: float = 170.0  # from the focus's centre to the first row (or column) of nodes
     stack: int = 6  # nodes in a line away from the face before the next line starts beside it
+    # with drawn sizes known: the space kept between two nodes, across (x) and down (y)
+    clear: Mapping[str, float] = field(default_factory=lambda: {"x": 80.0, "y": 60.0})
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -94,6 +96,7 @@ class Pose:
             "spacing": dict(self.spacing),
             "gap": self.gap,
             "stack": self.stack,
+            "clear": dict(self.clear),
         }
 
 
@@ -141,10 +144,12 @@ def _names(where: str, v: Any) -> tuple[str, ...]:
     return tuple(v)
 
 
-def _spacing(where: str, raw: Any, default: Mapping[str, float]) -> dict[str, float]:
+def _spacing(
+    where: str, raw: Any, default: Mapping[str, float], lo: float = 10
+) -> dict[str, float]:
     if not isinstance(raw, Mapping) or set(raw) - {"x", "y"}:
         raise ComposeError(f"{where}: a table with x and y")
-    return {a: _num(f"{where}.{a}", raw.get(a, default[a]), 10, 5000) for a in ("x", "y")}
+    return {a: _num(f"{where}.{a}", raw.get(a, default[a]), lo, 5000) for a in ("x", "y")}
 
 
 def parse_pose(raw: Any) -> Pose:
@@ -170,6 +175,7 @@ def parse_pose(raw: Any) -> Pose:
         _spacing("pose.spacing", raw.get("spacing", {}), d.spacing),
         _num("pose.gap", raw.get("gap", d.gap), 20, 5000),
         _int("pose.stack", raw.get("stack", d.stack), 1, 100),
+        _spacing("pose.clear", raw.get("clear", {}), d.clear, lo=0),
     )
 
 
@@ -202,8 +208,18 @@ def parse_nest(raw: Any) -> Nest:
 
 
 # ---- pose ---------------------------------------------------------------------------------
-def pose_layout(pose: Pose, graph: Graph, order: Iterable[str] = ()) -> Composed:
-    """The focus and its connections fanned out from one face (see the module's doc)."""
+Size = Callable[[str], "tuple[float, float] | None"]
+
+
+def pose_layout(
+    pose: Pose, graph: Graph, order: Iterable[str] = (), size: Size | None = None
+) -> Composed:
+    """The focus and its connections fanned out from one face (see the module's doc).
+
+    ``size``: a node's drawn (width, height), None if not known. With sizes, ``spacing`` and
+    ``gap`` are minimums: each slot's lines are as far apart as its widest node plus
+    ``clear``, the rows as far as the tallest node plus ``clear``, and the first row clears
+    the focus."""
     ids = [i for i in dict.fromkeys([*order, *graph.nodes]) if i in graph]
     if not ids:
         return Composed()
@@ -244,25 +260,39 @@ def pose_layout(pose: Pose, graph: Graph, order: Iterable[str] = ()) -> Composed
     positions: dict[str, tuple[float, float, float]] = {focus: (0.0, 0.0, 0.0)}
     step = pose.spacing["y" if sideways else "x"]  # along the face
     across = pose.spacing["x" if sideways else "y"]  # away from it
+    gap = pose.gap
+    steps = [step] * len(slots)
+    if size is not None:
+        a = 1 if sideways else 0  # the drawn size along the face; 1 - a: away from it
+        clear_along = pose.clear["y" if sideways else "x"]
+        clear_away = pose.clear["x" if sideways else "y"]
+        drawn = {i: size(i) or (0.0, 0.0) for i in ids}
+        others = [drawn[i] for i in ids if i != focus]
+        deep = max((d[1 - a] for d in others), default=0.0)
+        across = max(across, deep + clear_away)
+        gap = max(gap, drawn[focus][1 - a] / 2 + deep / 2 + clear_away)
+        steps = [
+            max(step, max((drawn[i][a] for i in m), default=0.0) + clear_along) for _, m in slots
+        ]
     # a slot holds its nodes in lines of `stack` running away from the face, side by side
     lines = [max(math.ceil(len(m) / s), 1) for _, m in slots]
-    widths = [n * step for n in lines]
+    widths = [n * st for n, st in zip(lines, steps, strict=True)]
     extent = sum(w for (p, _), w in zip(slots, widths, strict=True) if p != OTHER) or step
-    size = extent - 0.15 * step
+    bar = extent - 0.15 * step
     sign = 1.0 if pose.face in ("top", "left") else -1.0
     at: list[float] = []
     start = -extent / 2
-    for (port, members), width, n in zip(slots, widths, lines, strict=True):
+    for (port, members), width, n, st in zip(slots, widths, lines, steps, strict=True):
         centre = start + width / 2
         start += width
         if port != OTHER:
-            at.append((centre + size / 2) / size)
+            at.append((centre + bar / 2) / bar)
         for t, i in enumerate(members):
             line, depth = divmod(t, s)
-            along = centre + (line - (n - 1) / 2) * step
-            away = sign * (pose.gap + depth * across)
+            along = centre + (line - (n - 1) / 2) * st
+            away = sign * (gap + depth * across)
             positions[i] = (away, along, 0.0) if sideways else (along, away, 0.0)
-    sizes = {focus: (None, size) if sideways else (size, None)}
+    sizes = {focus: (None, bar) if sideways else (bar, None)}
     return Composed(
         positions,
         sizes,

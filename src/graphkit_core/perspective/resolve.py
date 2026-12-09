@@ -17,7 +17,7 @@ carries the camera and the point it orbits (the target), for the renderer to pro
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -230,12 +230,14 @@ def resolve(
     overlay: Mapping[str, Mapping[str, Any]] | None = None,
     lenses: Mapping[str, Collection[str]] | None = None,
     highlight: Collection[str] = (),
+    size: Callable[[str], tuple[float, float] | None] | None = None,
 ) -> Looks:
     """Every node's and edge's look under ``perspective`` (None: the types' defaults only).
 
     ``overlay``: node id -> values seen as its properties (never written to the graph);
     ``lenses``: lens name -> member ids, for ``lens`` matches; ``highlight``: node ids drawn
-    with the highlight border."""
+    with the highlight border; ``size``: a node's drawn (width, height), which a pose uses to
+    keep its nodes apart."""
     overlay = overlay or {}
     marked = set(highlight)
     types = types or TypeRegistry()
@@ -286,7 +288,7 @@ def resolve(
     near = sorted(nodes, key=lambda i: (nodes[i].distance is None, nodes[i].distance or 0))
     if perspective is not None and (perspective.pose or perspective.nest):
         if perspective.pose is not None:
-            composed = pose_layout(perspective.pose, graph, near)
+            composed = pose_layout(perspective.pose, graph, near, size)
             if not focus and perspective.pose.focus in graph:
                 focus = (perspective.pose.focus,)  # the camera looks at the posed node
         else:

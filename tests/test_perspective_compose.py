@@ -53,6 +53,24 @@ def test_a_focus_at_the_bottom_or_sideways():
     assert right.positions["QWidget"][0] == -200
 
 
+def test_drawn_sizes_keep_the_nodes_apart():
+    drawn = {"Gui": (0.0, 70.0), "QThread": (300.0, 40.0)}  # the rest are 100 x 40
+
+    def size(i):
+        return drawn.get(i, (100.0, 40.0))
+
+    pose = Pose("Gui", "top", spacing={"x": 100, "y": 50}, gap=200)
+    c = pose_layout(pose, uses(), size=size)
+    # rows: the tallest node plus clear (60) apart; the gap was already enough
+    assert c.positions["QTimer"][1] == 200 and c.positions["QThread"][1] == 300
+    # side by side: the widest node in a slot plus clear (80), edge to edge
+    x = {i: c.positions[i][0] for i in ("QWidget", "QThread", "SoNode")}
+    assert x["QThread"] - x["QWidget"] - (150 + 50) >= 80
+    assert x["SoNode"] - x["QThread"] - (150 + 50) >= 80
+    tight = pose_layout(Pose("Gui", "top", gap=20, clear={"x": 0, "y": 10}), uses(), size=size)
+    assert tight.positions["QWidget"][1] == 35 + 20 + 10  # the first row clears the focus
+
+
 def layered() -> Graph:
     g = Graph()
     for i, layer in [("App", "1 App"), ("Gui", "2 Core"), ("Base", "2 Core"), ("Qt", None)]:
