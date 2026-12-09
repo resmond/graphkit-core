@@ -61,3 +61,28 @@ def test_bad_mutations(change, message):
     m = {"name": "a", "label": "A", "perspective": "p"} | change
     with pytest.raises(MutationError, match=message):
         parse_mutations({"mutations": [m]})
+
+
+def test_where_sees_the_id_and_label():
+    ms = parse_mutations(
+        {
+            "mutations": [
+                {
+                    "name": "coin",
+                    "label": "Coin",
+                    "perspective": "p.toml",
+                    "match": {"where": {"id": "Component:bundled:coin"}},
+                },
+                {
+                    "name": "gui",
+                    "label": "Gui",
+                    "perspective": "p.toml",
+                    "match": {"where": {"label": "Gui"}},
+                },
+            ]
+        }
+    )
+    coin = Node("Component:bundled:coin", "Component", "Coin3D", {})
+    gui = Node("Component:Gui", "Component", "Gui", {})
+    assert [o.mutation.name for o in ms.offered(coin)] == ["coin"]
+    assert [o.mutation.name for o in ms.offered(gui)] == ["gui"]

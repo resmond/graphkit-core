@@ -9,6 +9,7 @@ perspective (often a pose or a nest) with parameters filled from the node.
     label = "Called by"
     tip = "Who calls into it, by kind of call"
     match = { type = "Component", where = { kind = "bundled" } }   # which nodes offer it
+                                    # (where also sees the node's id and label)
     requires = { where = { used_by = { gt = 0 } }, why = "Nothing calls it" }  # else greyed
     perspective = "perspectives/called-by.toml"   # relative to this file, or a saved name
     params = { focus = "{id}", library = "{key}", name = "{label}" }
@@ -53,10 +54,16 @@ class Mutation:
     params: Mapping[str, Any] = field(default_factory=dict)
 
     def offered_on(self, node: Node) -> bool:
-        return (not self.types or node.type in self.types) and holds(self.where, node.properties)
+        return (not self.types or node.type in self.types) and holds(self.where, _facts(node))
 
     def available_on(self, node: Node) -> bool:
-        return holds(self.requires, node.properties)
+        return holds(self.requires, _facts(node))
+
+
+def _facts(node: Node) -> dict[str, Any]:
+    """What ``where`` sees: the node's properties, and its ``id`` and ``label`` unless it has
+    properties of those names."""
+    return {"id": node.id, "label": node.label, **node.properties}
 
 
 @dataclass(frozen=True)
