@@ -23,6 +23,7 @@ from graphkit_core.perspective.camera import (
     foreshortening,
     project,
 )
+from graphkit_core.perspective.detail import Detail, detail_lines, rolled_out
 from graphkit_core.perspective.format import (
     EDGE_CHANNELS,
     FORMS,
@@ -45,6 +46,9 @@ from graphkit_core.perspective.trail import Step, Trail
 from graphkit_core.perspective.write import camera_dict, dumps, to_dict
 
 __all__ = [
+    "Detail",
+    "detail_lines",
+    "rolled_out",
     "VIEWPOINTS",
     "Arrangement",
     "Axis",

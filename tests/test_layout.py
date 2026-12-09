@@ -1,5 +1,6 @@
 """Layered layout: properties, not exact coordinates."""
 
+import math
 import time
 
 from graphkit_core.model import layered_layout
@@ -87,3 +88,30 @@ def test_five_thousand_nodes_quickly():
     pos = layered_layout(nodes, edges, size)
     assert len(pos) == 5000
     assert time.perf_counter() - t < 2.0  # NodeGraphQt's auto-layout: 75 s for 2,000
+
+
+def test_a_long_layer_wraps_to_fill_a_wide_room():
+    nodes = ["hub"] + [f"c{i}" for i in range(18)]
+    edges = [("hub", f"c{i}") for i in range(18)]
+    tall = layered_layout(nodes, edges)
+    wide = layered_layout(nodes, edges, aspect=16 / 9)
+
+    def shape(pos):
+        xs = [x for x, _ in pos.values()]
+        ys = [y for _, y in pos.values()]
+        return (max(xs) - min(xs) + 160) / (max(ys) - min(ys) + 60)
+
+    assert shape(tall) < 0.5  # one column of 18
+    assert abs(math.log(shape(wide) / (16 / 9))) < abs(math.log(shape(tall) / (16 / 9)))
+    assert len({x for x, _ in wide.values()}) > 2  # the layer of 18 is in several columns
+    assert all(wide["hub"][0] < wide[f"c{i}"][0] for i in range(18))  # still after the hub
+    # no two nodes overlap
+    boxes = [(x, y, x + 160, y + 60) for x, y in wide.values()]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1 :]:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+
+
+def test_a_short_layer_does_not_wrap():
+    pos = layered_layout(["a", "b", "c"], [("a", "b"), ("a", "c")], aspect=16 / 9)
+    assert pos["b"][0] == pos["c"][0]
