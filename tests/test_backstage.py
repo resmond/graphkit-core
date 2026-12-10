@@ -1,7 +1,20 @@
-"""Workings (D32): the presentation chain as a graph, fields, tunings and tuning sets."""
+"""Backstage (D32): the presentation chain as a graph, fields, tunings and tuning sets."""
 
 import pytest
 
+from graphkit_core.backstage import (
+    Backstage,
+    TuningError,
+    TuningStore,
+    Why,
+    backstage_graph,
+    fields,
+    parse_input,
+    split,
+    tune,
+    value_at,
+)
+from graphkit_core.backstage.tuning import CHANNELS
 from graphkit_core.model import Edge, Graph, Node
 from graphkit_core.perspective import (
     PerspectiveError,
@@ -13,19 +26,6 @@ from graphkit_core.perspective import (
     to_dict,
 )
 from graphkit_core.perspective.format import _check_channel
-from graphkit_core.workings import (
-    TuningError,
-    TuningStore,
-    Why,
-    Workings,
-    fields,
-    parse_input,
-    split,
-    tune,
-    value_at,
-    workings_graph,
-)
-from graphkit_core.workings.tuning import CHANNELS
 
 POSED = {
     "name": "called-by",
@@ -40,8 +40,8 @@ POSED = {
 }
 
 
-def state() -> Workings:
-    return Workings(to_dict(parse(POSED)))
+def state() -> Backstage:
+    return Backstage(to_dict(parse(POSED)))
 
 
 def test_paths():
@@ -53,7 +53,7 @@ def test_paths():
 
 
 def test_the_chain_in_the_order_it_acts():
-    g = workings_graph(state(), shown=24)
+    g = backstage_graph(state(), shown=24)
     chain = ["stage:query", "stage:interest", "stage:rules", "stage:shape", "stage:camera"]
     chain = [c for c in chain if c in g] + ["stage:roll_out", "stage:steps"]
     for a, b in zip(chain, chain[1:], strict=False):
@@ -62,7 +62,7 @@ def test_the_chain_in_the_order_it_acts():
     assert g.node("stage:query").properties["args.members"] == 24
     assert g.node("stage:shape").label == "Pose: lib on the bottom"
     assert g.node("rule:1").label == "#1 edge=CALLS → style, opacity"
-    plain = workings_graph(Workings(), shown=5)
+    plain = backstage_graph(Backstage(), shown=5)
     assert plain.node("stage:shape").label == "Layered layout"
     assert "stage:rules" not in plain
 
@@ -84,7 +84,7 @@ def test_fields_carry_the_parsers_limits():
     assert query["selection.args.members"].kind == "whole"
     steps = {f.path: f.value for f in fields(s, "stage:steps")}
     assert steps == {"view.steps.out": 1000, "view.steps.move": 1000, "view.steps.in": 1000}
-    plain = {f.path for f in fields(Workings(), "stage:shape")}
+    plain = {f.path for f in fields(Backstage(), "stage:shape")}
     assert plain == {"view.layout.layer_gap", "view.layout.node_gap"}
 
 
@@ -114,7 +114,7 @@ def test_a_tuning_is_checked_whole_and_recorded():
     with pytest.raises(TuningError, match="keep_scale"):
         tune(s, "view.roll_out.keep_scale", 5.0)  # above roll_out_scale
     with pytest.raises(TuningError, match="no perspective"):
-        tune(Workings(), "pose.gap", 200)
+        tune(Backstage(), "pose.gap", 200)
 
 
 def test_view_settings_round_trip_and_limits():
@@ -143,7 +143,7 @@ def test_why_links_the_rules_that_matched():
     a = looks.nodes["a"]
     assert a.rules == (2,) and a.port == "Fields" and a.tier == "context"
     why = Why("a", "Gui/Inventor", a.rules, a.tier, a.distance, a.port, a.form)
-    wg = workings_graph(state(), why=why)
+    wg = backstage_graph(state(), why=why)
     assert wg.node("why").properties["under port"] == "Fields"
     assert {e.target for e in wg.edges.values() if e.type == "MATCHED"} == {
         "rule:2",
@@ -162,8 +162,8 @@ def test_a_tuning_set_is_saved_and_read_back(tmp_path):
     assert path.name == "coin3d-roomier.toml" and store.names() == ["coin3d-roomier"]
     back = store.load("coin3d-roomier")
     assert [t.path for t in back.tunings] == ["pose.clear.x", "view.steps.in", "pose.clear.x"]
-    assert back.workings.settings.phase_ms == (1000, 1000, 400)
-    assert parse(back.workings.perspective).pose.clear["x"] == 140
+    assert back.backstage.settings.phase_ms == (1000, 1000, 400)
+    assert parse(back.backstage.perspective).pose.clear["x"] == 140
     assert back.describe()["paths"] == {"pose.clear.x": 2, "view.steps.in": 1}
     with pytest.raises(FileExistsError):
         store.save("Coin3D, roomier", [], s)
@@ -180,7 +180,7 @@ def test_a_channel_is_added_and_taken_away():
 
 
 def test_guideposts_lead_on_and_offer_quick_settings():
-    from graphkit_core.workings import guideposts
+    from graphkit_core.backstage import guideposts
 
     s = state()
     shape = {g.label: g for g in guideposts(s, "stage:shape")}

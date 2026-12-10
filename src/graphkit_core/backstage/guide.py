@@ -1,4 +1,4 @@
-"""Guideposts: the buttons a workings window offers around the selected part (D33).
+"""Guideposts: the buttons a backstage window offers around the selected part (D33).
 
 Two kinds, as plain data a window turns into buttons:
 
@@ -16,9 +16,9 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from graphkit_core.backstage.graph import Why, backstage_graph, rule_label
+from graphkit_core.backstage.tuning import Backstage, value_at
 from graphkit_core.perspective.compose import FACES
-from graphkit_core.workings.graph import Why, rule_label, workings_graph
-from graphkit_core.workings.tuning import Workings, value_at
 
 EMPHASIS_LABELS = {
     "strong": "Strong border",
@@ -60,9 +60,9 @@ def _set(path: str, value: Any, label: str, tip: str, current: Any) -> Guidepost
     )
 
 
-def guideposts(state: Workings, part: str, why: Why | None = None) -> list[Guidepost]:
-    """The guideposts for the selected ``part`` of the workings graph."""
-    g = workings_graph(state, why)
+def guideposts(state: Backstage, part: str, why: Why | None = None) -> list[Guidepost]:
+    """The guideposts for the selected ``part`` of the backstage graph."""
+    g = backstage_graph(state, why)
     if part not in g:
         return []
     out: list[Guidepost] = []

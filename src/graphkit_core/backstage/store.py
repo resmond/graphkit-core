@@ -28,11 +28,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from graphkit_core.backstage.tuning import Backstage, Tuning, TuningError
 from graphkit_core.perspective.format import PerspectiveError, parse
 from graphkit_core.perspective.settings import SettingsError, parse_settings
 from graphkit_core.perspective.store import slug
 from graphkit_core.perspective.write import _value, dumps
-from graphkit_core.workings.tuning import Tuning, TuningError, Workings
 
 SUFFIX = ".perspective.toml"
 
@@ -42,14 +42,14 @@ class TuningSet:
     name: str
     description: str = ""
     tunings: tuple[Tuning, ...] = ()
-    workings: Workings = field(default_factory=Workings)
+    backstage: Backstage = field(default_factory=Backstage)
 
     def describe(self) -> dict[str, Any]:
         """A short form for people and models: the paths changed, in order, with how often."""
         counts: dict[str, int] = {}
         for t in self.tunings:
             counts[t.path] = counts.get(t.path, 0) + 1
-        p = self.workings.perspective
+        p = self.backstage.perspective
         return {
             "name": self.name,
             "description": self.description,
@@ -63,11 +63,11 @@ def _toml(ts: TuningSet) -> str:
     head = [f"name = {_value(ts.name)}"]
     if ts.description:
         head.append(f"description = {_value(ts.description)}")
-    p = ts.workings.perspective
+    p = ts.backstage.perspective
     if p is not None:
         head.append(f"perspective = {_value(p.get('name', ''))}")
     parts = ["\n".join(head)]
-    for section, values in ts.workings.settings.to_dict().items():
+    for section, values in ts.backstage.settings.to_dict().items():
         body = "\n".join(f"{k} = {_value(v)}" for k, v in values.items())
         parts.append(f"[view.{section}]\n{body}")
     for t in ts.tunings:
@@ -92,7 +92,7 @@ class TuningStore:
         self,
         name: str,
         tunings: Iterable[Tuning],
-        workings: Workings,
+        backstage: Backstage,
         description: str = "",
         overwrite: bool = False,
     ) -> Path:
@@ -101,11 +101,11 @@ class TuningStore:
         if path.exists() and not overwrite:
             raise FileExistsError(f"{path.name}: a tuning set of that name exists")
         self.root.mkdir(parents=True, exist_ok=True)
-        ts = TuningSet(name, description, tuple(tunings), workings)
+        ts = TuningSet(name, description, tuple(tunings), backstage)
         path.write_text(_toml(ts), encoding="utf-8")
         side = self.root / f"{slug(name)}{SUFFIX}"
-        if workings.perspective is not None:
-            side.write_text(dumps(workings.perspective), encoding="utf-8")
+        if backstage.perspective is not None:
+            side.write_text(dumps(backstage.perspective), encoding="utf-8")
         elif side.exists():
             side.unlink()
         return path
@@ -142,7 +142,7 @@ class TuningStore:
             data.get("name", name),
             data.get("description", ""),
             tunings,
-            Workings(perspective, settings),
+            Backstage(perspective, settings),
         )
 
     def entries(self) -> list[dict[str, Any]]:

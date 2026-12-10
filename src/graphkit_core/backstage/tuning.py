@@ -1,6 +1,6 @@
 """Tunings: one checked change to the view's state, by path (D32).
 
-The state a workings window tunes is ``Workings``: the perspective in use (its dict form, as
+The state a backstage window tunes is ``Backstage``: the perspective in use (its dict form, as
 ``to_dict`` gives it; None without one) and the view's settings (``ViewSettings``). A value is
 named by a path:
 
@@ -9,7 +9,7 @@ named by a path:
     selection.args.members      a named query's argument
     view.steps.move             a view setting
 
-``fields(state, part)`` lists what a part of the workings graph offers to tune, each with its
+``fields(state, part)`` lists what a part of the backstage graph offers to tune, each with its
 kind and range or choices, taken from the same limits the parsers enforce; ``tune`` sets one
 value, checks the whole state again with those parsers and returns the new state with the
 ``Tuning`` (path, before, after) that a trail records. A control cannot make an invalid state.
@@ -94,8 +94,8 @@ class TuningError(ValueError):
 
 
 @dataclass(frozen=True)
-class Workings:
-    """What a workings window shows and tunes."""
+class Backstage:
+    """What a backstage window shows and tunes."""
 
     perspective: Mapping[str, Any] | None = None  # dict form; None: no perspective in use
     settings: ViewSettings = field(default_factory=ViewSettings)
@@ -166,7 +166,7 @@ def _set(data: Any, parts: list[str | int], value: Any) -> None:
     data[parts[-1]] = value
 
 
-def value_at(state: Workings, path: str) -> Any:
+def value_at(state: Backstage, path: str) -> Any:
     parts = split(path)
     if parts[0] == "view":
         return _get(state.settings.to_dict(), parts[1:])
@@ -174,7 +174,7 @@ def value_at(state: Workings, path: str) -> Any:
 
 
 # ---- tuning -----------------------------------------------------------------------------
-def tune(state: Workings, path: str, value: Any) -> tuple[Workings, Tuning]:
+def tune(state: Backstage, path: str, value: Any) -> tuple[Backstage, Tuning]:
     """``state`` with the value at ``path`` set, checked whole; raises TuningError saying
     what is allowed there."""
     parts = split(path)
@@ -191,7 +191,7 @@ def tune(state: Workings, path: str, value: Any) -> tuple[Workings, Tuning]:
             settings = parse_settings(data)
         except SettingsError as exc:
             raise TuningError(f"view.{exc}") from None
-        new, name = Workings(state.perspective, settings), None
+        new, name = Backstage(state.perspective, settings), None
     else:
         if state.perspective is None:
             raise TuningError(f"{path}: no perspective in use")
@@ -213,7 +213,7 @@ def tune(state: Workings, path: str, value: Any) -> tuple[Workings, Tuning]:
             parse(data)
         except PerspectiveError as exc:
             raise TuningError(str(exc)) from None
-        new, name = Workings(data, state.settings), data.get("name")
+        new, name = Backstage(data, state.settings), data.get("name")
     at = datetime.now(UTC).isoformat(timespec="seconds")
     return new, Tuning(path, _plain(before), _plain(value), name, at)
 
@@ -274,8 +274,8 @@ def _arg(path: str, key: str, value: Any) -> Field:
     return Field(path, key, "text", value)
 
 
-def fields(state: Workings, part: str) -> list[Field]:
-    """What the part ``part`` of the workings graph (a node id of ``workings_graph``) offers
+def fields(state: Backstage, part: str) -> list[Field]:
+    """What the part ``part`` of the backstage graph (a node id of ``backstage_graph``) offers
     to tune, with the values in effect."""
     p = state.perspective or {}
     out: list[Field] = []
@@ -336,7 +336,7 @@ def rule_fields(k: int, rule: Mapping[str, Any]) -> list[Field]:
     return out
 
 
-def _shape_fields(state: Workings) -> list[Field]:
+def _shape_fields(state: Backstage) -> list[Field]:
     p = state.perspective or {}
     out: list[Field] = []
     if "pose" in p:

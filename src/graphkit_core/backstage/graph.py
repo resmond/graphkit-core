@@ -1,4 +1,4 @@
-"""The workings graph: the presentation chain of the view as nodes, in the order it acts (D32).
+"""The backstage graph: the presentation chain of the view as nodes, in the order it acts (D32).
 
     Query ─THEN→ Interest ─THEN→ Rules ─THEN→ Shape ─THEN→ Camera ─THEN→ Roll-out ─THEN→ Steps
                                    │HAS
@@ -18,8 +18,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from graphkit_core.backstage.tuning import Backstage
 from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry
-from graphkit_core.workings.tuning import Workings
 
 TYPES = TypeRegistry(
     [
@@ -82,7 +82,7 @@ def rule_label(k: int, rule: Mapping[str, Any]) -> str:
     return f"#{k} {what} → {sets}"
 
 
-def workings_graph(state: Workings, why: Why | None = None, shown: int | None = None) -> Graph:
+def backstage_graph(state: Backstage, why: Why | None = None, shown: int | None = None) -> Graph:
     """The presentation chain of ``state`` as a graph (see the module's doc)."""
     g = Graph()
     p = state.perspective

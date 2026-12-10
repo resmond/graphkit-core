@@ -1,6 +1,6 @@
 """The view's own settings: change steps, the layered layout's gaps, the roll-out policy (D31).
 
-They belong to the view, not to a perspective, so a workings window (D32) can show and tune
+They belong to the view, not to a perspective, so a backstage window (D32) can show and tune
 them whatever perspective is in use. The dict form is what a tuning set saves:
 
     [steps]       out = 1000, move = 1000, in = 1000      # ms each
