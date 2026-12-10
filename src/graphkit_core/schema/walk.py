@@ -14,7 +14,8 @@ label and step against what exists, so a walk that cannot match is refused with 
 Dict form::
 
     {"focus": {"label": "Function", "where": {"name": "execute"}, "limit": 10},
-     "steps": [{"relationship": "CALLS", "direction": "out", "keep": "Function", "cap": 50}]}
+     "steps": [{"relationship": "CALLS", "direction": "out", "keep": "Function", "cap": 50}],
+     "skip": ["<node id>"]}  # optional: nodes never brought in
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ class Step:
 class Walk:
     focus: Focus
     steps: tuple[Step, ...] = ()
+    skip: tuple[str, ...] = ()  # node ids never brought in, nor walked through ("exclude this")
 
     @property
     def relationships(self) -> list[str]:
@@ -77,7 +79,10 @@ class Walk:
                 d["keep"] = s.keep
             d["cap"] = s.cap
             steps.append(d)
-        return {"focus": f, "steps": steps}
+        out: dict[str, Any] = {"focus": f, "steps": steps}
+        if self.skip:
+            out["skip"] = list(self.skip)
+        return out
 
 
 def _whole(value: Any, what: str) -> int:
@@ -122,7 +127,10 @@ def parse_walk(data: Mapping[str, Any], schema: Schema | None = None) -> Walk:
         if schema is not None:
             _check_step(schema, Walk(focus, tuple(steps)), step, k)
         steps.append(step)
-    return Walk(focus, tuple(steps))
+    skip = data.get("skip") or []
+    if not isinstance(skip, list | tuple) or not all(isinstance(i, str) for i in skip):
+        raise WalkError("skip: a list of node ids")
+    return Walk(focus, tuple(steps), tuple(dict.fromkeys(skip)))
 
 
 def _names(schema: Schema) -> str:
@@ -192,6 +200,8 @@ def walk_cypher(
     skip = sorted(set(exclude))
     if skip:
         params["exclude"] = skip
+    if walk.skip:
+        params["skip"] = list(walk.skip)
 
     def ok(var: str) -> list[str]:
         out = []
@@ -199,6 +209,8 @@ def walk_cypher(
             out.append(f"{var}.project = $project")
         if skip:
             out.append(f"NOT any(l IN labels({var}) WHERE l IN $exclude)")
+        if walk.skip:
+            out.append(f"NOT elementId({var}) IN $skip")
         return out
 
     f = walk.focus
@@ -244,13 +256,15 @@ def run_walk(graph: Graph, walk: Walk, limit: int = 300) -> tuple[dict[str, int]
     """Walk ``graph`` (node types stand for labels): each node reached with its ring, how
     many each step reached before its cap, and whether ``limit`` cut the result."""
     f = walk.focus
+    skip = set(walk.skip)
     if f.ids:
-        start = [i for i in f.ids if i in graph]
+        start = [i for i in f.ids if i in graph and i not in skip]
     else:
         start = [
             n.id
             for n in graph.nodes.values()
             if (not f.label or n.type == f.label)
+            and n.id not in skip
             and all(n.properties.get(k) == v for k, v in f.where.items())
         ]
     ring: dict[str, int] = {i: 0 for i in start[: f.limit]}
@@ -260,7 +274,7 @@ def run_walk(graph: Graph, walk: Walk, limit: int = 300) -> tuple[dict[str, int]
         found: dict[str, None] = {}
         for a in current:
             for b in graph.neighbors(a, s.direction, [s.relationship]):
-                if not s.keep or graph.node(b).type == s.keep:
+                if b not in skip and (not s.keep or graph.node(b).type == s.keep):
                     found[b] = None
         reached.append(len(found))
         current = list(found)[: s.cap]

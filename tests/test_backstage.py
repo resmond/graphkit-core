@@ -374,3 +374,76 @@ def test_tuning_the_view_keeps_the_walk():
     state, _ = tune(state, "walk", {"focus": {"label": "Function"}, "steps": []})
     state, _ = tune(state, "view.steps.in", 300)
     assert state.walk is not None and state.schema is not None
+
+
+# ---- traces (D35, slice 3) ---------------------------------------------------------------
+def _walked():
+    from graphkit_core.model import Edge, Graph, Node
+    from graphkit_core.schema import parse_walk, run_walk
+
+    state = _walk_state()
+    g = Graph()
+    for f in ("f1", "f2"):
+        g.add_node(Node(f, "File", f))
+    for n in ("main", "a", "b", "c"):
+        g.add_node(Node(n, "Function", n, {"name": n}))
+    for i, (s, t) in enumerate([("main", "a"), ("main", "b"), ("a", "c")]):
+        g.add_edge(Edge(f"call{i}", "CALLS", s, t))
+    for n, f in (("main", "f1"), ("a", "f2"), ("b", "f2"), ("c", "f1")):
+        g.add_edge(Edge(f"decl:{n}", "DECLARED_IN", n, f))
+    walk = {
+        "focus": {"label": "Function", "where": {"name": "main"}},
+        "steps": [{"relationship": "CALLS"}, {"relationship": "CALLS"}],
+    }
+    state, _ = tune(state, "walk", walk)
+    rings, _, _ = run_walk(g, parse_walk(state.walk))
+    return state, g, rings
+
+
+def test_a_trace_follows_the_walk_back_to_its_focus():
+    from graphkit_core.backstage import trace, trace_graph, trace_parts
+
+    state, g, rings = _walked()
+    assert rings == {"main": 0, "a": 1, "b": 1, "c": 2}
+    why = Why("c", "c", rules=(1,), form="name")
+    t = trace(state, g, rings, "c", why)
+    assert [(s.node, s.ring, s.via) for s in t.stops] == [
+        ("main", 0, ""),
+        ("a", 1, "CALLS →"),
+        ("c", 2, "CALLS →"),
+    ]
+    assert trace_parts(t) == ["walk:focus", "walk:step:0", "walk:step:1", "rule:1"]
+    tg = trace_graph(t)
+    assert tg.edges["led:2"].properties["label"] == "CALLS →" and "trace:look" in tg
+    g.remove_edge("call0")  # the way back is no longer shown: a gap
+    gap = trace(state, g, rings, "c")
+    assert [s.gap for s in gap.stops] == [True, False, False]
+
+
+def test_a_trace_without_a_walk_starts_at_the_query():
+    from graphkit_core.backstage import trace, trace_parts
+
+    g = Graph()
+    g.add_node(Node("lib", "Component", "Coin3D"))
+    t = trace(state(), g, {}, "lib")
+    assert [s.label for s in t.stops] == ["Query: library_callers", "Coin3D"]
+    assert trace_parts(t) == ["stage:query"]
+
+
+def test_trace_guideposts_walk_from_step_on_and_exclude():
+    from graphkit_core.backstage import trace, trace_posts
+
+    state, g, rings = _walked()
+    t = trace(state, g, rings, "c")
+    last = {p.key: p for p in trace_posts(state, t, "trace:2")}
+    assert last["go:walk:step:1"].label == "Step 2 card"
+    assert last["trace:walk"].value == {"focus": {"label": "Function", "ids": ["c"]}, "steps": []}
+    assert any(k.startswith("trace:step:CALLS") for k in last)  # on from the last ring
+    middle = {p.key for p in trace_posts(state, t, "trace:1")}
+    assert not any(k.startswith("trace:step:") for k in middle)  # only from the last ring
+    assert "trace:exclude" not in {p.key for p in trace_posts(state, t, "trace:0")}  # the focus
+    state, _ = tune(state, last["trace:exclude"].path, last["trace:exclude"].value)
+    from graphkit_core.schema import parse_walk, run_walk
+
+    assert state.walk["skip"] == ["c"]
+    assert "c" not in run_walk(g, parse_walk(state.walk))[0]

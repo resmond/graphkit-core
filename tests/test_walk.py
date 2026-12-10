@@ -148,3 +148,18 @@ def test_the_cypher_for_a_walk():
     plain, p = walk_cypher(parse_walk({"focus": {"ids": ["4:x:1"]}}))
     assert plain.splitlines()[0] == "MATCH (n0) WHERE elementId(n0) IN $ids"
     assert p["ids"] == ["4:x:1"] and "[] AS reached" in plain
+
+
+def test_a_walk_skips_the_nodes_excluded():
+    from graphkit_core.schema import parse_walk, walk_cypher
+
+    w = parse_walk(
+        {
+            "focus": {"label": "Function"},
+            "steps": [{"relationship": "CALLS"}],
+            "skip": ["4:x:1", "4:x:1"],
+        }
+    )
+    assert w.skip == ("4:x:1",) and w.to_dict()["skip"] == ["4:x:1"]
+    cypher, params = walk_cypher(w)
+    assert params["skip"] == ["4:x:1"] and cypher.count("NOT elementId(") == 2  # focus, step
