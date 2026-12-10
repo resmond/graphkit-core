@@ -44,12 +44,14 @@ from graphkit_core.model import (
 
 PREVIOUS = PortSpec("previous", PortDirection.IN, multi=False)
 NEXT = PortSpec("next", PortDirection.OUT)
+RULE_STYLE = {"color": "#5a6f3a", "port_sides": "top-bottom"}
 
 TYPES = TypeRegistry(
     [
         NodeType("Stage", "Stage", style={"color": "#3d6c9e"}),
-        NodeType("FirstRule", "Rule", ports=(NEXT,), style={"color": "#5a6f3a"}),
-        NodeType("Rule", "Rule", ports=(PREVIOUS, NEXT), style={"color": "#5a6f3a"}),
+        # a column: previous on top, next at the bottom, whatever the view's direction (D37)
+        NodeType("FirstRule", "Rule", ports=(NEXT,), style=RULE_STYLE),
+        NodeType("Rule", "Rule", ports=(PREVIOUS, NEXT), style=RULE_STYLE),
         NodeType("Why", "Why", style={"color": "#9e6a1e"}),
         NodeType("Walk", "Walk", style={"color": "#2f7a74"}),
     ],
