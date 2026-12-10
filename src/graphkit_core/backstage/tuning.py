@@ -22,7 +22,7 @@ import copy
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -211,7 +211,7 @@ def tune(state: Backstage, path: str, value: Any) -> tuple[Backstage, Tuning]:
             settings = parse_settings(data)
         except SettingsError as exc:
             raise TuningError(f"view.{exc}") from None
-        new, name = Backstage(state.perspective, settings), None
+        new, name = replace(state, settings=settings), None
     else:
         if state.perspective is None:
             raise TuningError(f"{path}: no perspective in use")
@@ -233,7 +233,7 @@ def tune(state: Backstage, path: str, value: Any) -> tuple[Backstage, Tuning]:
             parse(data)
         except PerspectiveError as exc:
             raise TuningError(str(exc)) from None
-        new, name = Backstage(data, state.settings), data.get("name")
+        new, name = replace(state, perspective=data), data.get("name")
     at = datetime.now(UTC).isoformat(timespec="seconds")
     return new, Tuning(path, _plain(before), _plain(value), name, at)
 

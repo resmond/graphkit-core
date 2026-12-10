@@ -334,3 +334,43 @@ def test_edge_labels_say_counts_and_what_an_edge_says_outright():
     assert edge_label([Edge("t", "THEN", "a", "b")], types).text == ""
     said = Edge("s", "THEN", "a", "b", {"label": "CALLS → (few)"})
     assert edge_label([said]).text == "CALLS → (few)" and edge_label([said]).always
+
+
+def test_a_selected_edge_offers_walks_and_rules():
+    from graphkit_core.backstage import EdgeWhy, guideposts
+
+    calls = EdgeWhy("CALLS", "main", "a", "main", "a", "Function", "Function")
+    state = _walk_state()
+    g = backstage_graph(state, edge=calls)
+    assert g.node("edge").label == "Edge: main CALLS a" and g.node("edge").type == "Edge"
+    posts = {p.key: p for p in guideposts(state, "edge", edge=calls)}
+    walk = posts["edge:walk:from"].value
+    assert walk == {
+        "focus": {"label": "Function", "ids": ["main"]},
+        "steps": [{"relationship": "CALLS", "direction": "out"}],
+    }
+    assert posts["edge:walk:to"].value["steps"][0]["direction"] == "in"
+    assert not posts["edge:rule"].enabled  # no perspective: no rules
+    state, _ = tune(state, "walk", walk)
+    on = {p.key: p for p in guideposts(state, "edge", edge=calls)}
+    assert on["edge:walk:on:out"].value["steps"][1] == {"relationship": "CALLS", "direction": "out"}
+    nonsense = EdgeWhy("OWNS", "main", "a")  # not in the schema: no walk offered
+    assert not [k for k in (p.key for p in guideposts(state, "edge", edge=nonsense)) if "walk" in k]
+    # with a perspective: add the type's rule, then go to it, and hide the type through it
+    s = Backstage(to_dict(parse(POSED)), schema=state.schema)
+    inh = EdgeWhy("INHERITS", "a", "b")
+    add = {p.key: p for p in guideposts(s, "edge", edge=inh)}["edge:rule"]
+    s, _ = tune(s, add.path, add.value)
+    k = len(s.perspective["rules"]) - 1
+    posts = {p.key: p for p in guideposts(s, "edge", edge=inh)}
+    assert posts[f"go:rule:{k}"].select == f"rule:{k}"
+    s, _ = tune(s, posts["edge:hide"].path, posts["edge:hide"].value)
+    assert s.perspective["rules"][k]["opacity"] == 0.06
+    assert not {p.key: p for p in guideposts(s, "edge", edge=inh)}["edge:hide"].enabled
+
+
+def test_tuning_the_view_keeps_the_walk():
+    state = _walk_state()
+    state, _ = tune(state, "walk", {"focus": {"label": "Function"}, "steps": []})
+    state, _ = tune(state, "view.steps.in", 300)
+    assert state.walk is not None and state.schema is not None

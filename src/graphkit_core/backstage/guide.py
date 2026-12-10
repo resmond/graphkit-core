@@ -9,6 +9,9 @@ Two kinds, as plain data a window turns into buttons:
 - **Walk moves** (D35), also tunings: start a walk from the node selected in the view or from a
   label; from the last card, the steps the schema says lead on (each with its cardinality
   class); on a step, reverse it, keep only one label, or take it away; end the walk.
+- **Edge moves** (D37), on the Edge card of an edge selected in the main view: walk along its
+  relationship (from its source, back from its target, or on from the walk's last step when
+  it fits), the rule for its type (go to it, or add one), and hide its type.
 
 Each is offered only where it applies, and a setting already in effect is shown, not offered.
 """
@@ -19,7 +22,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from graphkit_core.backstage.graph import ARROWS, Why, backstage_graph, rule_label
+from graphkit_core.backstage.graph import ARROWS, EdgeWhy, Why, backstage_graph, rule_label
 from graphkit_core.backstage.tuning import Backstage, reach, value_at
 from graphkit_core.perspective.compose import FACES
 from graphkit_core.schema import WalkError, parse_walk, step_options
@@ -34,6 +37,7 @@ EMPHASIS_LABELS = {
 PACES = {"Brisk": (300, 400, 300), "Calm": (1000, 1000, 1000)}
 NEXT_STEPS = 5  # steps offered from the last card of a walk
 START_LABELS = 3  # labels offered to start a walk from
+HIDDEN = 0.06  # the opacity "hide this type" gives: faint, still there to find
 
 
 @dataclass(frozen=True)
@@ -66,8 +70,12 @@ def _set(path: str, value: Any, label: str, tip: str, current: Any) -> Guidepost
     )
 
 
-def guideposts(state: Backstage, part: str, why: Why | None = None) -> list[Guidepost]:
+def guideposts(
+    state: Backstage, part: str, why: Why | None = None, edge: EdgeWhy | None = None
+) -> list[Guidepost]:
     """The guideposts for the selected ``part`` of the backstage graph."""
+    if part == "edge":
+        return _edge_posts(state, edge) if edge is not None else []
     g = backstage_graph(state, why)
     if part not in g:
         return []
@@ -216,4 +224,95 @@ def _walk_posts(state: Backstage, part: str, why: Why | None, g) -> list[Guidepo
                 "walk:end", "End walk", "back to the view without a walk", path="walk", value=None
             )
         )
+    return out
+
+
+def _edge_posts(state: Backstage, edge: EdgeWhy) -> list[Guidepost]:
+    """Walk along the edge's relationship, its type's rule, hide its type (D37)."""
+    out: list[Guidepost] = []
+    t, schema = edge.type, state.schema
+
+    def walk_post(key: str, label: str, tip: str, value: dict) -> None:
+        if schema is not None and all(x.relationship != t for x in schema.steps):
+            return  # a relationship the source does not have
+        try:
+            parse_walk(value, schema)
+        except WalkError:
+            return  # the schema has no such step: not offered
+        out.append(Guidepost(key, label, tip, path="walk", value=value))
+
+    if state.walk is not None and schema is not None:
+        try:
+            walk = parse_walk(state.walk)
+        except WalkError:
+            walk = None
+        steps = list(state.walk.get("steps") or [])
+        for o in step_options(walk, schema) if walk else []:
+            if o.relationship == t:
+                walk_post(
+                    f"edge:walk:on:{o.direction}",
+                    f"+ {t} {ARROWS[o.direction]} ({o.typical})",
+                    f"the walk goes on along {t}",
+                    {
+                        **state.walk,
+                        "steps": [*steps, {"relationship": t, "direction": o.direction}],
+                    },
+                )
+    known = {x.label for x in schema.labels} if schema is not None else set()
+
+    def focus(node: str, label: str) -> dict:
+        # its label too, when the schema knows it, so the walk can offer the steps after
+        return {"label": label, "ids": [node]} if label in known else {"ids": [node]}
+
+    walk_post(
+        "edge:walk:from",
+        f"Walk {t} → from {edge.source_label}",
+        f"a walk out from {edge.source_label} along {t}",
+        {
+            "focus": focus(edge.source, edge.source_type),
+            "steps": [{"relationship": t, "direction": "out"}],
+        },
+    )
+    walk_post(
+        "edge:walk:to",
+        f"Walk {t} ← to {edge.target_label}",
+        f"a walk back from {edge.target_label} along {t}: what else leads there",
+        {
+            "focus": focus(edge.target, edge.target_type),
+            "steps": [{"relationship": t, "direction": "in"}],
+        },
+    )
+    p = state.perspective
+    if p is None:
+        tip = "rules belong to a perspective: open one first"
+        out.append(Guidepost("edge:rule", f"Rule for {t}", tip, enabled=False))
+        out.append(Guidepost("edge:hide", f"Hide {t}", tip, enabled=False))
+        return out
+    rules = list(p.get("rules") or [])
+    mine = [k for k, r in enumerate(rules) if (r.get("match") or {}).get("edge") == t]
+    if mine:
+        k = mine[-1]  # the last one has the final say
+        out.append(_go(f"rule:{k}", f"Rule #{k} for {t}", rule_label(k, rules[k])))
+    else:
+        out.append(
+            Guidepost(
+                "edge:rule",
+                f"Rule for {t}",
+                f"a rule styling every {t} edge, to tune",
+                path="rules",
+                value=[*rules, {"match": {"edge": t}, "style": "solid"}],
+            )
+        )
+    hidden = bool(mine) and rules[mine[-1]].get("opacity") == HIDDEN
+    out.append(
+        Guidepost(
+            "edge:hide",
+            f"Hide {t}",
+            f"every {t} edge faint" + (" (in effect)" if hidden else ""),
+            enabled=not hidden,
+            # its rule turns faint; with none, a rule that only does that
+            path=f"rules[{mine[-1]}].opacity" if mine else "rules",
+            value=HIDDEN if mine else [*rules, {"match": {"edge": t}, "opacity": HIDDEN}],
+        )
+    )
     return out

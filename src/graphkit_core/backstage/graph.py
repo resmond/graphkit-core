@@ -7,10 +7,11 @@
                                  │   │NEXT │    each later one overriding the earlier)
                                  └ rule #2 ┘
     Why: <node> ─MATCHED→ the stages that placed it; the rules that matched it are emphasised
+    Edge: <from> <TYPE> <to>, an edge selected in the main view (D37), for its guideposts
 
 The first rule has only a ``next`` port; each later one has ``previous`` and ``next``. A rule
 is in the Rules box because it is a rule: no edge says so. ``layout.backstage_layout`` places
-the chain, the boxes (CONTAINERS) and their members.
+the chain, the boxes and their members.
 
 With a walk in use (D35), its focus and steps take the query's place, each a card, and the
 results are shown in the plain view:
@@ -20,8 +21,8 @@ results are shown in the plain view:
 Each stage is a node whose properties are the values in effect (shown as a card); ``fields``
 (in ``tuning``) says which of them can be tuned. With ``why`` given (a node selected in the
 main view), a Why node says how that node got its look and links the rules that matched it.
-Node ids are stable (``stage:<name>``, ``rule:<k>``, ``why``) so a window can keep its layout
-across changes.
+Node ids are stable (``stage:<name>``, ``rule:<k>``, ``why``, ``edge``) so a window can keep
+its layout across changes.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ TYPES = TypeRegistry(
         NodeType("FirstRule", "Rule", ports=(NEXT,), style=RULE_STYLE),
         NodeType("Rule", "Rule", ports=(PREVIOUS, NEXT), style=RULE_STYLE),
         NodeType("Why", "Why", style={"color": "#9e6a1e"}),
+        NodeType("Edge", "Edge", ports=(), style={"color": "#9e6a1e"}),
         NodeType("Walk", "Walk", style={"color": "#2f7a74"}),
     ],
     [
@@ -76,6 +78,21 @@ class Why:
     port: str | None = None
     form: str | None = None
     rolled_out: bool = False
+
+
+@dataclass(frozen=True)
+class EdgeWhy:
+    """An edge selected in the main view (one pipe: one or more edges of one type between the
+    same two nodes), for its card and guideposts (D37)."""
+
+    type: str
+    source: str
+    target: str
+    source_label: str = ""
+    target_label: str = ""
+    source_type: str = ""
+    target_type: str = ""
+    count: int = 1
 
 
 def _short(v: Any) -> Any:
@@ -118,9 +135,11 @@ def backstage_graph(
     why: Why | None = None,
     shown: int | None = None,
     rings: Sequence[int] | None = None,
+    edge: EdgeWhy | None = None,
 ) -> Graph:
     """The presentation chain of ``state`` as a graph (see the module's doc). ``rings``: how
-    many nodes each ring of the walk's result holds."""
+    many nodes each ring of the walk's result holds; ``edge``: an edge selected in the main
+    view, shown as an Edge card whose guideposts act on it (D37)."""
     g = Graph()
     p = state.perspective
     settings = state.settings.to_dict()
@@ -188,7 +207,24 @@ def backstage_graph(
         g.add_edge(Edge(f"then:{a}>{b}", "THEN", a, b, said))
     if why is not None:
         _add_why(g, why, p)
+    if edge is not None:
+        g.add_node(Node("edge", "Edge", edge_label_text(edge), _edge_props(edge)))
     return g
+
+
+def edge_label_text(edge: EdgeWhy) -> str:
+    return f"Edge: {edge.source_label} {edge.type} {edge.target_label}"
+
+
+def _edge_props(edge: EdgeWhy) -> dict[str, Any]:
+    props: dict[str, Any] = {
+        "type": edge.type,
+        "from": f"{edge.source_label} ({edge.source_type})",
+        "to": f"{edge.target_label} ({edge.target_type})",
+    }
+    if edge.count > 1:
+        props["edges"] = edge.count
+    return props
 
 
 def walk_label(state: Backstage, part: str) -> str:
