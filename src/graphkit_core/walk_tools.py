@@ -113,7 +113,8 @@ def walk_tools(view: WalkView, by: str = BY) -> list[ToolSpec]:
         }
 
     def describe_walk(trail: int = 5) -> dict[str, Any]:
-        steps = [d for d in view.trail.describe(30) if d["op"] in ("tune", "walk")][-trail:]
+        steps = [d for d in view.trail.describe(30) if d["op"] in ("tune", "walk")]
+        steps = steps[-trail:] if trail > 0 else []
         return {
             "walk": dict(view.walk) if view.walk is not None else None,
             "ring_counts": view.ring_counts,
@@ -125,6 +126,7 @@ def walk_tools(view: WalkView, by: str = BY) -> list[ToolSpec]:
         return describe_walk()
 
     def change_walk(path: str, value: Any = None) -> dict[str, Any]:
+        path = path.removeprefix("walk").lstrip(".")  # "walk.steps[1]" means "steps[1]"
         view.tune(f"walk.{path}" if path else "walk", value, by=by)
         return describe_walk()
 
@@ -193,7 +195,15 @@ def walk_tools(view: WalkView, by: str = BY) -> list[ToolSpec]:
                 "The walk in use, the nodes in each ring of its results, and its last edits "
                 "in the trail with who made them (by: chat; none: the user).",
                 describe_walk,
-                _obj({"trail": {"type": "integer", "minimum": 0}}),
+                _obj(
+                    {
+                        "trail": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "How many of the last edits to give (default 5).",
+                        }
+                    }
+                ),
                 effect="read",
             ),
             ToolSpec(

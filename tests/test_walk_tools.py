@@ -123,9 +123,10 @@ def test_a_model_and_the_person_build_one_walk_in_one_trail(tmp_path):
     out = t["use_walk_template"]("Callees of a function", {"name": "main"})
     assert out["ring_counts"] == [1, 2]
     view.tune("walk.steps", [*view.walk["steps"], {"relationship": "CALLS"}])  # the person
-    out = t["change_walk"]("steps[1].cap", 1)  # the model again
+    out = t["change_walk"]("walk.steps[1].cap", 1)  # the model again, with "walk." kept
     assert out["ring_counts"] == [1, 2, 1]
     assert [d.get("by", "") for d in out["trail"]] == [BY, "", BY]
+    assert len(t["describe_walk"](1)["trail"]) == 1 and t["describe_walk"](0)["trail"] == []
     stops = t["trace_node"]("c")["stops"]
     assert [s["node"] for s in stops] == ["main", "a", "c"] and stops[2]["via"] == "CALLS →"
     t["save_walk_template"]("Two hops")
