@@ -2,9 +2,10 @@
 
 The person builds a walk in the backstage window; a model builds the same walk with these
 tools. Both go through the view's ``tune``, so each edit, by either, is a step of the same
-trail, marked with who made it (``by``: "" the person, ``BY`` a model). The view shows the
-results at once in the plain view, and the backstage window shows the cards, so each sees
-what the other did.
+trail, marked with who made it (``by``: "" the person, ``BY`` a model). A host that knows who
+is calling (the app's chat, or an agent through the editor link) passes ``by=""`` and sets
+the view's ``driver`` around each call instead. The view shows the results at once in the
+plain view, and the backstage window shows the cards, so each sees what the other did.
 
 - ``describe_schema``: what the source holds (labels and their counts; for one label, its
   properties and the steps that leave it, each with its cardinality class).
@@ -14,6 +15,8 @@ what the other did.
 - ``walk_templates``, ``use_walk_template``: start from a template.
 - ``save_walk_template``: keep the walk as a template (the user approves it).
 - ``trace_node``: how a node came to be shown (D35's trace).
+- ``describe_open_card``: the card the person has open in the backstage window, its values
+  and its guideposts, so a model can follow what they are looking at.
 
 ``WALK_PROMPT`` tells a model how to work with them; a host adds it to its system prompt.
 """
@@ -23,14 +26,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from graphkit_core.backstage.graph import EdgeWhy, Why, backstage_graph
+from graphkit_core.backstage.guide import guideposts
 from graphkit_core.backstage.templates import TemplateStore, bind, template_from
 from graphkit_core.backstage.trace import Trace
-from graphkit_core.backstage.tuning import Backstage, Tuning
-from graphkit_core.perspective.trail import Trail
+from graphkit_core.backstage.tuning import Backstage, Tuning, fields
+from graphkit_core.perspective.trail import CHAT, Trail
 from graphkit_core.schema import Schema
 from graphkit_core.tools import ToolSpec, grouped
 
-BY = "chat"  # how the trail marks a model's edits
+BY = CHAT  # how the trail marks a model's edits when the host does not say who is calling
 
 WALK_PROMPT = """\
 A query can be built as a walk, in tandem with the user: a focus (nodes of a label matching \
@@ -42,7 +47,9 @@ user may have changed it since you last looked. Prefer a template (walk_template
 use_walk_template) and take it further one step at a time with change_walk, checking ring \
 sizes after each; a step classed many or huge needs a keep or a small cap. Every edit by \
 either of you is in the trail with who made it. trace_node says how a node came to be shown. \
-When the walk answers the question, offer save_walk_template."""
+describe_open_card says which card the user has open in the backstage window, with its \
+values and the guideposts it offers: look there when they say "this" or "here". When the \
+walk answers the question, offer save_walk_template."""
 
 NODE_ID = {"type": "string", "description": "A node id as describe_view or describe_walk give it."}
 
@@ -53,9 +60,14 @@ class WalkView(Protocol):
     schema: Schema | None
     walk: Mapping[str, Any] | None
     walk_templates: TemplateStore | None
+    open_card: str | None  # the backstage card the person has open (None: none, or no window)
 
     @property
     def backstage(self) -> Backstage: ...
+    @property
+    def selected(self) -> list[str]: ...
+    @property
+    def selected_edges(self) -> list[str]: ...
     @property
     def ring_counts(self) -> list[int]: ...
     @property
@@ -63,6 +75,8 @@ class WalkView(Protocol):
 
     def tune(self, path: str, value: Any, by: str = "") -> Tuning: ...
     def trace(self, node_id: str) -> Trace | None: ...
+    def why(self, node_id: str) -> Why | None: ...
+    def edge_why(self, edge_ids: list[str]) -> EdgeWhy | None: ...
 
 
 def _obj(props: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -173,6 +187,52 @@ def walk_tools(view: WalkView, by: str = BY) -> list[ToolSpec]:
             "rules": list(t.why.rules) if t.why is not None else [],
         }
 
+    def describe_open_card() -> dict[str, Any]:
+        part = view.open_card
+        if not part:
+            return {"card": None, "note": "no card is open in the backstage window"}
+        state = view.backstage
+        chosen = view.selected
+        why = view.why(chosen[0]) if chosen else None
+        edge = view.edge_why(view.selected_edges) if part == "edge" else None
+        g = backstage_graph(state, why)
+        title = g.node(part).label if part in g else part
+        return {
+            "card": part,
+            "title": title,
+            "values": [
+                {
+                    k: v
+                    for k, v in (
+                        ("path", f.path),
+                        ("label", f.label),
+                        ("kind", f.kind),
+                        ("value", f.value),
+                        ("range", [f.lo, f.hi] if f.lo is not None and f.hi is not None else None),
+                        ("choices", list(f.choices) or None),
+                        ("set", None if f.set else False),
+                    )
+                    if v is not None
+                }
+                for f in fields(state, part)
+            ],
+            "guideposts": [
+                {
+                    k: v
+                    for k, v in (
+                        ("label", gp.label),
+                        ("tip", gp.tip or None),
+                        ("goes_to", gp.select),
+                        ("path", gp.path),
+                        ("value", gp.value if gp.path is not None else None),
+                        ("enabled", None if gp.enabled else False),
+                    )
+                    if v is not None
+                }
+                for gp in guideposts(state, part, why, edge)
+            ],
+        }
+
     walk_schema = {
         "description": "The walk: {focus: {label, where, ids, limit}, steps: [{relationship, "
         "direction, keep, cap}], skip: [node ids]}; left out or null, the walk ends.",
@@ -261,6 +321,16 @@ def walk_tools(view: WalkView, by: str = BY) -> list[ToolSpec]:
                 "rules that matched it.",
                 trace_node,
                 _obj({"node_id": NODE_ID}, ["node_id"]),
+                effect="read",
+            ),
+            ToolSpec(
+                "describe_open_card",
+                "The card the user has open in the backstage window (a walk's focus or step, "
+                "a stage, a rule, the selected node's Why or edge), with the values it shows "
+                "(path, kind, value, range or choices) and its guideposts: ways on (goes_to a "
+                "card) and quick settings (a path and value). Walk paths go to change_walk.",
+                describe_open_card,
+                _obj({}),
                 effect="read",
             ),
         ],

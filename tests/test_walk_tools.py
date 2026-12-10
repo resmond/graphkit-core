@@ -53,6 +53,15 @@ class FakeView:
         self.rings = {}
         self.trail = Trail()
         self.walk_templates = TemplateStore(tmp_path / "mine", [tmp_path / "shipped"])
+        self.open_card = None
+        self.selected = []
+        self.selected_edges = []
+
+    def why(self, _node_id):
+        return None
+
+    def edge_why(self, _edge_ids):
+        return None
 
     @property
     def backstage(self):
@@ -132,3 +141,25 @@ def test_a_model_and_the_person_build_one_walk_in_one_trail(tmp_path):
     t["save_walk_template"]("Two hops")
     assert "two-hops" in view.walk_templates.names()
     assert t["set_walk"]()["walk"] is None  # ended
+
+
+def test_a_model_sees_the_card_the_person_has_open(tmp_path):
+    view = FakeView(tmp_path)
+    t = tools(view)
+    assert t["describe_open_card"]()["card"] is None
+    view.tune("walk", {"focus": {"label": "Function", "where": {"name": "main"}}})
+    view.tune("walk.steps", [{"relationship": "CALLS", "direction": "out"}])
+    view.open_card = "walk:step:0"
+    card = t["describe_open_card"]()
+    assert card["card"] == "walk:step:0" and "CALLS" in card["title"]
+    values = {v["path"]: v for v in card["values"]}
+    assert values["walk.steps[0].direction"]["choices"] == ["out", "in", "both"]
+    assert any(g.get("path") == "walk.steps[0].direction" for g in card["guideposts"])
+
+
+def test_who_made_a_step_from_the_link_initiator():
+    from graphkit_core.perspective.trail import AGENT, PERSON, by_initiator
+
+    assert by_initiator("user") == PERSON and by_initiator(None) == PERSON
+    assert by_initiator("host-agent") == by_initiator("agent") == AGENT
+    assert by_initiator("someone else") == AGENT  # unknown: the cautious mark

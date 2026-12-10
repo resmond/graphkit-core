@@ -19,6 +19,16 @@ from typing import Any
 
 LIMIT = 200  # steps kept; older ones drop off
 
+# Who made a step (``Step.by``): the person at the view, a model in the app's chat, or an agent
+# from outside the app (the editor link or the MCP bridge).
+PERSON, CHAT, AGENT = "", "chat", "agent"
+BY_INITIATOR = {"user": PERSON, "agent": AGENT, "host-agent": AGENT}  # rpc.protocol's names
+
+
+def by_initiator(initiator: str | None) -> str:
+    """How the trail marks a step made by a link call from ``initiator`` (unknown: an agent)."""
+    return BY_INITIATOR.get(initiator or "user", AGENT)
+
 
 @dataclass(frozen=True)
 class Step:
@@ -27,7 +37,7 @@ class Step:
     selected: tuple[str, ...] = ()
     perspective: Mapping[str, Any] | None = None  # dict form after the step; None: no perspective
     at: str = ""  # ISO time, UTC
-    by: str = ""  # who made it: "" the person at the view; "chat" a model in tandem (D35)
+    by: str = ""  # who made it: PERSON, CHAT or AGENT (D35)
 
     def describe(self) -> dict[str, Any]:
         """A short form for people and models: what ran, on what, and what perspective held."""
