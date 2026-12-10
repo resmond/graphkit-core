@@ -106,6 +106,7 @@ class Backstage:
     settings: ViewSettings = field(default_factory=ViewSettings)
     walk: Mapping[str, Any] | None = None
     schema: Schema | None = field(default=None, compare=False)
+    templates: tuple[Any, ...] = field(default=(), compare=False)  # WalkTemplates that fit (D35)
 
 
 @dataclass(frozen=True)
@@ -197,7 +198,7 @@ def tune(state: Backstage, path: str, value: Any) -> tuple[Backstage, Tuning]:
     if parts[0] == "walk":
         walk = _tune_walk(state, parts, value)
         at = datetime.now(UTC).isoformat(timespec="seconds")
-        new = Backstage(state.perspective, state.settings, walk, state.schema)
+        new = replace(state, walk=walk)
         return new, Tuning(path, _plain(before), _plain(value), None, at)
     if parts[0] == "view":
         data = state.settings.to_dict()

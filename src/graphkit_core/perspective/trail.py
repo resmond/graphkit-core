@@ -27,10 +27,13 @@ class Step:
     selected: tuple[str, ...] = ()
     perspective: Mapping[str, Any] | None = None  # dict form after the step; None: no perspective
     at: str = ""  # ISO time, UTC
+    by: str = ""  # who made it: "" the person at the view; "chat" a model in tandem (D35)
 
     def describe(self) -> dict[str, Any]:
         """A short form for people and models: what ran, on what, and what perspective held."""
         out: dict[str, Any] = {"op": self.op, "args": dict(self.args), "at": self.at}
+        if self.by:
+            out["by"] = self.by
         if self.selected:
             out["selected"] = list(self.selected[:10]) + (
                 ["..."] if len(self.selected) > 10 else []
@@ -73,6 +76,7 @@ class Trail:
         args: Mapping[str, Any] | None = None,
         selected: Sequence[str] = (),
         perspective: Mapping[str, Any] | None = None,
+        by: str = "",
     ) -> Step:
         step = Step(
             op,
@@ -80,6 +84,7 @@ class Trail:
             tuple(selected),
             perspective,
             datetime.now(UTC).isoformat(timespec="seconds"),
+            by,
         )
         self._steps.append(step)
         del self._steps[: max(0, len(self._steps) - self.limit)]

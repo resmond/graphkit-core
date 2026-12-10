@@ -12,6 +12,14 @@ from graphkit_core.backstage.graph import TYPES, EdgeWhy, Why, backstage_graph, 
 from graphkit_core.backstage.guide import Guidepost, guideposts
 from graphkit_core.backstage.layout import STAGING, STAGING_TITLE, Placed, backstage_layout
 from graphkit_core.backstage.store import TuningSet, TuningStore
+from graphkit_core.backstage.templates import (
+    Param,
+    TemplateError,
+    TemplateStore,
+    WalkTemplate,
+    bind,
+    template_from,
+)
 from graphkit_core.backstage.trace import (
     TRACE_TYPES,
     Stop,
@@ -45,6 +53,12 @@ __all__ = [
     "backstage_layout",
     "EdgeWhy",
     "Field",
+    "Param",
+    "TemplateError",
+    "TemplateStore",
+    "WalkTemplate",
+    "bind",
+    "template_from",
     "Guidepost",
     "Tuning",
     "TuningError",

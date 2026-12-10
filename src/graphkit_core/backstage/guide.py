@@ -6,9 +6,10 @@ Two kinds, as plain data a window turns into buttons:
   stage, the rule a Why card names; choosing one selects that part.
 - **Quick settings** (``path`` and ``value``), where a few choices say most: a rule's emphasis,
   the face a pose puts its focus on, the pace of the change steps. Choosing one is a tuning.
-- **Walk moves** (D35), also tunings: start a walk from the node selected in the view or from a
-  label; from the last card, the steps the schema says lead on (each with its cardinality
-  class); on a step, reverse it, keep only one label, or take it away; end the walk.
+- **Walk moves** (D35), also tunings: start a walk from a template, from the node selected in
+  the view or from a label; from the last card, the steps the schema says lead on (each with
+  its cardinality class); on a step, reverse it, keep only one label, or take it away; end
+  the walk.
 - **Edge moves** (D37), on the Edge card of an edge selected in the main view: walk along its
   relationship (from its source, back from its target, or on from the walk's last step when
   it fits), the rule for its type (go to it, or add one), and hide its type.
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from graphkit_core.backstage.graph import ARROWS, EdgeWhy, Why, backstage_graph, rule_label
+from graphkit_core.backstage.templates import TemplateError, bind
 from graphkit_core.backstage.tuning import Backstage, reach, value_at
 from graphkit_core.perspective.compose import FACES
 from graphkit_core.schema import WalkError, parse_walk, step_options
@@ -37,6 +39,7 @@ EMPHASIS_LABELS = {
 PACES = {"Brisk": (300, 400, 300), "Calm": (1000, 1000, 1000)}
 NEXT_STEPS = 5  # steps offered from the last card of a walk
 START_LABELS = 3  # labels offered to start a walk from
+TEMPLATES = 4  # templates offered to start a walk from (those that fit the schema)
 HIDDEN = 0.06  # the opacity "hide this type" gives: faint, still there to find
 
 
@@ -138,6 +141,20 @@ def _walk_posts(state: Backstage, part: str, why: Why | None, g) -> list[Guidepo
     out: list[Guidepost] = []
     schema = state.schema
     if part == "stage:query" and state.walk is None:
+        for t in state.templates[:TEMPLATES]:  # a walk most often starts from a template
+            try:
+                walk = bind(t, schema=schema)
+            except TemplateError:
+                continue
+            out.append(
+                Guidepost(
+                    f"walk:template:{t.name}",
+                    f"Template: {t.name}",
+                    t.description or "a walk from this template, then taken further",
+                    path="walk",
+                    value=walk,
+                )
+            )
         if why is not None:
             start = {"focus": {"ids": [why.node]}, "steps": []}
             out.append(
