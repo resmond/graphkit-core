@@ -56,8 +56,8 @@ TYPES = TypeRegistry(
         NodeType("Walk", "Walk", style={"color": "#2f7a74"}),
     ],
     [
-        EdgeType("THEN", "then", style={"color": "#7a8ea8"}),
-        EdgeType("NEXT", "next", style={"color": "#8fa36a"}),
+        EdgeType("THEN", "then", style={"color": "#7a8ea8", "label": "never"}),
+        EdgeType("NEXT", "next", style={"color": "#8fa36a", "label": "never"}),
         EdgeType("MATCHED", "matched", style={"color": "#ffb000"}),
     ],
 )
@@ -184,7 +184,8 @@ def backstage_graph(
     stage("roll_out", "Roll-out", {**note, **settings["roll_out"]})
     stage("steps", "Change steps", {f"{k} ms": v for k, v in settings["steps"].items()})
     for a, b in zip(chain, chain[1:], strict=False):
-        g.add_edge(Edge(f"then:{a}>{b}", "THEN", a, b))
+        said = {"label": _step_says(state, b)} if b.startswith("walk:step:") else {}
+        g.add_edge(Edge(f"then:{a}>{b}", "THEN", a, b, said))
     if why is not None:
         _add_why(g, why, p)
     return g
@@ -204,6 +205,16 @@ def walk_label(state: Backstage, part: str) -> str:
     s = (w.get("steps") or [])[k]
     keep = f" {s['keep']}" if s.get("keep") else ""
     return f"Step {k + 1}: {s['relationship']} {ARROWS[s.get('direction', 'out')]}{keep}"
+
+
+def _step_says(state: Backstage, part: str) -> str:
+    """The label on the edge into a walk step (always shown, D37): its relationship, way
+    and cardinality class, ``CALLS → (few)``."""
+    k = int(part.rsplit(":", 1)[1])
+    s = ((state.walk or {}).get("steps") or [])[k]
+    stats = step_stats(state, k)
+    typical = f" ({stats.typical})" if stats is not None else ""
+    return f"{s['relationship']} {ARROWS[s.get('direction', 'out')]}{typical}"
 
 
 def _walk_cards(g: Graph, state: Backstage, rings: Sequence[int] | None) -> list[str]:

@@ -274,6 +274,7 @@ def test_a_walk_starts_grows_and_ends_by_guideposts():
     g = backstage_graph(state)
     step = g.node("walk:step:0")
     assert step.label == "Step 1: CALLS →" and step.properties["fan-out"].startswith("few")
+    assert g.edges["then:walk:focus>walk:step:0"].properties["label"] == "CALLS → (few)"
     post = {p.label: p for p in guideposts(state, "walk:step:0")}
     assert "Reverse" in post and "− Step" in post
     state, _ = tune(state, post["Reverse"].path, post["Reverse"].value)
@@ -315,3 +316,21 @@ def test_changing_a_step_keeps_the_walk_valid():
     assert [s["relationship"] for s in state.walk["steps"]] == ["DECLARED_IN"]
     with pytest.raises(TuningError, match="no walk in use"):
         tune(_walk_state(), "walk.focus.limit", 5)
+
+
+def test_edge_labels_say_counts_and_what_an_edge_says_outright():
+    from graphkit_core.model import EdgeType, TypeRegistry, edge_label
+
+    types = TypeRegistry()
+    types.add_edge_type(EdgeType("CALLS", "calls"))
+    types.add_edge_type(EdgeType("NEXT", "next", style={"label": "always"}))
+    calls = [Edge(f"c{k}", "CALLS", "a", "b") for k in range(3)]
+    assert edge_label(calls[:1], types).text == "calls" and not edge_label(calls[:1], types).always
+    assert (edge_label(calls, types).text, edge_label(calls, types).always) == ("×3 calls", True)
+    mixed = [calls[0], Edge("n", "NEXT", "a", "b")]
+    assert edge_label(mixed, types).text == "×2"
+    assert edge_label([Edge("n", "NEXT", "a", "b")], types).always
+    types.add_edge_type(EdgeType("THEN", "then", style={"label": "never"}))
+    assert edge_label([Edge("t", "THEN", "a", "b")], types).text == ""
+    said = Edge("s", "THEN", "a", "b", {"label": "CALLS → (few)"})
+    assert edge_label([said]).text == "CALLS → (few)" and edge_label([said]).always

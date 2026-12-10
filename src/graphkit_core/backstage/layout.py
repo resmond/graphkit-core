@@ -23,6 +23,7 @@ from graphkit_core.perspective.compose import Box
 STAGING = ("stage:shape", "stage:camera", "stage:roll_out", "stage:steps")
 STAGING_TITLE = "Staging"  # a working name (D36): the owner chooses
 GAP = 70.0  # between the parts of the chain
+SAID_GAP = 150.0  # before a part whose incoming edge says something (a walk step, D37)
 INNER_GAP = 26.0  # between the cards in a box
 PAD = 16.0  # inside a box, around its cards
 TITLE = 30.0  # a titled box's heading
@@ -83,8 +84,11 @@ def backstage_layout(graph: Graph, size: Size) -> Placed:
         _measure(u, size)
     positions: dict[str, tuple[float, float]] = {}
     boxes: list[Box] = []
+    said = {e.target for e in graph.edges.values() if e.type == "THEN" and "label" in e.properties}
     x = 0.0
-    for u in units:
+    for k, u in enumerate(units):
+        if k and (u.head or u.members[0]) in said:
+            x += SAID_GAP - GAP
         _place(u, x, 0.0, positions, boxes)
         x += u.w + GAP
     below = max((u.h for u in units), default=0.0) + GAP

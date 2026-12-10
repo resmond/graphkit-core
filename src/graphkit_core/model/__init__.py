@@ -1,6 +1,7 @@
 """Pure-Python graph model: no Qt, no NodeGraphQt (import-linter enforces it)."""
 
 from graphkit_core.model.graph import Direction, Edge, Graph, GraphChange, Node, Subgraph
+from graphkit_core.model.labels import SHOW_AT_SCALE, EdgeLabel, edge_label
 from graphkit_core.model.layout import layered_layout, ranks
 from graphkit_core.model.types import (
     DEFAULT_PORTS,
@@ -14,9 +15,11 @@ from graphkit_core.model.types import (
 
 __all__ = [
     "DEFAULT_PORTS",
+    "SHOW_AT_SCALE",
     "UNKNOWN",
     "Direction",
     "Edge",
+    "EdgeLabel",
     "EdgeType",
     "Graph",
     "GraphChange",
@@ -26,6 +29,7 @@ __all__ = [
     "PortSpec",
     "Subgraph",
     "TypeRegistry",
+    "edge_label",
     "layered_layout",
     "ranks",
 ]
