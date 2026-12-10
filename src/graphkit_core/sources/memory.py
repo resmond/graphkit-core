@@ -35,6 +35,12 @@ class InMemorySource:
     def describe(self) -> SourceDescription:
         return self._description
 
+    def probe(self):
+        """The schema of the graph held (qt-graphkit D35): its types, counted."""
+        from graphkit_core.schema import probe_graph
+
+        return probe_graph(self.graph, self._description.name)
+
     def query(self, q: GraphQuery) -> Subgraph:
         if q.named is not None:
             raise NotSupported(f"source {self._description.name!r} has no named queries")

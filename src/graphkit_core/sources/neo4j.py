@@ -350,6 +350,22 @@ class Neo4jSource:
         rows = self._run(self.mapping.text.revision, project=project)
         return str(rows[0]["rev"]) if rows and rows[0]["rev"] else None
 
+    def probe(self, sample: int | None = None):
+        """The schema of the database (qt-graphkit D35), for the defaults' project: labels,
+        relationships, fan-out and property values, counted (property values over a sample).
+        It reads the whole database once, so run it after a load and keep the result
+        (``SchemaStore``)."""
+        from graphkit_core.schema import SAMPLE, probe_cypher
+
+        return probe_cypher(
+            lambda cypher, **params: [dict(r) for r in self._run(cypher, **params)],
+            self.mapping.name,
+            project=str(self.defaults.get("project", "")),
+            exclude=self.mapping.exclude_labels,
+            sample=sample or SAMPLE,
+            revision=self.revision() or "",
+        )
+
     def text_rows(self, spec: TableSpec, key: str) -> list[dict[str, Any]]:
         """A text table's rows for a node key (read only; defaults such as project passed)."""
         return [dict(r) for r in self._run(spec.query, **{**self.defaults, "key": key})]

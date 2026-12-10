@@ -87,6 +87,20 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "The schema graph and probes know only the model"
+type = "forbidden"
+source_modules = ["graphkit_core.schema"]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.perspective",
+    "graphkit_core.backstage",
+    "graphkit_core.tools",
+    "graphkit_core.work_items",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
 name = "Sources know the model, not the stores, tools or the link"
 type = "forbidden"
 source_modules = ["graphkit_core.sources"]
