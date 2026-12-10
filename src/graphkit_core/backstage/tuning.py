@@ -121,6 +121,12 @@ class Field:
     set: bool = True  # False: a rule's channel it does not set yet (it can be added)
 
     @property
+    def slider(self) -> bool:
+        """Whether a slider helps: a measure with a range (spacing, gap, scale, opacity, yaw).
+        A whole number (a count, a limit, a weight, milliseconds) is typed or stepped."""
+        return self.kind == "number" and self.lo is not None and self.hi is not None
+
+    @property
     def step(self) -> float:
         """A sensible step for a control: whole numbers 1, small ranges a hundredth."""
         if self.kind == "whole":

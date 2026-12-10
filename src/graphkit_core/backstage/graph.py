@@ -1,9 +1,16 @@
 """The backstage graph: the presentation chain of the view as nodes, in the order it acts (D32).
 
     Query ─THEN→ Interest ─THEN→ Rules ─THEN→ Shape ─THEN→ Camera ─THEN→ Roll-out ─THEN→ Steps
-                                   │HAS
-                                   ├→ rule #0, rule #1, ...
-    Why: <node> ─MATCHED→ the rules that set its look
+                                 ┌ rule #0 ┐   └──────────── Staging ─────────────┘
+                                 │   │NEXT │
+                                 │ rule #1 │   (the rules inside the Rules card's box,
+                                 │   │NEXT │    each later one overriding the earlier)
+                                 └ rule #2 ┘
+    Why: <node> ─MATCHED→ the stages that placed it; the rules that matched it are emphasised
+
+The first rule has only a ``next`` port; each later one has ``previous`` and ``next``. A rule
+is in the Rules box because it is a rule: no edge says so. ``layout.backstage_layout`` places
+the chain, the boxes (CONTAINERS) and their members.
 
 With a walk in use (D35), its focus and steps take the query's place, each a card, and the
 results are shown in the plain view:
@@ -24,18 +31,31 @@ from dataclasses import dataclass
 from typing import Any
 
 from graphkit_core.backstage.tuning import Backstage, fan_out_text, step_stats
-from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry
+from graphkit_core.model import (
+    Edge,
+    EdgeType,
+    Graph,
+    Node,
+    NodeType,
+    PortDirection,
+    PortSpec,
+    TypeRegistry,
+)
+
+PREVIOUS = PortSpec("previous", PortDirection.IN, multi=False)
+NEXT = PortSpec("next", PortDirection.OUT)
 
 TYPES = TypeRegistry(
     [
         NodeType("Stage", "Stage", style={"color": "#3d6c9e"}),
-        NodeType("Rule", "Rule", style={"color": "#5a6f3a"}),
+        NodeType("FirstRule", "Rule", ports=(NEXT,), style={"color": "#5a6f3a"}),
+        NodeType("Rule", "Rule", ports=(PREVIOUS, NEXT), style={"color": "#5a6f3a"}),
         NodeType("Why", "Why", style={"color": "#9e6a1e"}),
         NodeType("Walk", "Walk", style={"color": "#2f7a74"}),
     ],
     [
         EdgeType("THEN", "then", style={"color": "#7a8ea8"}),
-        EdgeType("HAS", "has", style={"color": "#6f7f5a", "style": "dotted"}),
+        EdgeType("NEXT", "next", style={"color": "#8fa36a"}),
         EdgeType("MATCHED", "matched", style={"color": "#ffb000"}),
     ],
 )
@@ -133,8 +153,19 @@ def backstage_graph(
             stage("rules", f"Rules ({len(rules)})", {"later rules": "override earlier ones"})
             for k, r in enumerate(rules):
                 props = {c: _short(v) for c, v in r.items() if c != "match"}
-                g.add_node(Node(f"rule:{k}", "Rule", rule_label(k, r), props))
-                g.add_edge(Edge(f"has:{k}", "HAS", "stage:rules", f"rule:{k}"))
+                kind = "FirstRule" if k == 0 else "Rule"
+                g.add_node(Node(f"rule:{k}", kind, rule_label(k, r), props))
+                if k:
+                    g.add_edge(
+                        Edge(
+                            f"next:{k - 1}",
+                            "NEXT",
+                            f"rule:{k - 1}",
+                            f"rule:{k}",
+                            source_port="next",
+                            target_port="previous",
+                        )
+                    )
     shape = next((s for s in ("pose", "nest", "arrangement") if p and s in p), None)
     if shape == "pose":
         pose = p["pose"]
@@ -218,10 +249,6 @@ def _add_why(g: Graph, why: Why, p: Mapping[str, Any] | None) -> None:
     if why.rolled_out:
         props["rolled out"] = True
     g.add_node(Node("why", "Why", f"Why: {why.label}", props))
-    rules: Sequence[Any] = (p or {}).get("rules") or []
-    for k in why.rules:
-        if 0 <= k < len(rules):
-            g.add_edge(Edge(f"matched:{k}", "MATCHED", "why", f"rule:{k}"))
     if why.port and "stage:shape" in g:
         g.add_edge(Edge("matched:shape", "MATCHED", "why", "stage:shape"))
     if why.tier and "stage:interest" in g:

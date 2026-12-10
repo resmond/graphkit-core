@@ -10,6 +10,7 @@ backstage window (qt-graphkit) only shows the graph and offers the fields as con
 
 from graphkit_core.backstage.graph import TYPES, Why, backstage_graph, rule_label
 from graphkit_core.backstage.guide import Guidepost, guideposts
+from graphkit_core.backstage.layout import STAGING, STAGING_TITLE, Placed, backstage_layout
 from graphkit_core.backstage.store import TuningSet, TuningStore
 from graphkit_core.backstage.tuning import (
     KINDS,
@@ -27,7 +28,11 @@ from graphkit_core.backstage.tuning import (
 
 __all__ = [
     "KINDS",
+    "STAGING",
+    "STAGING_TITLE",
     "TYPES",
+    "Placed",
+    "backstage_layout",
     "Field",
     "Guidepost",
     "Tuning",

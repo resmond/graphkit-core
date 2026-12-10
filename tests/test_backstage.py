@@ -3,11 +3,13 @@
 import pytest
 
 from graphkit_core.backstage import (
+    STAGING_TITLE,
     Backstage,
     TuningError,
     TuningStore,
     Why,
     backstage_graph,
+    backstage_layout,
     fields,
     parse_input,
     split,
@@ -73,6 +75,7 @@ def test_fields_carry_the_parsers_limits():
     assert shape["pose.face"].choices == ("top", "bottom", "left", "right")
     assert (shape["pose.gap"].lo, shape["pose.gap"].hi) == (20, 5000)
     assert shape["pose.stack"].kind == "whole"
+    assert shape["pose.gap"].slider and not shape["pose.stack"].slider  # stepped, not slid
     rule = {f.path: f for f in fields(s, "rule:1")}  # an edge rule: its three channels
     assert set(rule) == {"rules[1].color", "rules[1].style", "rules[1].opacity"}
     assert rule["rules[1].style"].set and not rule["rules[1].color"].set
@@ -145,11 +148,44 @@ def test_why_links_the_rules_that_matched():
     why = Why("a", "Gui/Inventor", a.rules, a.tier, a.distance, a.port, a.form)
     wg = backstage_graph(state(), why=why)
     assert wg.node("why").properties["under port"] == "Fields"
+    assert wg.node("why").properties["rules"] == "#2"  # emphasised by the window, no edge
     assert {e.target for e in wg.edges.values() if e.type == "MATCHED"} == {
-        "rule:2",
         "stage:shape",
         "stage:interest",
     }
+
+
+def test_rules_are_a_chain_with_ports():
+    g = backstage_graph(state())
+    assert g.node("rule:0").type == "FirstRule"
+    assert {g.node(f"rule:{k}").type for k in (1, 2)} == {"Rule"}
+    nexts = sorted((e.source, e.target) for e in g.edges.values() if e.type == "NEXT")
+    assert nexts == [("rule:0", "rule:1"), ("rule:1", "rule:2")]
+    e = g.edges["next:0"]
+    assert (e.source_port, e.target_port) == ("next", "previous")
+    assert not [e for e in g.edges.values() if e.target.startswith("rule:") and e.type != "NEXT"]
+
+
+def test_the_layout_boxes_rules_and_staging():
+    g = backstage_graph(state(), shown=24)
+    placed = backstage_layout(g, lambda n: (100.0, 40.0))
+    assert set(placed.positions) == set(g.nodes)
+    rules_box = next(b for b in placed.boxes if b.node == "stage:rules")
+    staging = next(b for b in placed.boxes if b.title == STAGING_TITLE)
+    inside = lambda n, b: (  # noqa: E731
+        b.x0 <= placed.positions[n][0]
+        and placed.positions[n][0] + 100 <= b.x1
+        and b.y0 <= placed.positions[n][1]
+        and placed.positions[n][1] + 40 <= b.y1
+    )
+    for n in ("stage:rules", "rule:0", "rule:1", "rule:2"):
+        assert inside(n, rules_box)
+    ys = [placed.positions[f"rule:{k}"][1] for k in range(3)]
+    assert ys == sorted(ys) and len(set(ys)) == 3  # top-down, in order
+    for n in ("stage:shape", "stage:camera", "stage:roll_out", "stage:steps"):
+        if n in g:
+            assert inside(n, staging)
+    assert rules_box.x1 < staging.x0  # the chain runs left to right
 
 
 def test_a_tuning_set_is_saved_and_read_back(tmp_path):
