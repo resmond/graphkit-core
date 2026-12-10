@@ -5,6 +5,11 @@
                                    ├→ rule #0, rule #1, ...
     Why: <node> ─MATCHED→ the rules that set its look
 
+With a walk in use (D35), its focus and steps take the query's place, each a card, and the
+results are shown in the plain view:
+
+    Focus ─THEN→ Step 1 ─THEN→ Step 2 ─THEN→ Shape ─THEN→ Roll-out ─THEN→ Steps
+
 Each stage is a node whose properties are the values in effect (shown as a card); ``fields``
 (in ``tuning``) says which of them can be tuned. With ``why`` given (a node selected in the
 main view), a Why node says how that node got its look and links the rules that matched it.
@@ -18,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from graphkit_core.backstage.tuning import Backstage
+from graphkit_core.backstage.tuning import Backstage, fan_out_text, step_stats
 from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry
 
 TYPES = TypeRegistry(
@@ -26,6 +31,7 @@ TYPES = TypeRegistry(
         NodeType("Stage", "Stage", style={"color": "#3d6c9e"}),
         NodeType("Rule", "Rule", style={"color": "#5a6f3a"}),
         NodeType("Why", "Why", style={"color": "#9e6a1e"}),
+        NodeType("Walk", "Walk", style={"color": "#2f7a74"}),
     ],
     [
         EdgeType("THEN", "then", style={"color": "#7a8ea8"}),
@@ -82,8 +88,17 @@ def rule_label(k: int, rule: Mapping[str, Any]) -> str:
     return f"#{k} {what} → {sets}"
 
 
-def backstage_graph(state: Backstage, why: Why | None = None, shown: int | None = None) -> Graph:
-    """The presentation chain of ``state`` as a graph (see the module's doc)."""
+ARROWS = {"out": "→", "in": "←", "both": "↔"}
+
+
+def backstage_graph(
+    state: Backstage,
+    why: Why | None = None,
+    shown: int | None = None,
+    rings: Sequence[int] | None = None,
+) -> Graph:
+    """The presentation chain of ``state`` as a graph (see the module's doc). ``rings``: how
+    many nodes each ring of the walk's result holds."""
     g = Graph()
     p = state.perspective
     settings = state.settings.to_dict()
@@ -93,7 +108,9 @@ def backstage_graph(state: Backstage, why: Why | None = None, shown: int | None 
         g.add_node(Node(f"stage:{name}", "Stage", label, dict(props)))
         chain.append(f"stage:{name}")
 
-    if p is None:
+    if state.walk is not None:
+        chain += _walk_cards(g, state, rings)
+    elif p is None:
         stage("query", "No perspective", {"shown": shown} if shown is not None else {})
     else:
         sel = p.get("selection") or {}
@@ -138,6 +155,53 @@ def backstage_graph(state: Backstage, why: Why | None = None, shown: int | None 
     if why is not None:
         _add_why(g, why, p)
     return g
+
+
+def walk_label(state: Backstage, part: str) -> str:
+    """A walk card's title: ``Focus: Function name=execute``, ``Step 1: CALLS →``."""
+    w = state.walk or {}
+    if part == "walk:focus":
+        f = w.get("focus") or {}
+        where = " ".join(f"{k}={_short(v)}" for k, v in (f.get("where") or {}).items())
+        if f.get("ids") and not f.get("label"):
+            n = len(f["ids"])
+            return f"Focus: {n} chosen node" + ("s" if n > 1 else "")
+        return f"Focus: {f.get('label', '')} {where}".rstrip()
+    k = int(part.rsplit(":", 1)[1])
+    s = (w.get("steps") or [])[k]
+    keep = f" {s['keep']}" if s.get("keep") else ""
+    return f"Step {k + 1}: {s['relationship']} {ARROWS[s.get('direction', 'out')]}{keep}"
+
+
+def _walk_cards(g: Graph, state: Backstage, rings: Sequence[int] | None) -> list[str]:
+    w = state.walk or {}
+    f = w.get("focus") or {}
+    counts = list(rings or ())
+
+    def ring(k: int) -> dict[str, Any]:
+        return {"nodes": counts[k]} if k < len(counts) else {}
+
+    props: dict[str, Any] = {}
+    if f.get("label"):
+        props["label"] = f["label"]
+    props |= {f"where {k}": _short(v) for k, v in (f.get("where") or {}).items()}
+    props["limit"] = f.get("limit", 10)
+    g.add_node(Node("walk:focus", "Walk", walk_label(state, "walk:focus"), props | ring(0)))
+    out = ["walk:focus"]
+    for k, s in enumerate(w.get("steps") or []):
+        part = f"walk:step:{k}"
+        props = {"cap": s.get("cap", 50)}
+        stats = step_stats(state, k)
+        if stats is not None:
+            props["fan-out"] = fan_out_text(stats)
+            props["reaches"] = _short(
+                ", ".join(
+                    f"{t} {n:,}" for t, n in sorted(stats.targets.items(), key=lambda x: -x[1])
+                )
+            )
+        g.add_node(Node(part, "Walk", walk_label(state, part), props | ring(k + 1)))
+        out.append(part)
+    return out
 
 
 def _add_why(g: Graph, why: Why, p: Mapping[str, Any] | None) -> None:

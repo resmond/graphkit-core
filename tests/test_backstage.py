@@ -200,3 +200,82 @@ def test_settings_saved_before_the_rename_still_load():
     from graphkit_core.perspective.settings import parse_settings
 
     assert parse_settings({"layout": {"layer_gap": 220}}).rank_gap == 220  # D34: now rank_gap
+
+
+# ---- walks in the backstage (D35) -------------------------------------------------------
+def _walk_state():
+    from graphkit_core.model import Edge, Graph, Node
+    from graphkit_core.schema import probe_graph
+
+    g = Graph()
+    for f in ("f1", "f2"):
+        g.add_node(Node(f, "File", f))
+    for n in ("main", "a", "b", "c"):
+        g.add_node(Node(n, "Function", n, {"name": n}))
+    for i, (s, t) in enumerate([("main", "a"), ("main", "b"), ("a", "c")]):
+        g.add_edge(Edge(f"call{i}", "CALLS", s, t))
+    for n, f in (("main", "f1"), ("a", "f2"), ("b", "f2"), ("c", "f1")):
+        g.add_edge(Edge(f"decl:{n}", "DECLARED_IN", n, f))
+    return Backstage(schema=probe_graph(g))
+
+
+def test_a_walk_starts_grows_and_ends_by_guideposts():
+    from graphkit_core.backstage import guideposts
+
+    state = _walk_state()
+    posts = {p.label: p for p in guideposts(state, "stage:query")}
+    assert "Walk: Function" in posts and "Walk: File" in posts
+    state, t = tune(state, "walk", posts["Walk: Function"].value)
+    assert t.path == "walk" and state.walk["focus"] == {"label": "Function", "limit": 10}
+    g = backstage_graph(state, rings=[4])
+    assert g.node("walk:focus").label == "Focus: Function"
+    assert g.node("walk:focus").properties["nodes"] == 4
+    assert next(e.target for e in g.edges.values() if e.source == "walk:focus") == "stage:shape"
+    nexts = {p.label: p for p in guideposts(state, "walk:focus") if p.key.startswith("walk:add:")}
+    assert list(nexts)[0] == "+ DECLARED_IN → (one)"  # busiest first: every Function has one
+    calls = nexts["+ CALLS → (few)"]  # main calls two
+    state, _ = tune(state, calls.path, calls.value)
+    g = backstage_graph(state)
+    step = g.node("walk:step:0")
+    assert step.label == "Step 1: CALLS →" and step.properties["fan-out"].startswith("few")
+    post = {p.label: p for p in guideposts(state, "walk:step:0")}
+    assert "Reverse" in post and "− Step" in post
+    state, _ = tune(state, post["Reverse"].path, post["Reverse"].value)
+    assert state.walk["steps"][0]["direction"] == "in"
+    state, _ = tune(state, post["− Step"].path, post["− Step"].value)
+    assert state.walk["steps"] == []
+    end = next(p for p in guideposts(state, "walk:focus") if p.key == "walk:end")
+    state, _ = tune(state, end.path, end.value)
+    assert state.walk is None
+
+
+def test_a_walks_cards_offer_what_the_schema_allows():
+    state = _walk_state()
+    state, _ = tune(state, "walk", {"focus": {"label": "Function"}, "steps": []})
+    focus = {f.path: f for f in fields(state, "walk:focus")}
+    assert focus["walk.focus.label"].choices == ("Function", "File")  # most nodes first
+    assert not focus["walk.focus.where.name"].set  # a property that can be added
+    state, _ = tune(state, "walk.focus.where.name", "main")
+    assert fields(state, "walk:focus")[1].path == "walk.focus.where.name"
+    state, _ = tune(state, "walk.steps", [{"relationship": "DECLARED_IN"}])
+    step = {f.path: f for f in fields(state, "walk:step:0")}
+    assert step["walk.steps[0].relationship"].choices == ("DECLARED_IN", "CALLS")
+    assert step["walk.steps[0].relationship"].help.startswith("one")  # each has one file
+    assert step["walk.steps[0].direction"].choices == ("out", "in", "both")
+    with pytest.raises(TuningError, match="DECLARED_IN goes out from here"):
+        tune(state, "walk.steps[0].direction", "in")
+
+
+def test_changing_a_step_keeps_the_walk_valid():
+    state = _walk_state()
+    walk = {
+        "focus": {"label": "Function"},
+        "steps": [{"relationship": "CALLS"}, {"relationship": "DECLARED_IN"}],
+    }
+    state, _ = tune(state, "walk", walk)
+    # from Function, DECLARED_IN leads to File; nothing leaves File by DECLARED_IN outwards,
+    # so the later step that no longer fits is dropped
+    state, _ = tune(state, "walk.steps[0].relationship", "DECLARED_IN")
+    assert [s["relationship"] for s in state.walk["steps"]] == ["DECLARED_IN"]
+    with pytest.raises(TuningError, match="no walk in use"):
+        tune(_walk_state(), "walk.focus.limit", 5)
