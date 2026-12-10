@@ -88,7 +88,8 @@ class SourceDescription:
 
 @dataclass(frozen=True)
 class GraphQuery:
-    """What to fetch. Either a neighbourhood (seeds + depth) or a named query with params.
+    """What to fetch: a neighbourhood (seeds + depth), a named query with params, or a walk
+    (qt-graphkit D35: a focus, then steps; the result's ``rings`` say how far out each node is).
 
     ``limit`` bounds the number of nodes returned; a source that stops at the limit sets
     ``Subgraph.truncated``.
@@ -108,6 +109,7 @@ class GraphQuery:
     params: Mapping[str, Any] = field(default_factory=dict)
     limit: int = DEFAULT_LIMIT
     shown: frozenset[str] = frozenset()
+    walk: Mapping[str, Any] | None = None  # a walk's dict form (graphkit_core.schema.walk)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
@@ -116,8 +118,8 @@ class GraphQuery:
             raise ValueError("limit must be at least 1")
         if self.depth < 0:
             raise ValueError("depth must be 0 or more")
-        if self.named is None and not self.seeds:
-            raise ValueError("a query needs seeds or a named query")
+        if self.named is None and not self.seeds and self.walk is None:
+            raise ValueError("a query needs seeds, a named query or a walk")
 
 
 @dataclass(frozen=True)

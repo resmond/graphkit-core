@@ -42,6 +42,8 @@ class InMemorySource:
         return probe_graph(self.graph, self._description.name)
 
     def query(self, q: GraphQuery) -> Subgraph:
+        if q.walk is not None:
+            return self._walk(q)
         if q.named is not None:
             raise NotSupported(f"source {self._description.name!r} has no named queries")
         g = self.graph
@@ -95,6 +97,25 @@ class InMemorySource:
         )
         note = f"limit {q.limit} reached; {len(candidates)} in total" if truncated else ""
         return Subgraph(tuple(g.node(i) for i in picked), edges, truncated, note, len(candidates))
+
+    def _walk(self, q: GraphQuery) -> Subgraph:
+        """A walk (qt-graphkit D35) over the graph held: node types stand for labels."""
+        from graphkit_core.schema.walk import parse_walk, run_walk, walk_note
+
+        walk = parse_walk(q.walk)
+        rings, reached, cut = run_walk(self.graph, walk, q.limit)
+        g, kinds = self.graph, set(walk.relationships)
+        on_screen = set(rings) | q.shown
+        edges = tuple(
+            e
+            for e in g.edges.values()
+            if e.type in kinds
+            and (e.source in rings or e.target in rings)
+            and e.source in on_screen
+            and e.target in on_screen
+        )
+        note = walk_note(walk, reached, cut, q.limit)
+        return Subgraph(tuple(g.node(i) for i in rings), edges, cut, note, rings=rings)
 
     def subscribe(self, listener: Callable[[GraphChange], None]) -> Unsubscribe:
         return self.graph.subscribe(listener)

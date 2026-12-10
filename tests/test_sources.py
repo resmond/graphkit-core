@@ -94,7 +94,7 @@ def test_node_type_filter():
 
 def test_bad_queries():
     src = codegraph_like()
-    with pytest.raises(ValueError, match="seeds or a named"):
+    with pytest.raises(ValueError, match="seeds, a named query or a walk"):
         GraphQuery()
     with pytest.raises(ValueError, match="limit"):
         GraphQuery(seeds=("Pad",), limit=0)

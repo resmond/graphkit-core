@@ -52,6 +52,7 @@ class Subgraph:
     truncated: bool = False  # the query's limit cut the result short
     note: str = ""  # e.g. "limit 300 reached; 1,204 callers in total"
     total: int | None = None  # candidates the query matched, when the source knows it
+    rings: Mapping[str, int] = field(default_factory=dict)  # node id -> ring, from a walk
 
 
 @dataclass

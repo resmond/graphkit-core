@@ -57,6 +57,7 @@ class Explorer:
         node_types: Iterable[str] | None = None,
         limit: int | None = None,
         replace: bool = True,
+        walk: Mapping[str, Any] | None = None,
     ) -> GraphQuery:
         return GraphQuery(
             seeds=tuple(seeds),
@@ -68,6 +69,7 @@ class Explorer:
             params=params or {},
             limit=limit or self.limit,
             shown=frozenset() if replace else frozenset(self.graph.nodes),
+            walk=walk,
         )
 
     def apply_load(self, sub: Subgraph, replace: bool = True) -> Subgraph:

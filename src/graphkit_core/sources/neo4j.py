@@ -24,6 +24,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from dataclasses import replace as replace_dc
 from types import MappingProxyType
 from typing import Any
 
@@ -337,6 +338,8 @@ class Neo4jSource:
         self._node(rows[0]["n"])
 
     def query(self, q: GraphQuery) -> Subgraph:
+        if q.walk is not None:
+            return self._walk(q)
         if q.named is not None:
             return self._named(q)
         return self._neighbourhood(q)
@@ -492,6 +495,35 @@ class Neo4jSource:
                 props = {k: _short(v) for k, v in dict(r).items()}
                 edges.append(Edge(r.element_id, self.mapping.edge_type_of(r.type), a, b, props))
         return tuple(edges)
+
+    def _walk(self, q: GraphQuery) -> Subgraph:
+        """A walk (qt-graphkit D35), for the defaults' project; nodes keep their ring."""
+        from graphkit_core.schema.walk import Focus, parse_walk, walk_cypher, walk_note
+
+        walk = parse_walk(q.walk)
+        if walk.focus.ids:  # model ids -> elementIds
+            f = walk.focus
+            walk = replace_dc(
+                walk, focus=Focus(f.label, f.where, tuple(self._resolve(f.ids)), f.limit)
+            )
+        cypher, params = walk_cypher(
+            walk,
+            str(self.defaults.get("project", "")),
+            self.mapping.exclude_labels,
+            q.limit,
+        )
+        rows = self._run(cypher, **params)
+        cut = len(rows) > q.limit
+        nodes: dict[str, Node] = {}
+        rings: dict[str, int] = {}
+        for row in rows[: q.limit]:
+            node = self._node(row["n"])
+            nodes[node.id] = node
+            rings[node.id] = int(row["ring"])
+        reached = list(rows[0]["reached"]) if rows else []
+        edges = self._edges(list(nodes), q.shown, walk.relationships)
+        note = walk_note(walk, reached, cut, q.limit)
+        return Subgraph(tuple(nodes.values()), edges, cut, note, rings=rings)
 
     def _named(self, q: GraphQuery) -> Subgraph:
         nq = next((x for x in self.mapping.queries if x.spec.name == q.named), None)
