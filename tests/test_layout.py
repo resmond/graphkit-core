@@ -78,7 +78,7 @@ def test_sweeps_remove_an_avoidable_crossing():
 
 def test_uses_each_nodes_own_size():
     sizes = {"wide": (400.0, 60.0), "next": (100.0, 60.0)}
-    pos = layered_layout(["wide", "next"], [("wide", "next")], sizes.__getitem__, layer_gap=50)
+    pos = layered_layout(["wide", "next"], [("wide", "next")], sizes.__getitem__, rank_gap=50)
     assert pos["next"][0] == 400.0 + 50
 
 

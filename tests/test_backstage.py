@@ -85,7 +85,7 @@ def test_fields_carry_the_parsers_limits():
     steps = {f.path: f.value for f in fields(s, "stage:steps")}
     assert steps == {"view.steps.out": 1000, "view.steps.move": 1000, "view.steps.in": 1000}
     plain = {f.path for f in fields(Backstage(), "stage:shape")}
-    assert plain == {"view.layout.layer_gap", "view.layout.node_gap"}
+    assert plain == {"view.layout.rank_gap", "view.layout.node_gap"}
 
 
 @pytest.mark.parametrize("channel", [c for c, spec in CHANNELS.items() if spec[0] == "number"])
@@ -194,3 +194,9 @@ def test_guideposts_lead_on_and_offer_quick_settings():
     assert s2.settings.phase_ms == (300, 400, 300)
     why = Why("a", "A", (2,), port="Fields")
     assert [g.select for g in guideposts(s, "why", why)] == ["rule:2", "stage:shape"]
+
+
+def test_settings_saved_before_the_rename_still_load():
+    from graphkit_core.perspective.settings import parse_settings
+
+    assert parse_settings({"layout": {"layer_gap": 220}}).rank_gap == 220  # D34: now rank_gap

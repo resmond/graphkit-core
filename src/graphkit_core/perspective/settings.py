@@ -4,7 +4,7 @@ They belong to the view, not to a perspective, so a backstage window (D32) can s
 them whatever perspective is in use. The dict form is what a tuning set saves:
 
     [steps]       out = 1000, move = 1000, in = 1000      # ms each
-    [layout]      layer_gap = 170, node_gap = 44         # the layered layout, without a pose
+    [layout]      rank_gap = 170, node_gap = 44          # the layered layout, without a pose
     [roll_out]    roll_out_scale = 1.3, keep_scale = 0.9, max_nodes = 24, fields = 5
 """
 
@@ -21,7 +21,7 @@ RANGES: Mapping[tuple[str, str], tuple[float, float, bool]] = {
     ("steps", "out"): (0, 5000, True),
     ("steps", "move"): (0, 5000, True),
     ("steps", "in"): (0, 5000, True),
-    ("layout", "layer_gap"): (10, 2000, False),
+    ("layout", "rank_gap"): (10, 2000, False),
     ("layout", "node_gap"): (4, 1000, False),
     ("roll_out", "roll_out_scale"): (0.1, 10, False),
     ("roll_out", "keep_scale"): (0.1, 10, False),
@@ -32,7 +32,7 @@ HELP: Mapping[tuple[str, str], str] = {
     ("steps", "out"): "ms: nodes leaving fade out",
     ("steps", "move"): "ms: the nodes in both glide to their new places, the view with them",
     ("steps", "in"): "ms: new nodes fade in",
-    ("layout", "layer_gap"): "between layers of the layered layout",
+    ("layout", "rank_gap"): "between the ranks of the layered layout",
     ("layout", "node_gap"): "between nodes in a layer",
     ("roll_out", "roll_out_scale"): "names alone would fit this much larger: show cards",
     ("roll_out", "keep_scale"): "cards stay while they fit at least this large",
@@ -48,7 +48,7 @@ class SettingsError(ValueError):
 @dataclass(frozen=True)
 class ViewSettings:
     phase_ms: tuple[int, int, int] = (1000, 1000, 1000)  # out, move, in
-    layer_gap: float = 170.0
+    rank_gap: float = 170.0
     node_gap: float = 44.0
     detail: Detail = field(default_factory=Detail)
 
@@ -57,7 +57,7 @@ class ViewSettings:
         out, move, in_ = self.phase_ms
         return {
             "steps": {"out": out, "move": move, "in": in_},
-            "layout": {"layer_gap": self.layer_gap, "node_gap": self.node_gap},
+            "layout": {"rank_gap": self.rank_gap, "node_gap": self.node_gap},
             "roll_out": {
                 "roll_out_scale": d.roll_out_scale,
                 "keep_scale": d.keep_scale,
@@ -79,6 +79,8 @@ def parse_settings(data: Mapping[str, Any]) -> ViewSettings:
         if not isinstance(values, Mapping):
             raise SettingsError(f"{section}: a table")
         for key, v in values.items():
+            if (section, key) == ("layout", "layer_gap"):  # its name before D34
+                key = "rank_gap"
             if (section, key) not in RANGES:
                 raise SettingsError(f"{section}.{key}: unknown; keys: {', '.join(base[section])}")
             lo, hi, whole = RANGES[section, key]
@@ -93,7 +95,7 @@ def parse_settings(data: Mapping[str, Any]) -> ViewSettings:
     s = base["steps"]
     return ViewSettings(
         (s["out"], s["move"], s["in"]),
-        float(base["layout"]["layer_gap"]),
+        float(base["layout"]["rank_gap"]),
         float(base["layout"]["node_gap"]),
         Detail(float(r["roll_out_scale"]), float(r["keep_scale"]), r["max_nodes"], r["fields"]),
     )
