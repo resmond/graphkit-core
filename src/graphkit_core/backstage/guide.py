@@ -247,8 +247,10 @@ def _edge_posts(state: Backstage, edge: EdgeWhy) -> list[Guidepost]:
         except WalkError:
             walk = None
         steps = list(state.walk.get("steps") or [])
-        for o in step_options(walk, schema) if walk else []:
-            if o.relationship == t:
+        ways: set[str] = set()
+        for o in step_options(walk, schema) if walk else []:  # busiest first
+            if o.relationship == t and o.direction not in ways:  # one per way, from any label
+                ways.add(o.direction)
                 walk_post(
                     f"edge:walk:on:{o.direction}",
                     f"+ {t} {ARROWS[o.direction]} ({o.typical})",
