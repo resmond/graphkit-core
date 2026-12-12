@@ -12,7 +12,8 @@ Steps, each about O(V + E):
      ports on the left), nodes top to bottom, each rank centred on its component
   6. with an ``aspect`` (the width over the height of the room it will be shown in), a long
      rank wraps into columns side by side, as many rows to a column as brings the whole
-     layout's shape closest to the room's, so it fills a wide screen rather than a tall strip
+     layout's shape closest to the room's, so it fills a wide screen rather than a tall strip;
+     nodes without edges are placed together, wrapped the same way, below the rest
 
 Positions are the top-left corner of each node, in scene units.
 """
@@ -64,7 +65,11 @@ def layered_layout(
 
     positions: dict[str, tuple[float, float]] = {}
     y_offset = 0.0
-    for comp in sorted(_components(order, und), key=len, reverse=True):
+    comps = sorted(_components(order, und), key=len, reverse=True)
+    if aspect:  # nodes without edges: one block that wraps, not one tall column
+        alone = [c[0] for c in comps if len(c) == 1]
+        comps = [c for c in comps if len(c) > 1] + ([alone] if alone else [])
+    for comp in comps:
         by_rank = _ranks(comp, succ)
         _order_ranks(by_rank, succ, sweeps)
         rows = _rows_for(by_rank, size, rank_gap, node_gap, aspect) if aspect else None

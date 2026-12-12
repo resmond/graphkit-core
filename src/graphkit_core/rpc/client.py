@@ -32,6 +32,7 @@ class Client:
     ) -> None:
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock.settimeout(timeout)
+        self.timeout = timeout
         self._sock.connect(socket_path)
         self._file = self._sock.makefile("rwb")
         self._ids = itertools.count(1)
@@ -47,6 +48,10 @@ class Client:
 
     def call(self, method: str, **params: Any) -> Any:
         rid = next(self._ids)
+        # a tool that waits for the person says how long (``wait``, seconds): wait longer
+        wait = (params.get("args") or {}).get("wait") if method == "tools.call" else None
+        longer = float(wait) if isinstance(wait, int | float) and wait > 0 else 0.0
+        self._sock.settimeout(self.timeout + longer)
         msg = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
         self._file.write(json.dumps(msg).encode("utf-8") + b"\n")
         self._file.flush()

@@ -1,0 +1,531 @@
+"""Guided display (no Qt): an agent shows the person something in the running window.
+
+The agent moves a pointer of its own to a named **target** (a button, a list's row, a node),
+which lights up, explains it in a **callout** beside it, asks a question there and gets the
+answer, and presses the targets that only change what is shown. The person watches, and stays in
+charge. This module holds the rules; a host draws (``Display``: qt-graphkit's ``GuideDisplay``).
+
+The rules:
+- Nothing starts without the person: ``guide_start`` asks them, in the window.
+- Targets are named, never screen positions. A target is the person's alone to press unless the
+  host registered it as ``safe`` (it only changes what is shown). The agent may point at any.
+- The person's own click or key press **pauses** the guide, and only they carry on. While a
+  question is open it is their turn: what they do in the window does not pause it.
+- **Stop** is always on the marker. After it, the agent's calls that change the view are refused
+  (``refuse``), in this module's tools and the others, until the person accepts a new start.
+- A guide nobody has driven for ``IDLE_SECONDS`` ends by itself.
+
+A call that waits (for the pointer to arrive, for an answer) returns a ``tools.Later``. An answer
+that comes after the call's time limit is kept: ``guide_answer`` gets it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from graphkit_core.tools import Later, Picture, ToolSpec, grouped
+
+GROUP = "guide"
+IDLE, OFFERED, DRIVING, PAUSED, STOPPED = "idle", "offered", "driving", "paused", "stopped"
+START, NOT_NOW, NEXT = "Start", "Not now", "Next"
+WAIT_SECONDS, MAX_WAIT_SECONDS = 25, 300  # unsaid: within a client's own 30 s limit
+IDLE_SECONDS = 600.0
+MAX_TEXT, MAX_TITLE = 600, 80
+MAX_CHOICES, MAX_CHOICE = 5, 40
+
+GUIDE_PROMPT = """\
+To show the person something in their window, start with guide_start (they must accept), read the \
+target names with guide_targets, then take small steps: guide_point to explain one thing beside \
+it, guide_press to do a step for them, guide_ask to check they follow or to let them choose. One \
+idea per callout, in plain words, saying what they see. A target with "person_only" is theirs to \
+press: point at it and ask with until_pressed. If a call says the guide is paused, the person is \
+using the window: wait with guide_answer. If it says stopped, stop, and talk to them in the chat. \
+End with guide_stop."""
+
+
+class GuideError(RuntimeError):
+    """Why a step cannot be taken now, in words for the agent."""
+
+
+@dataclass(frozen=True)
+class Target:
+    """Something in the window with a name. ``safe``: pressing it only changes what is shown."""
+
+    name: str
+    title: str
+    kind: str = "button"
+    safe: bool = False
+    visible: bool = True
+    enabled: bool = True
+    checked: bool | None = None  # a button that stays down, a check box: its state
+    note: str = ""
+
+    def describe(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"target": self.name, "title": self.title, "kind": self.kind}
+        if not self.safe:
+            out["person_only"] = True
+        if not self.visible:
+            out["visible"] = False
+        if not self.enabled:
+            out["enabled"] = False
+        if self.checked is not None:
+            out["checked"] = self.checked
+        if self.note:
+            out["note"] = self.note
+        return out
+
+
+class Display(Protocol):
+    """What the guide needs of a window. Every call is made on the thread that draws it."""
+
+    def targets(self, within: str = "", limit: int = 100) -> list[Target]: ...
+    def target(self, name: str) -> Target | None: ...  # None: no such target now
+    def move_to(self, name: str, arrived: Callable[[], None]) -> None: ...  # glide, light up
+    def halt(self) -> None: ...  # stop a movement where it is; ``arrived`` is not called
+    def press(self, name: str) -> None: ...  # run the target's real action
+    def callout(  # at the pointer's target, or (at None) on its own; ``answer(kind, value)``
+        self,
+        text: str,
+        at: str | None,
+        choices: Sequence[str],
+        reply: bool,
+        answer: Callable[[str, str], None] | None,
+    ) -> None: ...
+    def settle(self, said: str) -> None: ...  # the callout's question has its answer
+    def watch(self, name: str, pressed: Callable[[], None]) -> Callable[[], None]: ...
+    def marker(self, state: str, title: str) -> None: ...  # with Stop, and Carry on if paused
+    def after(self, seconds: float, call: Callable[[], None]) -> Callable[[], None]: ...
+    def picture(self, max_side: int) -> bytes: ...  # the whole window, as PNG
+    def clear(self) -> None: ...  # the pointer, the light, the callout and the marker: gone
+
+
+class Guide:
+    def __init__(self, display: Display) -> None:
+        self.display = display
+        self.state = IDLE
+        self.title = ""
+        self.last_answer: dict[str, Any] | None = None  # kept until the next question
+        self._before_offer = IDLE
+        self._open = False  # a question is on the screen
+        self._waiter: Later | None = None  # the call waiting for the person
+        self._move: Later | None = None  # the call waiting for the pointer
+        self._cancel_wait: Callable[[], None] | None = None
+        self._cancel_idle: Callable[[], None] | None = None
+        self._unwatch: Callable[[], None] | None = None
+
+    # ---- the person ------------------------------------------------------------------------
+    def person_acted(self) -> None:
+        """The person clicked or typed in the window, outside the guide's own parts."""
+        if self.state == DRIVING and not self._open:
+            self._set(PAUSED)
+            self._halt("Paused: the person is using the window. Wait with guide_answer.")
+
+    def carry_on(self) -> None:
+        if self.state == PAUSED:
+            self._set(DRIVING)
+            self._tell({"carry_on": True})
+
+    def stop(self) -> None:
+        """The person's Stop: everything goes, and the agent stays out of the view."""
+        if self.state in (IDLE, STOPPED):
+            return
+        self._end(STOPPED, "The person stopped the guide. Talk to them in the chat.")
+
+    # ---- the agent -------------------------------------------------------------------------
+    def start(self, title: str, why: str = "", wait: float = WAIT_SECONDS) -> Later:
+        title = _text(title, MAX_TITLE, "title")
+        if self.state in (DRIVING, PAUSED):
+            raise GuideError(f"already guiding ({self.title}): guide_stop ends it")
+        if self.state == OFFERED:
+            raise GuideError("already asked: guide_answer waits for the person")
+        self._before_offer, self.title = self.state, title
+        self._set(OFFERED)
+        text = f"An agent would like to show you: {title}"
+        if why.strip():
+            text += "\n\n" + _text(why, MAX_TEXT, "why")
+        self._question(text, None, (START, NOT_NOW), False)
+        return self._wait(wait)
+
+    def point(self, target: str = "", text: str = "") -> Later | dict[str, Any]:
+        self._may_step()
+        if not target and not text.strip():
+            raise GuideError("give a target, a text, or both")
+        words = _text(text, MAX_TEXT, "text") if text.strip() else ""
+        if not target:
+            self.display.callout(words, None, (), False, None)
+            return {"said": True}
+        self._visible(target)
+
+        def arrived() -> dict[str, Any]:
+            if words:
+                self.display.callout(words, target, (), False, None)
+            return {"at": target}
+
+        return self._go(target, arrived)
+
+    def press(self, target: str, want: str = "") -> Later:
+        self._may_step()
+        self._pressable(target)
+
+        def arrived() -> dict[str, Any]:
+            t = self._pressable(target)  # it may have changed on the way
+            if want and t.checked is not None and t.checked == (want == "on"):
+                return {"pressed": False, "already": want, "target": target}
+            self.display.press(target)
+            now = self.display.target(target)
+            out: dict[str, Any] = {"pressed": True, "target": target}
+            if now is not None and now.checked is not None:
+                out["checked"] = now.checked
+            return out
+
+        return self._go(target, arrived)
+
+    def ask(
+        self,
+        text: str,
+        target: str = "",
+        choices: Sequence[str] = (),
+        reply: bool = False,
+        until_pressed: bool = False,
+        wait: float = WAIT_SECONDS,
+    ) -> Later:
+        self._may_step()
+        words = _text(text, MAX_TEXT, "text")
+        offered = tuple(_text(c, MAX_CHOICE, "a choice") for c in choices)
+        if len(offered) > MAX_CHOICES or len(set(offered)) != len(offered):
+            raise GuideError(f"choices: at most {MAX_CHOICES}, each different")
+        if until_pressed and not target:
+            raise GuideError("until_pressed needs the target the person should press")
+        if not offered and not reply and not until_pressed:
+            offered = (NEXT,)
+        if not target:
+            self._question(words, None, offered, reply)
+            return self._wait(wait)
+        self._visible(target)
+        out = Later(_NO_ANSWER)
+
+        def arrived() -> None:
+            self._question(words, target, offered, reply)
+            if until_pressed:
+                self._unwatch = self.display.watch(
+                    target, lambda: self._answered("pressed", target)
+                )
+            self._wait(wait).then(out.resolve)
+
+        moved = self._go(target, arrived)
+        moved.then(lambda result, error: out.resolve(result, True) if error else None)
+        return out
+
+    def answer(self, wait: float = WAIT_SECONDS) -> Later | dict[str, Any]:
+        """Wait (on) for the person: the open question's answer, or Carry on when paused."""
+        if self._open or self.state == PAUSED:
+            return self._wait(wait)
+        if self.last_answer is not None:
+            return dict(self.last_answer)
+        raise GuideError(f"nothing to wait for: the guide is {self.state}")
+
+    def finish(self) -> dict[str, Any]:
+        """The agent is done."""
+        was = self.state
+        if was not in (IDLE, STOPPED):
+            self._end(IDLE, "The guide ended.")
+        return {"state": self.state, "was": was}
+
+    def describe(self, within: str = "", limit: int = 100) -> dict[str, Any]:
+        found = self.display.targets(within, limit + 1)
+        out: dict[str, Any] = {"state": self.state}
+        if self.title and self.state != IDLE:
+            out["title"] = self.title
+        if self._open:
+            out["question_open"] = True
+        out["targets"] = [t.describe() for t in found[:limit]]
+        if len(found) > limit:
+            out["more"] = f"only {limit} listed: narrow with within, or raise limit"
+        return out
+
+    def look(self, max_side: int = 1280) -> Picture:
+        png = self.display.picture(max(300, min(max_side, 1568)))
+        return Picture(png, note=f"The whole window now. Guide: {self.state}.")
+
+    def refuse(self, spec: ToolSpec, initiator: str) -> str:
+        """Why another tool's call may not change the view now ("": it may). The person's own
+        calls (initiator ``user``) always may."""
+        if initiator == "user" or spec.side_effect != "view" or spec.group == GROUP:
+            return ""
+        if self.state == PAUSED:
+            return "Paused: the person is using the window. Wait with guide_answer."
+        if self.state == STOPPED:
+            return (
+                "The person stopped the guide, so agents may not change the view. Talk to them; "
+                "guide_start asks whether you may show something again."
+            )
+        return ""
+
+    # ---- the parts -------------------------------------------------------------------------
+    def _set(self, state: str) -> None:
+        self.state = state
+        if state in (IDLE, STOPPED):
+            self.display.clear()
+        elif state != OFFERED:
+            self.display.marker(state, self.title)
+        self._touch()
+
+    def _touch(self) -> None:
+        """Someone is here: the idle time starts again."""
+        if self._cancel_idle is not None:
+            self._cancel_idle()
+            self._cancel_idle = None
+        if self.state in (DRIVING, PAUSED):
+            self._cancel_idle = self.display.after(IDLE_SECONDS, self._idle)
+
+    def _idle(self) -> None:
+        self._cancel_idle = None
+        if self._open:  # the question stays until it is answered
+            self._touch()
+        else:
+            self._end(IDLE, "The guide ended: nothing happened for a while.")
+
+    def _may_step(self) -> None:
+        if self.state == PAUSED:
+            raise GuideError("Paused: the person is using the window. Wait with guide_answer.")
+        if self.state == STOPPED:
+            raise GuideError("The person stopped the guide. Talk to them in the chat.")
+        if self.state != DRIVING:
+            raise GuideError("not started: guide_start asks the person first")
+        if self._open:
+            raise GuideError("a question is open, so it is the person's turn: guide_answer waits")
+        if self._move is not None:
+            raise GuideError("the pointer is still moving for another call")
+        self._touch()
+
+    def _visible(self, name: str) -> Target:
+        t = self.display.target(name)
+        if t is None:
+            raise GuideError(f"no target {name!r} now: guide_targets lists them")
+        if not t.visible:
+            raise GuideError(f"{name} is not on the screen now{f' ({t.note})' if t.note else ''}")
+        return t
+
+    def _pressable(self, name: str) -> Target:
+        t = self._visible(name)
+        if not t.safe:
+            raise GuideError(
+                f"only the person may press {name} ({t.title}): point at it and ask with "
+                "until_pressed"
+            )
+        if not t.enabled:
+            raise GuideError(f"{name} ({t.title}) is greyed out now")
+        return t
+
+    def _go(self, target: str, then: Callable[[], Any]) -> Later:
+        """Move to ``target``, then ``then()``: its result is the call's."""
+        out = self._move = Later("The pointer is moving.")
+
+        def arrived() -> None:
+            if out.done:  # paused or stopped on the way
+                return
+            self._move = None
+            try:
+                result = then()
+            except Exception as exc:  # noqa: BLE001 - reported to the agent
+                out.resolve(str(exc) or type(exc).__name__, error=True)
+            else:
+                out.resolve(result)
+
+        self.display.move_to(target, arrived)
+        return out
+
+    def _halt(self, why: str) -> None:
+        move, self._move = self._move, None
+        if move is not None:
+            self.display.halt()
+            move.resolve(why, error=True)
+
+    def _question(self, text: str, at: str | None, choices: Sequence[str], reply: bool) -> None:
+        self._open, self.last_answer = True, None
+        self.display.callout(text, at, choices, reply, self._answered)
+
+    def _answered(self, kind: str, value: str) -> None:
+        """``kind``: choice, reply or pressed."""
+        if not self._open:
+            return
+        self._close_question()
+        if self.state == OFFERED:
+            if value == START:
+                self.display.settle(value)
+                self._set(DRIVING)
+                self._tell({"started": True})
+            else:
+                self.display.clear()
+                self.state = self._before_offer
+                self._tell({"started": False, "answer": NOT_NOW})
+            return
+        self.display.settle(value if kind != "pressed" else "")
+        self._touch()
+        self._tell({"answer": value} if kind == "choice" else {kind: value})
+
+    def _close_question(self) -> None:
+        self._open = False
+        if self._unwatch is not None:
+            self._unwatch()
+            self._unwatch = None
+
+    def _wait(self, seconds: float) -> Later:
+        """A ``Later`` for what the person does next, or for the time limit."""
+        if self._waiter is not None:  # one call waits at a time: the newest
+            self._tell(_waiting("another call waits now"), keep=False)
+        self._waiter = later = Later(_NO_ANSWER)
+        limit = min(max(float(seconds), 0.0), MAX_WAIT_SECONDS)
+
+        def over() -> None:
+            self._cancel_wait = None
+            if self._waiter is later:
+                self._tell(_waiting("no answer yet"), keep=False)
+
+        self._cancel_wait = self.display.after(limit, over)
+        return later
+
+    def _tell(self, result: Mapping[str, Any], keep: bool = True, error: bool = False) -> None:
+        if keep:
+            self.last_answer = dict(result)
+        if self._cancel_wait is not None:
+            self._cancel_wait()
+            self._cancel_wait = None
+        waiter, self._waiter = self._waiter, None
+        if waiter is not None:
+            waiter.resolve(dict(result), error)
+
+    def _end(self, state: str, why: str) -> None:
+        self._close_question()
+        self._set(state)
+        self._halt(why)
+        self._tell({state: True, "note": why})
+
+
+_NO_ANSWER = "No answer yet: guide_answer waits for it."
+
+
+def _waiting(why: str) -> dict[str, Any]:
+    return {"waiting": True, "note": f"{why}: guide_answer waits on"}
+
+
+def _text(value: str, longest: int, what: str) -> str:
+    value = str(value).strip()
+    if not value:
+        raise GuideError(f"{what}: empty")
+    if len(value) > longest:
+        raise GuideError(f"{what}: {len(value)} characters, at most {longest}")
+    return value
+
+
+# ---- the tools -----------------------------------------------------------------------------
+_TARGET = {"type": "string", "description": "A target's name, from guide_targets."}
+_WAIT = {
+    "type": "number",
+    "minimum": 0,
+    "description": f"Seconds to wait for the person (default {WAIT_SECONDS}, at most "
+    f"{MAX_WAIT_SECONDS}). A later answer is kept for guide_answer.",
+}
+
+
+def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+def guide_tools(guide: Guide) -> list[ToolSpec]:
+    """The guide's tools (group ``guide``): none saves anything or runs code."""
+    return grouped(
+        GROUP,
+        [
+            ToolSpec(
+                "guide_start",
+                "Ask the person, in their window, whether you may show them something there: "
+                "title (a few words) and why. Nothing else works until they press Start.",
+                guide.start,
+                _obj(
+                    {"title": {"type": "string"}, "why": {"type": "string"}, "wait": _WAIT},
+                    ["title"],
+                ),
+                effect="view",
+            ),
+            ToolSpec(
+                "guide_targets",
+                "What can be pointed at now: name, title, whether it is visible and enabled, and "
+                "person_only when you may not press it. within: only names starting with this "
+                "(a list's name gives its rows).",
+                guide.describe,
+                _obj({"within": {"type": "string"}, "limit": {"type": "integer", "minimum": 1}}),
+                effect="read",
+            ),
+            ToolSpec(
+                "guide_point",
+                "Move your pointer to a target, which lights up, and explain it in a callout "
+                f"beside it (text, at most {MAX_TEXT} characters). Text alone says something "
+                "without pointing. The callout stays until the next step.",
+                guide.point,
+                _obj({"target": _TARGET, "text": {"type": "string"}}),
+                effect="view",
+            ),
+            ToolSpec(
+                "guide_press",
+                "Move your pointer to a target and press it: its real action runs. Refused for "
+                "person_only targets. want: for a target with a checked state, press only if it "
+                "is not already so.",
+                guide.press,
+                _obj(
+                    {"target": _TARGET, "want": {"type": "string", "enum": ["on", "off"]}},
+                    ["target"],
+                ),
+                effect="view",
+            ),
+            ToolSpec(
+                "guide_ask",
+                "Ask the person in a callout and wait for the answer: choices become buttons "
+                f"(default one, {NEXT}), reply adds a text box, until_pressed ends when they "
+                "press the target themselves. While it is open, the window is theirs to use.",
+                guide.ask,
+                _obj(
+                    {
+                        "text": {"type": "string"},
+                        "target": _TARGET,
+                        "choices": {"type": "array", "items": {"type": "string"}},
+                        "reply": {"type": "boolean"},
+                        "until_pressed": {"type": "boolean"},
+                        "wait": _WAIT,
+                    },
+                    ["text"],
+                ),
+                effect="view",
+            ),
+            ToolSpec(
+                "guide_answer",
+                "Wait (on) for the person: the answer to the open question, or that they let you "
+                "carry on after a pause. Gives the last answer again if nothing is open.",
+                guide.answer,
+                _obj({"wait": _WAIT}),
+                effect="read",
+            ),
+            ToolSpec(
+                "guide_look",
+                "A picture of the whole window as the person sees it (PNG, longest side max_side "
+                "pixels), panels, pointer and callout included. About a thousand or more tokens.",
+                guide.look,
+                _obj({"max_side": {"type": "integer", "minimum": 300}}),
+                effect="read",
+            ),
+            ToolSpec(
+                "guide_stop",
+                "You are done: the pointer, the callout and the marker go away.",
+                guide.finish,
+                _obj({}),
+                effect="view",
+            ),
+        ],
+    )

@@ -85,6 +85,39 @@ class Picture:
     note: str = ""
 
 
+class Later:
+    """A handler's result that is not there yet (a person's answer, the end of a movement).
+
+    A handler returns it at once and the host resolves it later, on the same thread. A transport
+    that can reply later (``rpc.protocol``'s ``later``) sends the result when it comes; any
+    other caller gets ``now``, a text that says how to ask again.
+    """
+
+    def __init__(self, now: str = "Not finished yet.") -> None:
+        self.now = now
+        self.done = False
+        self._result: Any = None
+        self._error = False
+        self._callbacks: list[Callable[[Any, bool], None]] = []
+
+    def resolve(self, result: Any, error: bool = False) -> None:
+        """The result, once; ``error``: it is the reason the call failed. Later calls do
+        nothing, so a time limit and an answer can both try."""
+        if self.done:
+            return
+        self.done, self._result, self._error = True, result, error
+        callbacks, self._callbacks = self._callbacks, []
+        for call in callbacks:
+            call(result, error)
+
+    def then(self, call: Callable[[Any, bool], None]) -> None:
+        """``call(result, error)`` when it is there (at once if it is)."""
+        if self.done:
+            call(self._result, self._error)
+        else:
+            self._callbacks.append(call)
+
+
 @dataclass(frozen=True)
 class ToolOutcome:
     """What the model is told: the result as text, whether it is an error, and any images
@@ -145,7 +178,14 @@ def check_args(schema: Mapping[str, Any], value: Any, path: str = "input") -> st
 
 def run_handler(spec: ToolSpec, args: Mapping[str, Any]) -> ToolOutcome:
     """Check ``args`` against the schema, call ``spec``'s handler with them; the result (or the
-    problem) as an outcome."""
+    problem) as an outcome. A result that comes later is reported as it stands now."""
+    out = start_handler(spec, args)
+    return ToolOutcome(out.now) if isinstance(out, Later) else out
+
+
+def start_handler(spec: ToolSpec, args: Mapping[str, Any]) -> ToolOutcome | Later:
+    """``run_handler`` for a caller that can wait: a handler's ``Later`` comes back as a
+    ``Later`` that resolves with a ``ToolOutcome`` (unless the result is already there)."""
     problem = check_args(spec.current_schema(), args)
     if problem:
         return ToolOutcome(
@@ -155,10 +195,19 @@ def run_handler(spec: ToolSpec, args: Mapping[str, Any]) -> ToolOutcome:
         result = spec.handler(**dict(args))
     except Exception as exc:  # noqa: BLE001 - reported to the model, which can try again
         return ToolOutcome(f"{type(exc).__name__}: {exc}", is_error=True)
+    if isinstance(result, Later):
+        out, got = Later(result.now), []
+        out.then(lambda outcome, _error: got.append(outcome))
+        result.then(lambda value, error: out.resolve(_outcome(value, spec, error)))
+        return got[0] if got else out  # it was there already
+    return _outcome(result, spec)
+
+
+def _outcome(result: Any, spec: ToolSpec, error: bool = False) -> ToolOutcome:
     if isinstance(result, Picture):
         data = base64.b64encode(result.data).decode("ascii")
         return ToolOutcome(result.note or "image", images=((result.media_type, data),))
-    return ToolOutcome(bounded(as_text(result), spec.max_chars))
+    return ToolOutcome(bounded(as_text(result), spec.max_chars), is_error=error)
 
 
 def bounded(text: str, max_chars: int) -> str:
