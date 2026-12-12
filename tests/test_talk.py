@@ -145,6 +145,7 @@ def test_a_voice_that_is_missing_or_fails_says_why_and_can_be_tried_again(talk, 
     talk.callout("One.")
     assert not voice.said and talk.row(SPEAKING).why == voice.why
     assert talk.row(SPEAKING).choice == ON
+    assert talk.row(SPEAKING).status == "not connected: spd-say is not installed"
     voice.why = ""
     talk.choose(SPEAKING, ON)
     voice.done("no server")
@@ -173,6 +174,7 @@ def test_without_a_recogniser_the_choice_changes_and_nothing_else_does(voice):
     talk.choose(LISTENING, ON)
     row = talk.row(LISTENING)
     assert (row.choice, row.activity, row.why) == (ON, IDLE, "no recogniser yet")
+    assert row.status == "no recogniser yet" and talk.row(SPEAKING).status == "ready"
 
 
 def test_on_hears_until_it_is_turned_off(talk, ear):
@@ -297,6 +299,7 @@ def test_watchers_hear_of_each_change_and_unknown_choices_are_refused(talk):
         ("> quoted\n\n---\nnext", "quoted. next"),
         ("2 * 3 * 4 and 5*6", "2 * 3 * 4 and 5*6"),
         ("**bold *and* more** ~~gone~~ \\*kept\\*", "bold and more gone *kept*"),
+        ("<b>bold</b><br/> but a < b and <id>", "bold but a < b and <id>"),
         ("`**kwargs`", "**kwargs"),
         ("***", ""),
         ("", ""),

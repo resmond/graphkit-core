@@ -56,6 +56,13 @@ class Row:
     def ready(self) -> bool:
         return not self.why
 
+    @property
+    def status(self) -> str:
+        """Whether it is ready, in words for the person."""
+        if self.ready:
+            return "ready"
+        return self.why if self.why in (NO_VOICE, NO_RECOGNISER) else f"not connected: {self.why}"
+
     def describe(self) -> dict[str, Any]:
         out: dict[str, Any] = {"choice": self.choice, "activity": self.activity}
         if self.why:

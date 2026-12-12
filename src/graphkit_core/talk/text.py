@@ -20,6 +20,11 @@ _STRONG = re.compile(r"(\*\*|~~|(?<!\w)__)(?=\S)(.+?)(?<=\S)(?:\1)(?!\w)", re.S)
 _EMPHASIS = re.compile(r"(?<![\w*])([*_])(?=[^\s*_])(.+?)(?<=[^\s*_])\1(?![\w*])", re.S)
 _NAME = re.compile(r"(?<![\w:])~?[A-Za-z_]\w*(?:(?:::~?|->)\w+)+(?:\(\))?|\b[A-Za-z]+(?:_\w+)+\b")
 _ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+.!|>~-])")
+_TAG = re.compile(
+    r"</?(?:a|b|br|code|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|small|span|strong|sub|sup|u|ul)"
+    r"(?:\s[^<>]*)?/?>",
+    re.I,
+)  # shown as written, but nobody wants to hear it
 _HUMPS = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _HELD = ""  # around the number of a piece kept as it is while the marks are taken off
 
@@ -51,7 +56,7 @@ def speakable(markdown: str) -> str:
     text = _CODE.sub(lambda m: hold(say_code(m.group(2))), text)
     text = _ESCAPED.sub(lambda m: hold(m.group(1)), text)
     text = _LINK.sub(r"\1", _IMAGE.sub(r"\1", text))
-    text = _URL.sub("a link", text)
+    text = _TAG.sub("", _URL.sub("a link", text))
     out = []
     for line in text.split("\n"):
         if not line.strip() or _RULE.match(line):
