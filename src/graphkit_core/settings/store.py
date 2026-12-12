@@ -12,6 +12,7 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     editor_link = false               # open the editor link (VS Code, scripts) at start
     classic_panels = false            # show the Work items and Chat panels at start
     message_size = "compact"          # the graph's message box: compact, normal, large
+    panel_text = 140                  # the panels' text size, percent of the desktop's
     properties_floating = true        # properties as a card over the graph (false: a panel)
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
 
@@ -45,6 +46,7 @@ CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "cl
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MESSAGE_SIZES = ("compact", "normal", "large")
 MIN_OPACITY = 0.2
+PANEL_TEXT = (80, 250)  # percent
 
 
 class SettingsError(ValueError):
@@ -80,6 +82,7 @@ class Settings:
     message_size: str = "compact"  # the graph's message box (D27)
     properties_floating: bool = True  # properties over the graph; False: docked beside it
     properties_opacity: float = 1.0  # the floating card's opacity
+    panel_text: int = 140  # the panels' text size, percent of the desktop's font
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> Settings:
@@ -98,6 +101,7 @@ class Settings:
                 "message_size",
                 "properties_floating",
                 "properties_opacity",
+                "panel_text",
             }
         )
         if unknown:
@@ -134,6 +138,10 @@ class Settings:
             or not MIN_OPACITY <= opacity <= 1.0
         ):
             raise SettingsError(f"properties_opacity is a number from {MIN_OPACITY} to 1.0")
+        panel_text = data.get("panel_text", 140)
+        low, high = PANEL_TEXT
+        if type(panel_text) is not int or not low <= panel_text <= high:
+            raise SettingsError(f"panel_text is a whole number from {low} to {high} (percent)")
         try:
             llms = {
                 name: LocalLLMConfig.from_mapping(name, cfg)
@@ -154,6 +162,7 @@ class Settings:
             message_size=message_size,
             properties_floating=floating,
             properties_opacity=float(opacity),
+            panel_text=panel_text,
         )
 
     def to_mapping(self) -> dict[str, Any]:
@@ -168,6 +177,7 @@ class Settings:
             "message_size": self.message_size,
             "properties_floating": self.properties_floating,
             "properties_opacity": self.properties_opacity,
+            "panel_text": self.panel_text,
             "claude": {
                 "model": self.claude.model,
                 "effort": self.claude.effort,

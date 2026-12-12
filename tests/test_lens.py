@@ -11,7 +11,10 @@ from graphkit_core.lens import (
     Results,
     ResultsError,
     combine,
+    combined_page,
     find_run,
+    lens_page,
+    member_page,
     members,
     runs_in,
 )
@@ -313,3 +316,25 @@ def test_overlay_values_and_memberships(run, tmp_path):
     )
     assert found["dag-mutators"] == {"add", "link"}
     assert found["missing"] == frozenset() and problems[0].startswith("lens missing:")
+
+
+# ---- the page the panel shows ------------------------------------------------------------
+
+
+def test_the_pages_say_what_the_lens_and_the_member_are(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    recs = [record("add_one", ["objects"]), record("link", ["links"])]
+    (run / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+    res = Results(run, tmp_path / "reviews")
+    page = lens_page("Mutators", "Changes the *graph*", 2, res)
+    assert "## Mutators" in page and r"\*graph\*" in page and "| Not reviewed yet | 2 |" in page
+    assert "right as they stood" not in page  # nothing reviewed: no share
+    res.review("add_one", "corrected", {"mutates": ["links"]}, "seen <b>it</b>", "Ada")
+    page = member_page(res, "add_one", stale=True)
+    assert r"App::add\_one" in page and "another revision" in page
+    assert "| Mutates | **links** (the model said: objects) |" in page
+    assert "corrected by Ada" in page and "<b>" not in page
+    assert r"- src/App/Document\.cpp:2" in page
+    assert "100% counting" in lens_page("M", "", 2, res)
+    assert "in all of them" in combined_page(["A", "B"], 1, "all")

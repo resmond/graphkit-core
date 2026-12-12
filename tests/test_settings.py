@@ -123,3 +123,11 @@ def test_unknown_theme_is_refused():
     settings_path().write_text('theme = "purple"')
     with pytest.raises(SettingsError, match="theme"):
         load_settings()
+
+
+def test_panel_text_is_a_percentage():
+    assert Settings.from_mapping({}).panel_text == 140
+    assert Settings.from_mapping({"panel_text": 180}).to_mapping()["panel_text"] == 180
+    for bad in (20, 400, 1.4, True, "big"):
+        with pytest.raises(SettingsError):
+            Settings.from_mapping({"panel_text": bad})

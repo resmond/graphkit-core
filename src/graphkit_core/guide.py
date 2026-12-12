@@ -17,6 +17,9 @@ The rules:
 
 A call that waits (for the pointer to arrive, for an answer) returns a ``tools.Later``. An answer
 that comes after the call's time limit is kept: ``guide_answer`` gets it.
+
+**Marks** (``graphkit_core.marks``) work without a guide: the person numbers things on the screen,
+and ``guide_marks`` tells the agent what each number is. A mark is a target too (``mark:1``).
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from graphkit_core.marks import AGENT, Marks
 from graphkit_core.tools import Later, Picture, ToolSpec, grouped
 
 GROUP = "guide"
@@ -98,12 +102,14 @@ class Display(Protocol):
     def marker(self, state: str, title: str) -> None: ...  # with Stop, and Carry on if paused
     def after(self, seconds: float, call: Callable[[], None]) -> Callable[[], None]: ...
     def picture(self, max_side: int) -> bytes: ...  # the whole window, as PNG
+    def about(self, name: str) -> dict[str, Any]: ...  # what a marked thing is, in detail
     def clear(self) -> None: ...  # the pointer, the light, the callout and the marker: gone
 
 
 class Guide:
     def __init__(self, display: Display) -> None:
         self.display = display
+        self.marks = Marks()
         self.state = IDLE
         self.title = ""
         self.last_answer: dict[str, Any] | None = None  # kept until the next question
@@ -245,6 +251,22 @@ class Guide:
             out["more"] = f"only {limit} listed: narrow with within, or raise limit"
         return out
 
+    def marked(self) -> dict[str, Any]:
+        """What the person (or the agent) has numbered on the screen now."""
+        found = []
+        for m in self.marks:
+            facts = {k: v for k, v in self.display.about(m.target).items() if v not in ("", None)}
+            found.append({"mark": m.number, "title": m.title, "by": m.by} | facts)
+        return {"marks": found}
+
+    def mark(self, target: str, title: str = "") -> dict[str, Any]:
+        """The agent numbers a target, to ask about it in the chat or in a callout."""
+        self._may_step()
+        t = self._visible(target)
+        words = _text(title, MAX_CHOICE, "title") if title.strip() else t.title
+        m = self.marks.add(target, words, AGENT)
+        return {"mark": m.number, "title": m.title, "by": m.by}
+
     def look(self, max_side: int = 1280) -> Picture:
         png = self.display.picture(max(300, min(max_side, 1568)))
         return Picture(png, note=f"The whole window now. Guide: {self.state}.")
@@ -267,6 +289,7 @@ class Guide:
     def _set(self, state: str) -> None:
         self.state = state
         if state in (IDLE, STOPPED):
+            self.marks.clear_by(AGENT)  # the person's stay: they may still write about them
             self.display.clear()
         elif state != OFFERED:
             self.display.marker(state, self.title)
@@ -511,6 +534,23 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 guide.answer,
                 _obj({"wait": _WAIT}),
                 effect="read",
+            ),
+            ToolSpec(
+                "guide_marks",
+                'What the person has numbered on the screen (they write "#1 is too small"): each '
+                "mark's number, title, what it is, the panel it is in, its text and its size. "
+                "Works without guide_start. A mark is a target too: mark:1.",
+                guide.marked,
+                _obj({}),
+                effect="read",
+            ),
+            ToolSpec(
+                "guide_mark",
+                'Put a number on a target yourself, so you can ask about it ("do you mean #2 or '
+                "#3?\"). Your marks go when the guide ends; the person's stay.",
+                guide.mark,
+                _obj({"target": _TARGET, "title": {"type": "string"}}, ["target"]),
+                effect="view",
             ),
             ToolSpec(
                 "guide_look",

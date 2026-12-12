@@ -16,6 +16,7 @@ from graphkit_core.guide import (
     Target,
     guide_tools,
 )
+from graphkit_core.marks import Marks
 from graphkit_core.rpc.protocol import Dispatcher, Session
 from graphkit_core.tools import DirectTools, Later, ToolSpec, run_handler
 
@@ -81,6 +82,9 @@ class FakeDisplay:
 
     def picture(self, max_side):
         return b"png"
+
+    def about(self, name):
+        return {"target": name, "kind": self.all[name].kind, "text": ""}
 
     def clear(self):
         self.cleared += 1
@@ -271,3 +275,33 @@ def test_a_later_that_is_already_there_is_a_plain_result():
     done = Later()
     done.resolve({"x": 1})
     assert run_handler(ToolSpec("t", "", lambda: done), {}).content == '{"x": 1}'
+
+
+# ---- marks -------------------------------------------------------------------------------
+
+
+def test_a_marks_number_never_changes_its_meaning():
+    changes = []
+    marks = Marks()
+    marks.on_change = lambda: changes.append(len(marks))
+    assert marks.toggle("a", "A").number == 1 and marks.toggle("b", "B").number == 2
+    assert marks.toggle("a", "A") is None  # taken away
+    assert marks.toggle("a", "A").number == 3 and marks.get(2).target == "b"
+    marks.clear()
+    assert marks.toggle("b", "B").number == 1 and changes == [1, 2, 1, 2, 0, 1]
+
+
+def test_the_agent_reads_marks_without_a_guide_and_marks_only_within_one(shown):
+    g = Guide(shown)
+    g.marks.add("lenses.show", "Show in view")
+    assert g.marked()["marks"] == [
+        {"mark": 1, "title": "Show in view", "by": "person"}
+        | {"target": "lenses.show", "kind": "button"}
+    ]
+    with pytest.raises(GuideError):
+        g.mark("lenses.accept")
+    g.start("x")
+    shown.answer("choice", "Start")
+    assert g.mark("lenses.accept")["mark"] == 2
+    g.stop()
+    assert [m.number for m in g.marks] == [1]  # the person's stays
