@@ -20,6 +20,10 @@ that comes after the call's time limit is kept: ``guide_answer`` gets it.
 
 **Marks** (``graphkit_core.marks``) work without a guide: the person numbers things on the screen,
 and ``guide_marks`` tells the agent what each number is. A mark is a target too (``mark:1``).
+
+**Speaking, Listening, Selecting** (``graphkit_core.talk``): the guide tells ``talk`` which callout
+is open, so it can be read aloud, and an agent reads the three rows with ``guide_targets``. Nothing
+here lets an agent change one: they are the person's.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from graphkit_core.marks import AGENT, Marks
+from graphkit_core.talk import Talk
 from graphkit_core.tools import Later, Picture, ToolSpec, grouped
 
 GROUP = "guide"
@@ -44,9 +49,11 @@ To show the person something in their window, start with guide_start (they must 
 target names with guide_targets, then take small steps: guide_point to explain one thing beside \
 it, guide_press to do a step for them, guide_ask to check they follow or to let them choose. One \
 idea per callout, in plain words, saying what they see. A target with "person_only" is theirs to \
-press: point at it and ask with until_pressed. If a call says the guide is paused, the person is \
-using the window: wait with guide_answer. If it says stopped, stop, and talk to them in the chat. \
-End with guide_stop."""
+press: point at it and ask with until_pressed. The person may have callouts read aloud (the talk \
+part of guide_targets says so): where the text has code or symbols that are awkward to hear, also \
+give spoken, the same thing in words for the ear. If a call says the guide is paused, the person \
+is using the window: wait with guide_answer. If it says stopped, stop, and talk to them in the \
+chat. End with guide_stop."""
 
 
 class GuideError(RuntimeError):
@@ -110,6 +117,7 @@ class Guide:
     def __init__(self, display: Display) -> None:
         self.display = display
         self.marks = Marks()
+        self.talk = Talk()  # a host gives it a voice
         self.state = IDLE
         self.title = ""
         self.last_answer: dict[str, Any] | None = None  # kept until the next question
@@ -138,10 +146,14 @@ class Guide:
         if self.state in (IDLE, STOPPED):
             return
         self._end(STOPPED, "The person stopped the guide. Talk to them in the chat.")
+        self.talk.stopped()
 
     # ---- the agent -------------------------------------------------------------------------
-    def start(self, title: str, why: str = "", wait: float = WAIT_SECONDS) -> Later:
+    def start(
+        self, title: str, why: str = "", spoken: str = "", wait: float = WAIT_SECONDS
+    ) -> Later:
         title = _text(title, MAX_TITLE, "title")
+        aloud = _spoken(spoken)
         if self.state in (DRIVING, PAUSED):
             raise GuideError(f"already guiding ({self.title}): guide_stop ends it")
         if self.state == OFFERED:
@@ -151,22 +163,25 @@ class Guide:
         text = f"An agent would like to show you: {title}"
         if why.strip():
             text += "\n\n" + _text(why, MAX_TEXT, "why")
-        self._question(text, None, (START, NOT_NOW), False)
+        self._question(text, None, (START, NOT_NOW), False, aloud)
         return self._wait(wait)
 
-    def point(self, target: str = "", text: str = "") -> Later | dict[str, Any]:
+    def point(self, target: str = "", text: str = "", spoken: str = "") -> Later | dict[str, Any]:
         self._may_step()
         if not target and not text.strip():
             raise GuideError("give a target, a text, or both")
         words = _text(text, MAX_TEXT, "text") if text.strip() else ""
+        aloud = _spoken(spoken)
+        if aloud and not words:
+            raise GuideError("spoken goes with a text: the person must be able to read it too")
         if not target:
-            self.display.callout(words, None, (), False, None)
+            self._say(words, None, (), False, None, aloud)
             return {"said": True}
         self._visible(target)
 
         def arrived() -> dict[str, Any]:
             if words:
-                self.display.callout(words, target, (), False, None)
+                self._say(words, target, (), False, None, aloud)
             return {"at": target}
 
         return self._go(target, arrived)
@@ -195,10 +210,11 @@ class Guide:
         choices: Sequence[str] = (),
         reply: bool = False,
         until_pressed: bool = False,
+        spoken: str = "",
         wait: float = WAIT_SECONDS,
     ) -> Later:
         self._may_step()
-        words = _text(text, MAX_TEXT, "text")
+        words, aloud = _text(text, MAX_TEXT, "text"), _spoken(spoken)
         offered = tuple(_text(c, MAX_CHOICE, "a choice") for c in choices)
         if len(offered) > MAX_CHOICES or len(set(offered)) != len(offered):
             raise GuideError(f"choices: at most {MAX_CHOICES}, each different")
@@ -207,13 +223,13 @@ class Guide:
         if not offered and not reply and not until_pressed:
             offered = (NEXT,)
         if not target:
-            self._question(words, None, offered, reply)
+            self._question(words, None, offered, reply, aloud)
             return self._wait(wait)
         self._visible(target)
         out = Later(_NO_ANSWER)
 
         def arrived() -> None:
-            self._question(words, target, offered, reply)
+            self._question(words, target, offered, reply, aloud)
             if until_pressed:
                 self._unwatch = self.display.watch(
                     target, lambda: self._answered("pressed", target)
@@ -246,6 +262,7 @@ class Guide:
             out["title"] = self.title
         if self._open:
             out["question_open"] = True
+        out["talk"] = self.talk.describe()
         out["targets"] = [t.describe() for t in found[:limit]]
         if len(found) > limit:
             out["more"] = f"only {limit} listed: narrow with within, or raise limit"
@@ -290,7 +307,7 @@ class Guide:
         self.state = state
         if state in (IDLE, STOPPED):
             self.marks.clear_by(AGENT)  # the person's stay: they may still write about them
-            self.display.clear()
+            self._clear()
         elif state != OFFERED:
             self.display.marker(state, self.title)
         self._touch()
@@ -345,6 +362,7 @@ class Guide:
     def _go(self, target: str, then: Callable[[], Any]) -> Later:
         """Move to ``target``, then ``then()``: its result is the call's."""
         out = self._move = Later("The pointer is moving.")
+        self.talk.callout_gone()  # the display takes it away: it was about the last target
 
         def arrived() -> None:
             if out.done:  # paused or stopped on the way
@@ -366,22 +384,42 @@ class Guide:
             self.display.halt()
             move.resolve(why, error=True)
 
-    def _question(self, text: str, at: str | None, choices: Sequence[str], reply: bool) -> None:
+    def _question(
+        self, text: str, at: str | None, choices: Sequence[str], reply: bool, spoken: str
+    ) -> None:
         self._open, self.last_answer = True, None
-        self.display.callout(text, at, choices, reply, self._answered)
+        self._say(text, at, choices, reply, self._answered, spoken)
+
+    def _say(
+        self,
+        text: str,
+        at: str | None,
+        choices: Sequence[str],
+        reply: bool,
+        answer: Callable[[str, str], None] | None,
+        spoken: str,
+    ) -> None:
+        """Show a callout, and have it read aloud if the person wants that (not its choices)."""
+        self.display.callout(text, at, choices, reply, answer)
+        self.talk.callout(text, spoken)
+
+    def _clear(self) -> None:
+        self.talk.callout_gone()
+        self.display.clear()
 
     def _answered(self, kind: str, value: str) -> None:
         """``kind``: choice, reply or pressed."""
         if not self._open:
             return
         self._close_question()
+        self.talk.callout_gone()  # they have read it
         if self.state == OFFERED:
             if value == START:
                 self.display.settle(value)
                 self._set(DRIVING)
                 self._tell({"started": True})
             else:
-                self.display.clear()
+                self._clear()
                 self.state = self._before_offer
                 self._tell({"started": False, "answer": NOT_NOW})
             return
@@ -443,8 +481,17 @@ def _text(value: str, longest: int, what: str) -> str:
     return value
 
 
+def _spoken(value: str) -> str:
+    return _text(value, MAX_TEXT, "spoken") if value.strip() else ""
+
+
 # ---- the tools -----------------------------------------------------------------------------
 _TARGET = {"type": "string", "description": "A target's name, from guide_targets."}
+_SPOKEN = {
+    "type": "string",
+    "description": "What to say aloud instead of the text as shown, when the person has Speaking "
+    "on. Left out, the text is read without its marks. Choices are not read.",
+}
 _WAIT = {
     "type": "number",
     "minimum": 0,
@@ -473,7 +520,12 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "title (a few words) and why. Nothing else works until they press Start.",
                 guide.start,
                 _obj(
-                    {"title": {"type": "string"}, "why": {"type": "string"}, "wait": _WAIT},
+                    {
+                        "title": {"type": "string"},
+                        "why": {"type": "string"},
+                        "spoken": _SPOKEN,
+                        "wait": _WAIT,
+                    },
                     ["title"],
                 ),
                 effect="view",
@@ -482,7 +534,9 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "guide_targets",
                 "What can be pointed at now: name, title, whether it is visible and enabled, and "
                 "person_only when you may not press it. within: only names starting with this "
-                "(a list's name gives its rows).",
+                "(a list's name gives its rows). talk: the person's choices (off, on, once) for "
+                "Speaking (callouts are read aloud), Listening and Selecting (their clicks "
+                "mark things), with what each is doing now; only they change them.",
                 guide.describe,
                 _obj({"within": {"type": "string"}, "limit": {"type": "integer", "minimum": 1}}),
                 effect="read",
@@ -493,7 +547,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 f"beside it (text, at most {MAX_TEXT} characters). Text alone says something "
                 "without pointing. The callout stays until the next step.",
                 guide.point,
-                _obj({"target": _TARGET, "text": {"type": "string"}}),
+                _obj({"target": _TARGET, "text": {"type": "string"}, "spoken": _SPOKEN}),
                 effect="view",
             ),
             ToolSpec(
@@ -521,6 +575,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                         "choices": {"type": "array", "items": {"type": "string"}},
                         "reply": {"type": "boolean"},
                         "until_pressed": {"type": "boolean"},
+                        "spoken": _SPOKEN,
                         "wait": _WAIT,
                     },
                     ["text"],

@@ -131,3 +131,11 @@ def test_panel_text_is_a_percentage():
     for bad in (20, 400, 1.4, True, "big"):
         with pytest.raises(SettingsError):
             Settings.from_mapping({"panel_text": bad})
+
+
+def test_speech_rate_is_written_only_when_it_is_not_the_voices_own():
+    assert "speech_rate" not in Settings().to_mapping()  # an older app refuses unknown keys
+    assert Settings.from_mapping({"speech_rate": 40}).to_mapping()["speech_rate"] == 40
+    for bad in (-101, 101, 1.5, "fast", True):
+        with pytest.raises(SettingsError, match="speech_rate"):
+            Settings.from_mapping({"speech_rate": bad})

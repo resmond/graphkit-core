@@ -305,3 +305,85 @@ def test_the_agent_reads_marks_without_a_guide_and_marks_only_within_one(shown):
     assert g.mark("lenses.accept")["mark"] == 2
     g.stop()
     assert [m.number for m in g.marks] == [1]  # the person's stays
+
+
+# ---- speaking, listening, selecting (graphkit_core.talk) ---------------------------------------
+class FakeVoice:
+    name, settings = "fake", {}
+
+    def __init__(self):
+        self.said, self.stops = [], 0
+
+    def available(self):
+        return ""
+
+    def speak(self, text, done):
+        self.said.append(text)
+
+    def stop(self):
+        self.stops += 1
+
+
+@pytest.fixture
+def voice(guide):
+    guide.talk.voice = FakeVoice()
+    guide.talk.choose("speaking", "on")
+    return guide.talk.voice
+
+
+def reading(guide):
+    return guide.talk.row("speaking").activity == "talking"
+
+
+def test_callouts_are_read_and_stop_when_the_next_step_comes(guide, shown, voice):
+    guide.point("lenses.show", "Press `lenses.show`.")
+    guide.point(text="Now #2", spoken="Now the second one.")
+    assert voice.said == ["Press lenses show.", "Now the second one."]
+    shown.slow = True
+    guide.press("lenses.show")  # the pointer leaves, and the callout with it
+    assert not reading(guide) and voice.stops == 2
+
+
+def test_a_question_is_read_without_its_choices_until_it_is_answered(guide, shown, voice):
+    guide.ask("Follow?", choices=["Yes", "No"])
+    assert voice.said == ["Follow?"] and reading(guide)
+    shown.answer("choice", "Yes")
+    assert not reading(guide)
+
+
+def test_the_offer_to_start_is_read_too(shown):
+    g = Guide(shown)
+    g.talk.voice = voice = FakeVoice()
+    g.talk.choose("speaking", "on")
+    g.start("Lenses", spoken="May I show you the lenses?")
+    assert voice.said == ["May I show you the lenses?"]
+    shown.answer("choice", "Not now")
+    assert not reading(g)
+
+
+def test_stop_silences_at_once_and_ends_listening_and_the_agents_end_only_silences(guide, voice):
+    guide.talk.choose("listening", "on")
+    guide.point(text="A long story.")
+    guide.finish()
+    assert not reading(guide) and guide.talk.row("listening").choice == "on"
+    guide.start("Again")
+    guide.display.answer("choice", "Start")
+    guide.point(text="A long story.")
+    guide.stop()
+    assert not reading(guide)
+    assert [r.choice for r in guide.talk.rows()] == ["on", "off", "off"]
+
+
+def test_spoken_needs_a_text_that_is_shown(guide):
+    with pytest.raises(GuideError, match="spoken goes with a text"):
+        guide.point("lenses.show", spoken="Not on the screen.")
+
+
+def test_an_agent_sees_the_three_rows_and_has_no_tool_to_change_them(guide, voice):
+    talk = guide.describe()["talk"]
+    assert talk["speaking"] == {"choice": "on", "activity": "idle"}
+    assert talk["listening"]["not_ready"] == "no recogniser yet"
+    for spec in guide_tools(guide):
+        assert not {"speaking", "listening", "selecting", "choice"} & set(
+            spec.schema["properties"]
+        ), spec.name

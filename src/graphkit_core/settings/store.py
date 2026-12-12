@@ -13,6 +13,7 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     classic_panels = false            # show the Work items and Chat panels at start
     message_size = "compact"          # the graph's message box: compact, normal, large
     panel_text = 140                  # the panels' text size, percent of the desktop's
+    speech_rate = 0                   # how fast callouts are read aloud, -100 to 100
     properties_floating = true        # properties as a card over the graph (false: a panel)
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
 
@@ -40,6 +41,7 @@ from typing import Any
 import tomli_w
 
 from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
+from graphkit_core.talk.speech import RATES
 
 THEMES = ("light", "dark")
 CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")
@@ -83,6 +85,7 @@ class Settings:
     properties_floating: bool = True  # properties over the graph; False: docked beside it
     properties_opacity: float = 1.0  # the floating card's opacity
     panel_text: int = 140  # the panels' text size, percent of the desktop's font
+    speech_rate: int = 0  # how fast callouts are read aloud; 0: the voice's own speed (D40)
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> Settings:
@@ -102,6 +105,7 @@ class Settings:
                 "properties_floating",
                 "properties_opacity",
                 "panel_text",
+                "speech_rate",
             }
         )
         if unknown:
@@ -142,6 +146,9 @@ class Settings:
         low, high = PANEL_TEXT
         if type(panel_text) is not int or not low <= panel_text <= high:
             raise SettingsError(f"panel_text is a whole number from {low} to {high} (percent)")
+        speech_rate = data.get("speech_rate", 0)
+        if type(speech_rate) is not int or not RATES[0] <= speech_rate <= RATES[1]:
+            raise SettingsError(f"speech_rate is a whole number from {RATES[0]} to {RATES[1]}")
         try:
             llms = {
                 name: LocalLLMConfig.from_mapping(name, cfg)
@@ -163,6 +170,7 @@ class Settings:
             properties_floating=floating,
             properties_opacity=float(opacity),
             panel_text=panel_text,
+            speech_rate=speech_rate,
         )
 
     def to_mapping(self) -> dict[str, Any]:
@@ -184,6 +192,8 @@ class Settings:
                 "max_tokens": self.claude.max_tokens,
             },
         }
+        if self.speech_rate:  # left out at its default: an older app refuses keys it lacks
+            data["speech_rate"] = self.speech_rate
         if self.llms:
             data["llm"] = {name: cfg.to_mapping() for name, cfg in self.llms.items()}
         return data
