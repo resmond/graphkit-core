@@ -84,7 +84,7 @@ def member_page(results: Results, uid: str, stale: bool = False) -> str:
     if rec.file:
         out.append(f"{escape(rec.file)}, lines {rec.line} to {rec.end}")
     if stale:
-        out.append("*The code has changed since: this was judged at another revision.*")
+        out.append("*Judged at another revision than the graph's: the lines may have moved.*")
     if fields.get(LEAD):
         out.append(shown(LEAD))
     rest = [k for k in fields if k not in (LEAD, LISTED)]
