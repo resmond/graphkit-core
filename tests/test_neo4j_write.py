@@ -220,4 +220,6 @@ def test_a_derived_graph_can_hold_stored_nodes_and_edges_between_ports():
     assert made == {"Component:bundled:coin"}  # the class is the database's own: expandable
     assert "stored" not in shown[1].properties and shown[1].id == "Class:u123"
     assert [(e.target_port, e.source_port) for e in links] == [("Render", None), ("Camera", None)]
+    assert shown[0].computed and shown[0].complete
+    assert not shown[1].computed and shown[1].missing is None  # the database knows more of it
     assert len({e.id for e in links}) == 2  # one edge per port

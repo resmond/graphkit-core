@@ -7,6 +7,9 @@ Cypher queries the source offers (see ``presets/`` for codegraph's).
 
 Node ids are ``"<type>:<key>"``, stable across reloads of the same data. Each query is bounded
 (``GraphQuery.limit``); neighbourhood queries skip nodes already shown and report the total.
+A node keeps every label and its whole values, and names the properties left out (D56). The
+queries ask for id, labels and properties (``FACTS``), so the driver makes no node objects of its
+own in between; a mapping's query may return the node itself as well.
 Calls are synchronous; the driver is thread-safe and every call opens its own session, so the
 widget can run queries on a worker thread. No live changes.
 
@@ -39,8 +42,6 @@ from graphkit_core.sources.protocol import (
     SourceDescription,
     Unsubscribe,
 )
-
-MAX_PROPERTY_CHARS = 200  # long values (call sites, docs) are cut for display
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,9 @@ class TextMap:
 
 @dataclass(frozen=True)
 class NamedQuery:
-    """Cypher returning nodes as column ``n`` (one row each); ``$limit`` is always passed.
+    """Cypher returning nodes as column ``n`` (one row each), as the node or as its facts
+    ``{id: elementId(n), labels: labels(n), properties: properties(n)}``, which is quicker;
+    ``$limit`` is always passed.
     ``returns="graph"``: a derived graph instead, as one row with columns ``nodes`` and
     ``edges`` (``derived_graph``)."""
 
@@ -166,8 +169,10 @@ def node_from_neo4j(
         node_type = m.type
         key = str(props.get(m.key) if props.get(m.key) is not None else element_id)
         text = str(props.get(m.text) or key)
-    shown = {k: _short(v) for k, v in sorted(props.items()) if k not in mapping.hidden_properties}
-    return Node(f"{node_type}:{key}", node_type, text, shown)
+    hidden = mapping.hidden_properties
+    given = MappingProxyType({k: props[k] for k in sorted(props) if k not in hidden})
+    missing = frozenset(k for k in props if k in hidden) if hidden else frozenset()
+    return Node(f"{node_type}:{key}", node_type, text, given, tuple(sorted(labels)), missing)
 
 
 def derived_graph(
@@ -199,8 +204,11 @@ def derived_graph(
         if not m.get("stored"):
             made.add(ids[key])
         own = ("id", "type", "text", "stored")
-        props = {k: _short(v) for k, v in sorted(m.items()) if k not in own}
-        out.append(Node(ids[key], node_type, str(m.get("text") or key), props))
+        props = MappingProxyType({k: v for k, v in sorted(m.items()) if k not in own})
+        stored = bool(m.get("stored"))  # then the database has more to say than the query gave
+        text = str(m.get("text") or key)
+        missing = None if stored else frozenset()
+        out.append(Node(ids[key], node_type, text, props, missing=missing, computed=not stored))
     links: list[Edge] = []
     for m in edges:
         if m is None:
@@ -210,7 +218,7 @@ def derived_graph(
             continue
         edge_type = str(m.get("type") or "DERIVED")
         ends = ("source", "target", "type", "source_port", "target_port")
-        props = {k: _short(v) for k, v in sorted(m.items()) if k not in ends}
+        props = MappingProxyType({k: v for k, v in sorted(m.items()) if k not in ends})
         sp, tp = m.get("source_port"), m.get("target_port")
         sp, tp = (str(sp) if sp else None), (str(tp) if tp else None)
         port = f"[{sp or ''}>{tp or ''}]" if sp or tp else ""
@@ -218,11 +226,16 @@ def derived_graph(
     return out, links, truncated, made
 
 
-def _short(value: Any) -> Any:
-    if isinstance(value, list) and len(value) > 8:
-        value = [*value[:8], f"... {len(value) - 8} more"]
-    text = str(value)
-    return text[:MAX_PROPERTY_CHARS] + "..." if len(text) > MAX_PROPERTY_CHARS else value
+# A node as plain data: the driver hands over decoded values and makes no node object. (For a
+# relationship ``EDGES_CYPHER`` does the same.)
+FACTS = "{id: elementId(n), labels: labels(n), properties: properties(n)}"
+
+
+def facts_of(n: Any) -> tuple[str, Iterable[str], Mapping[str, Any]]:
+    """elementId, labels and properties of a ``FACTS`` map, or of the driver's own node."""
+    if hasattr(n, "element_id"):
+        return n.element_id, n.labels, dict(n)
+    return n["id"], n["labels"], n["properties"]
 
 
 PATTERNS = {"out": "(s)-[r]->(n)", "in": "(s)<-[r]-(n)", "both": "(s)-[r]-(n)"}
@@ -240,14 +253,14 @@ WHERE ($types IS NULL OR type(r) IN $types)
 WITH DISTINCT n
 ORDER BY coalesce(n.qname, n.type_name, n.name, n.path, n.id, elementId(n))
 WITH collect(n) AS ns
-RETURN size(ns) AS total, ns[0..$limit] AS picked
+RETURN size(ns) AS total, [n IN ns[0..$limit] | {FACTS}] AS picked
 """
 
 
-WRITE_CYPHER = """
+WRITE_CYPHER = f"""
 MATCH (n) WHERE elementId(n) = $eid AND n[$key] = $value
 SET n += $props
-RETURN n
+RETURN {FACTS} AS n
 """
 
 SCALARS = (str, int, float, bool)
@@ -268,7 +281,9 @@ EDGES_CYPHER = """
 MATCH (a) WHERE elementId(a) IN $returned
 MATCH (a)-[r]-(b) WHERE elementId(b) IN $on_screen
   AND ($types IS NULL OR type(r) IN $types)
-RETURN DISTINCT r, elementId(startNode(r)) AS s, elementId(endNode(r)) AS t
+WITH DISTINCT r
+RETURN elementId(r) AS id, type(r) AS type, properties(r) AS properties,
+  elementId(startNode(r)) AS s, elementId(endNode(r)) AS t
 """
 
 
@@ -379,9 +394,10 @@ class Neo4jSource:
             return list(s.run(cypher, **params))
 
     def _node(self, n) -> Node:
-        node = node_from_neo4j(self.mapping, n.labels, dict(n), n.element_id)
+        eid, labels, props = facts_of(n)
+        node = node_from_neo4j(self.mapping, labels, props, eid)
         with self._lock:
-            self._eid[node.id] = n.element_id
+            self._eid[node.id] = eid
         return node
 
     def _eids(self, ids: Iterable[str]) -> list[str]:
@@ -417,7 +433,8 @@ class Neo4jSource:
                 rows = []
                 for label, value in tries:
                     rows = self._run(
-                        f"MATCH (n:`{label.label}`) WHERE n[$key] = $value RETURN n LIMIT 1",
+                        f"MATCH (n:`{label.label}`) WHERE n[$key] = $value "
+                        f"RETURN {FACTS} AS n LIMIT 1",
                         key=label.key,
                         value=value,
                     )
@@ -426,7 +443,7 @@ class Neo4jSource:
                 if not rows:
                     raise KeyError(f"{node_id!r}: not in {self.mapping.name}")
                 node = self._node(rows[0]["n"])  # caches its elementId
-                eid = rows[0]["n"].element_id
+                eid = facts_of(rows[0]["n"])[0]
                 with self._lock:
                     self._eid.setdefault(node_id, eid)  # a bare key: found next time too
                 if node.id != node_id:
@@ -443,7 +460,9 @@ class Neo4jSource:
     def _neighbourhood(self, q: GraphQuery) -> Subgraph:
         seed_eids = self._resolve(q.seeds)
         shown_eids = set(self._eids(q.shown))
-        seed_rows = self._run("MATCH (n) WHERE elementId(n) IN $ids RETURN n", ids=seed_eids)
+        seed_rows = self._run(
+            f"MATCH (n) WHERE elementId(n) IN $ids RETURN {FACTS} AS n", ids=seed_eids
+        )
         nodes: dict[str, Node] = {}
         for row in seed_rows:
             node = self._node(row["n"])
@@ -472,8 +491,9 @@ class Neo4jSource:
             for n in picked:
                 node = self._node(n)
                 nodes[node.id] = node
-                frontier.append(n.element_id)
-                visited.add(n.element_id)
+                eid = facts_of(n)[0]
+                frontier.append(eid)
+                visited.add(eid)
             counted += len(picked)
             if counted >= q.limit:
                 truncated = truncated or bool(frontier and q.depth > 1)
@@ -489,11 +509,11 @@ class Neo4jSource:
             model_of = {v: k for k, v in self._eid.items()}
         edges = []
         for row in self._run(EDGES_CYPHER, returned=ret, on_screen=on_screen, types=types):
-            r = row["r"]
             a, b = model_of.get(row["s"]), model_of.get(row["t"])
             if a and b:
-                props = {k: _short(v) for k, v in dict(r).items()}
-                edges.append(Edge(r.element_id, self.mapping.edge_type_of(r.type), a, b, props))
+                edge_type = self.mapping.edge_type_of(row["type"])
+                props = MappingProxyType(row["properties"])
+                edges.append(Edge(row["id"], edge_type, a, b, props))
         return tuple(edges)
 
     def _walk(self, q: GraphQuery) -> Subgraph:

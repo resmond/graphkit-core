@@ -21,7 +21,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from graphkit_core.model import Edge, Graph, Node, TypeRegistry
+from graphkit_core.model import Edge, Graph, Node, TypeRegistry, brief
 from graphkit_core.perspective.arrange import Label, labelled
 from graphkit_core.perspective.camera import Camera
 from graphkit_core.perspective.compose import Box, nest_layout, pose_layout
@@ -224,7 +224,7 @@ def _edge_matches(rule: Rule, edge: Edge) -> bool:
 
 
 def _short(v: Any) -> str:
-    s = " ".join(str(v).split())
+    s = " ".join(str(brief(v)).split())
     return s if len(s) <= CARD_VALUE else s[: CARD_VALUE - 1] + "…"
 
 

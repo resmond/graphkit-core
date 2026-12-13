@@ -134,7 +134,8 @@ def test_the_cypher_for_a_walk():
     assert "OPTIONAL MATCH (a)<-[:`CALLS`]-(b:`Function`)" in cypher
     assert "OPTIONAL MATCH (a)-[:`DECLARED_IN`]->(b)" in cypher
     assert "c1[0..$cap1] AS r1" in cypher and "c2[0..$cap2] AS r2" in cypher
-    assert cypher.splitlines()[-1] == "RETURN n, ring, reached ORDER BY ring LIMIT $limit"
+    assert cypher.splitlines()[-2] == "WITH n, ring, reached ORDER BY ring LIMIT $limit"
+    assert "properties: properties(n)} AS n" in cypher.splitlines()[-1]  # plain data (D56)
     assert params == {
         "limit": 101,
         "focus_limit": 3,

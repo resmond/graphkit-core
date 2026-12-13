@@ -227,7 +227,8 @@ title = "Class by name"
 params = ["name"]
 doc = "A defined C++ class by qualified name."
 cypher = '''
-MATCH (n:Class {project: $project}) WHERE n.qname = $name AND n.def RETURN n LIMIT $limit'''
+MATCH (n:Class {project: $project}) WHERE n.qname = $name AND n.def WITH n LIMIT $limit
+RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n'''
 
 [[queries]]
 name = "search"
@@ -236,7 +237,8 @@ params = ["text"]
 doc = "Defined C++ symbols whose name contains text."
 cypher = '''
 MATCH (n:Symbol {project: $project}) WHERE n.def AND n.qname CONTAINS $text
-RETURN n ORDER BY size(n.qname), n.qname LIMIT $limit'''
+WITH n ORDER BY size(n.qname), n.qname LIMIT $limit
+RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n'''
 
 [[queries]]
 name = "callers"
@@ -247,7 +249,8 @@ cypher = '''
 MATCH (f:Function {project: $project}) WHERE f.qname = $qname
 OPTIONAL MATCH (c:Function)-[:CALLS]->(f)
 WITH collect(DISTINCT f) + collect(DISTINCT c) AS ns
-UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+UNWIND ns AS n WITH DISTINCT n LIMIT $limit
+RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n'''
 
 [[queries]]
 name = "class_callers"
@@ -259,7 +262,8 @@ MATCH (k:Class {project: $project}) WHERE k.qname = $name AND k.def
 OPTIONAL MATCH (k)-[:CONTAINS]->(m:Function)
 OPTIONAL MATCH (c:Function)-[:CALLS]->(m)
 WITH collect(DISTINCT k) + collect(DISTINCT m) + collect(DISTINCT c) AS ns
-UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+UNWIND ns AS n WITH DISTINCT n LIMIT $limit
+RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n'''
 
 [[queries]]
 name = "type_hierarchy"
@@ -268,7 +272,8 @@ params = ["type"]
 doc = "A FreeCAD object type and its DERIVES_FROM ancestors."
 cypher = '''
 MATCH p = (t:DocumentObjectType {type_name: $type})-[:DERIVES_FROM*0..]->(:DocumentObjectType)
-UNWIND nodes(p) AS n RETURN DISTINCT n LIMIT $limit'''
+UNWIND nodes(p) AS n WITH DISTINCT n LIMIT $limit
+RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n'''
 
 [[queries]]
 name = "properties"
@@ -279,7 +284,8 @@ cypher = '''
 MATCH (t {type_name: $type}) WHERE t:DocumentObjectType OR t:ViewProviderType OR t:ExtensionType
 OPTIONAL MATCH (t)-[:DERIVES_FROM*0..]->()-[:DECLARES_PROPERTY]->(p:PropertyType)
 WITH collect(DISTINCT t) + collect(DISTINCT p) AS ns
-UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+UNWIND ns AS n WITH DISTINCT n LIMIT $limit
+RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n'''
 
 [[queries]]
 name = "workbench"
@@ -290,7 +296,8 @@ cypher = '''
 MATCH (w:Workbench {name: $name})
 OPTIONAL MATCH (w)-[:PROVIDES_TYPE]->(t)
 WITH collect(DISTINCT w) + collect(DISTINCT t) AS ns
-UNWIND ns AS n RETURN DISTINCT n LIMIT $limit'''
+UNWIND ns AS n WITH DISTINCT n LIMIT $limit
+RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n'''
 
 [[queries]]
 name = "components"

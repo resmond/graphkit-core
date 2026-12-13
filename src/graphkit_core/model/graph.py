@@ -16,17 +16,52 @@ from typing import Any, Literal
 Direction = Literal["out", "in", "both"]
 
 
+def _read_only(properties: Mapping[str, Any]) -> Mapping[str, Any]:
+    """``properties`` as a read-only mapping of its own; one that is read-only already is
+    taken as it is, so facts are not copied on their way from the source to the view."""
+    if isinstance(properties, MappingProxyType):
+        return properties
+    return MappingProxyType(dict(properties))
+
+
 @dataclass(frozen=True)
 class Node:
+    """What a source said about one node (its facts), whole or with its gaps named (D56)."""
+
     id: str
     type: str
     label: str = ""
     properties: Mapping[str, Any] = field(default_factory=dict)
+    labels: tuple[str, ...] = ()  # every label the source gives it; ``type`` comes from one
+    # names of the properties the source has and did not give; None: some, not known which
+    missing: frozenset[str] | None = frozenset()
+    computed: bool = False  # made by a query (a count, a grouping), not stored in the source
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "properties", MappingProxyType(dict(self.properties)))
+        object.__setattr__(self, "properties", _read_only(self.properties))
         if not self.label:
             object.__setattr__(self, "label", self.id)
+
+    @property
+    def complete(self) -> bool:
+        """Whether every property the source has is here."""
+        return self.missing is not None and not self.missing
+
+    def joined(self, before: Node) -> Node:
+        """This node, with what ``before`` knew and this one does not say. A complete node
+        from the source is taken as it is: what it does not have is gone there too."""
+        if self.complete and not self.computed:
+            return self
+        properties = {**before.properties, **self.properties}
+        gaps = [m for m in (self.missing, before.missing) if m is not None]
+        missing = frozenset.intersection(*gaps) - properties.keys() if gaps else None
+        return replace(
+            self,
+            properties=properties,
+            labels=self.labels or before.labels,
+            missing=missing,
+            computed=self.computed and before.computed,
+        )
 
 
 @dataclass(frozen=True)
@@ -40,7 +75,7 @@ class Edge:
     target_port: str | None = None  # None = the node type's default input port
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "properties", MappingProxyType(dict(self.properties)))
+        object.__setattr__(self, "properties", _read_only(self.properties))
 
 
 @dataclass(frozen=True)
@@ -83,6 +118,7 @@ class GraphChange:
 
 
 Listener = Callable[[GraphChange], None]
+Scope = tuple[Direction, frozenset[str] | None]  # which neighbours: direction, edge types
 
 
 class Graph:
@@ -91,6 +127,8 @@ class Graph:
         self._edges: dict[str, Edge] = {}
         self._out: dict[str, set[str]] = {}  # node id -> outgoing edge ids
         self._in: dict[str, set[str]] = {}  # node id -> incoming edge ids
+        # node id -> (direction, edge types) -> its neighbours in the source, shown or not
+        self._totals: dict[str, dict[Scope, int]] = {}
         self._listeners: list[Listener] = []
         self._pending: GraphChange | None = None
 
@@ -133,6 +171,35 @@ class Graph:
             out[e.target if e.source == node_id else e.source] = None
         return list(out)
 
+    # ---- what is not here ------------------------------------------------------------
+    def left_out(
+        self, node_id: str, direction: Direction = "both", types: Iterable[str] | None = None
+    ) -> int | None:
+        """How many neighbours of a node the source has and the graph does not hold; None: not
+        known, since nothing has asked the source about these."""
+        scope = (direction, frozenset(types) if types is not None else None)
+        total = self._totals.get(node_id, {}).get(scope)
+        if total is None:
+            return None
+        return max(total - len(self.neighbors(node_id, *scope)), 0)
+
+    def note_left_out(
+        self,
+        node_id: str,
+        count: int,
+        direction: Direction = "both",
+        types: Iterable[str] | None = None,
+    ) -> None:
+        """The source has ``count`` more neighbours than the graph holds now. What is kept is
+        the total, so the answer stays right as neighbours come and go."""
+        scope = (direction, frozenset(types) if types is not None else None)
+        total = count + len(self.neighbors(node_id, *scope))
+        self._totals.setdefault(node_id, {})[scope] = total
+
+    def forget_left_out(self) -> None:
+        """The source may have changed: nothing is known about what it holds besides."""
+        self._totals.clear()
+
     # ---- changing --------------------------------------------------------------------
     def subscribe(self, listener: Listener) -> Callable[[], None]:
         """Call ``listener`` with every change; returns a function that unsubscribes."""
@@ -150,6 +217,10 @@ class Graph:
             yield
         finally:
             change, self._pending = self._pending, None
+            # what came and went inside the batch was never there for a listener
+            change.added_nodes = [n for n in change.added_nodes if n.id in self._nodes]
+            change.updated_nodes = [n for n in change.updated_nodes if n.id in self._nodes]
+            change.added_edges = [e for e in change.added_edges if e.id in self._edges]
             if change:
                 self._emit(change)
 
@@ -175,7 +246,8 @@ class Graph:
 
     def update_node(self, node_id: str, **properties: Any) -> Node:
         node = self._nodes[node_id]
-        new = replace(node, properties={**node.properties, **properties})
+        missing = node.missing - properties.keys() if node.missing is not None else None
+        new = replace(node, properties={**node.properties, **properties}, missing=missing)
         self._nodes[node_id] = new
         self._record(GraphChange(updated_nodes=[new]))
         return new
@@ -204,13 +276,18 @@ class Graph:
             del self._nodes[node_id]
             self._out.pop(node_id, None)
             self._in.pop(node_id, None)
+            self._totals.pop(node_id, None)
             self._record(GraphChange(removed_nodes=[node_id]))
 
     def merge(self, sub: Subgraph) -> None:
-        """Add a query result, skipping edges whose ends are not present. One change event."""
+        """Add a query result, skipping edges whose ends are not present. One change event. A
+        node already here keeps the facts an incomplete or computed one does not give."""
         with self.batch():
             for n in sub.nodes:
-                if self._nodes.get(n.id) != n:
+                before = self._nodes.get(n.id)
+                if before is not None:
+                    n = n.joined(before)
+                if before != n:
                     self.add_node(n)
             for e in sub.edges:
                 if (
