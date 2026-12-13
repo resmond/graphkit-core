@@ -10,6 +10,7 @@ it hears, and whether a click marks something.
 - ``ahead``: the recordings of many lines, made before they are wanted (D49).
 - ``hearing``: the recogniser, a recorder command and a speech server (D51).
 - ``capture``: the line of the capture window, where what was heard waits for Go (D51).
+- ``triggers``: words that do something when they are said by themselves (D52).
 - ``log``: what was said, kept on this computer.
 """
 

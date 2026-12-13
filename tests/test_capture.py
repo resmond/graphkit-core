@@ -237,7 +237,9 @@ def test_words_appear_settle_and_wait_for_go(make, server, monkeypatch):
     make.loop.until(lambda: not c.note)
     (entry,) = map(json.loads, make.log.read_text().splitlines())
     assert entry["heard"] == entry["sent"] == make.sent[0] and entry["to"] == "clipboard"
-    assert set(entry) == {"time", "heard", "sent", "to", "waited"}
+    assert (
+        set(entry) == {"time", "heard", "sent", "to", "go", "waited"} and entry["go"] == "pressed"
+    )
 
 
 def test_go_in_the_middle_waits_for_the_words_already_said(make, server):
@@ -337,6 +339,77 @@ def test_nothing_is_heard_while_the_app_speaks(make, server):
         make.loop.until(lambda: c.line.shown, 1)
     assert not server.sizes
     c.talk._reading = None
+
+
+# ---- the trigger word (D52) ----------------------------------------------------------------------
+@pytest.fixture
+def voiced(make):
+    """A line whose words the test puts in; the trigger is on."""
+    c = make()
+    c.talk.set_trigger("send", on=True)
+    return c
+
+
+@pytest.mark.parametrize("said", ["Go.", "go", "GO!", " Go... "])
+def test_the_word_by_itself_sends_what_was_said_before_it(make, voiced, said):
+    voiced._words("Tell me about Part.", True)
+    voiced._words(said, False)
+    voiced._words(said, True)
+    assert make.sent == ["Tell me about Part."] and not voiced.line.shown
+    entry = json.loads(make.log.read_text())
+    assert entry["go"] == "spoken" and entry["heard"] == "Tell me about Part."
+
+
+def test_the_word_in_a_sentence_sends_nothing(make, voiced):
+    for said in ("Go back to the evidence.", "Where should this go?", "Go, go."):
+        voiced._words(said, True)
+    assert not make.sent
+    assert voiced.line.text == "Go back to the evidence. Where should this go? Go, go."
+
+
+def test_off_at_first_and_with_an_empty_line_it_does_nothing(make, voiced):
+    assert not make().talk.triggers["send"].on
+    voiced._words("Go.", True)
+    assert not make.sent and voiced.line.shown == "" and not voiced.note
+    voiced.talk.set_trigger("send", on=False)
+    voiced._words("Go.", True)
+    assert not make.sent and voiced.line.shown == "Go."
+
+
+def test_what_was_changed_by_hand_is_not_sent_by_voice(make, voiced):
+    voiced._words("Show the second won.", True)
+    voiced.edited("Show the second one.")
+    voiced._words("Go.", True)
+    assert not make.sent and voiced.says == "You changed the line: press Go"
+    assert voiced.line.text == "Show the second one."
+    voiced._words("Please.", True)  # words were heard since
+    assert not voiced.says
+    voiced._words("Go.", True)
+    assert make.sent == ["Show the second one. Please."]
+
+
+def test_another_word_or_two_and_no_whole_sentence(make, voiced):
+    talk = voiced.talk
+    assert talk.set_trigger("send", phrase=" over  and out ")
+    for bad in ("", " . ", "one two three four", "x" * 31):
+        assert not talk.set_trigger("send", phrase=bad)
+    assert talk.triggers["send"].phrase == "over and out" and talk.triggers["send"].on
+    voiced._words("One.", True)
+    voiced._words("Over and out", False)
+    voiced._words("Over and out then", False)  # some of it is settled already
+    assert "Over and" in voiced.line.text
+    voiced._words("Over and out.", True)
+    assert make.sent == ["One."]
+
+
+def test_the_word_and_its_switch_are_remembered(make, voiced):
+    voiced.talk.set_trigger("send", phrase="send")
+    other = make().talk
+    other.restore(voiced.talk.remembered())
+    assert other.triggers["send"].on and other.triggers["send"].phrase == "send"
+    other.restore({"triggers": {"send": {"on": "yes", "phrase": 5}, "x": 1}})
+    assert not other.triggers["send"].on and other.triggers["send"].phrase == "send"
+    other.restore({"triggers": "?"})
 
 
 # ---- the settings ----------------------------------------------------------------------------

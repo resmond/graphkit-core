@@ -1,0 +1,65 @@
+"""Words that do something when they are said by themselves (qt-graphkit D52, no Qt).
+
+A trigger counts only as a whole **stretch**, between two pauses, and nothing else in it: "Go." is
+one, "Go back to the evidence" is none. Capitals and punctuation do not matter. ``KINDS`` is the
+table: what each does, its phrase at first, and that it is off until the person turns it on. No
+tool changes one. A verdict is never given by one.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Any
+
+SEND = "send"
+LONGEST, MOST_WORDS = 30, 3
+
+
+def bare(text: str) -> str:
+    """``text`` as it is compared."""
+    return " ".join("".join(c if c.isalnum() else " " for c in text.casefold()).split())
+
+
+@dataclass(frozen=True)
+class Trigger:
+    name: str
+    does: str
+    phrase: str
+    on: bool = False
+
+
+KINDS = (Trigger(SEND, "Sends the line, as Go does", "go"),)
+
+
+class Triggers:
+    def __init__(self) -> None:
+        self._all = {t.name: t for t in KINDS}
+
+    def __getitem__(self, name: str) -> Trigger:
+        return self._all[name]
+
+    def match(self, stretch: str) -> str:
+        """The name of the trigger that a whole stretch is, if it is on."""
+        said = bare(stretch)
+        return next((t.name for t in self._all.values() if t.on and bare(t.phrase) == said), "")
+
+    def set(self, name: str, on: bool | None = None, phrase: str | None = None) -> bool:
+        """Whether the phrase will do; if not, nothing changes."""
+        now = self._all[name]
+        phrase = now.phrase if phrase is None else " ".join(phrase.split())
+        if not 1 <= len(bare(phrase).split()) <= MOST_WORDS or len(phrase) > LONGEST:
+            return False
+        self._all[name] = replace(now, on=now.on if on is None else bool(on), phrase=phrase)
+        return True
+
+    def remembered(self) -> dict[str, Any]:
+        return {t.name: {"on": t.on, "phrase": t.phrase} for t in self._all.values()}
+
+    def restore(self, kept: Any) -> None:
+        """What is not usable is left as it is."""
+        for name in self._all:
+            one = kept.get(name) if isinstance(kept, Mapping) else None
+            if isinstance(one, Mapping):
+                phrase = one.get("phrase")
+                self.set(name, one.get("on") is True, phrase if isinstance(phrase, str) else None)

@@ -6,7 +6,8 @@
   word with asterisks, which is a recogniser's guess at half a word. What a person edits is
   settled, and words heard later come after it.
 - ``Capture``: the line with its microphone, discard and Go. Nothing leaves the line without Go,
-  which waits a moment for the words already said. Each Go is a line in ``HeardLog``.
+  which waits a moment for the words already said. The trigger word is Go too, but does not send
+  what the person has just changed by hand. Each Go is a line in ``HeardLog``.
 """
 
 from __future__ import annotations
@@ -18,10 +19,13 @@ from typing import Protocol
 
 from graphkit_core.talk.controls import LISTENING, OFF, ON, Talk
 from graphkit_core.talk.log import SpokenLog
+from graphkit_core.talk.triggers import SEND
 
 GO_WAITS = 3.0  # seconds for the last words, at most
 NOTE_STAYS = 6.0
 EMPTY = "Speak, or type"
+CHANGED = "You changed the line: press Go"
+PRESSED, SPOKEN = "pressed", "spoken"
 
 
 def _bare(word: str) -> str:
@@ -79,6 +83,13 @@ class Line:
         self._take(words[after_taken(self._taken, words) :])
         self.tail, self.held, self._taken, self._look = "", "", [], []
 
+    def not_meant(self) -> None:
+        """The stretch is over, and it was no part of the text."""
+        said = " ".join(self._taken)
+        if said and self.text.endswith(said):
+            self.text = self.text[: -len(said)].rstrip()
+        self.tail, self.held, self._taken, self._look = "", "", [], []
+
     def keep(self) -> None:
         """Nothing better comes: what there is of the stretch is settled as it is."""
         self._take([w for w in (*self.tail.split(), *self.held.split()) if "*" not in w])
@@ -103,11 +114,10 @@ class Line:
 class HeardLog(SpokenLog):
     """What was heard and what was sent, to learn from the difference: text only."""
 
-    def went(self, heard: str, sent: str, to: str, waited: float) -> None:
+    def went(self, heard: str, sent: str, to: str, go: str, waited: float) -> None:
         now = datetime.now(UTC).isoformat(timespec="seconds")
-        self.write(
-            {"time": now, "heard": heard, "sent": sent, "to": to, "waited": round(waited, 2)}
-        )
+        facts = {"heard": heard, "sent": sent, "to": to, "go": go, "waited": round(waited, 2)}
+        self.write({"time": now} | facts)
 
 
 class Outlet(Protocol):
@@ -131,6 +141,7 @@ class Capture:
         self.line = Line()
         self.note = ""  # for a moment
         self._heard: list[str] = []
+        self._touched = False  # edited by hand since the last words were heard
         self._going = 0.0  # since when
         self._unwait: Callable[[], None] | None = None
         self._unnote: Callable[[], None] | None = None
@@ -162,8 +173,8 @@ class Capture:
 
     @property
     def says(self) -> str:
-        """Beside the words: why it cannot hear."""
-        return f"Cannot hear you: {self.why}" if self.why else ""
+        """Beside the words: why it cannot hear, or did not send."""
+        return f"Cannot hear you: {self.why}" if self.why else self.note
 
     @property
     def hint(self) -> str:
@@ -172,9 +183,13 @@ class Capture:
 
     # ---- the words ---------------------------------------------------------------------------
     def _words(self, text: str, whole: bool) -> None:
+        if whole and self.talk.triggers.match(text) == SEND:
+            self._spoken_go()
+            return
         if whole:
             self.line.ended(text)
             self._heard.append(text)
+            self._touched = self._touched and not text
         else:
             self.line.so_far(text)
         if text:
@@ -190,8 +205,19 @@ class Capture:
                 self._go_now()
         self.changed()
 
+    def _spoken_go(self) -> None:
+        """All that was said before it is in the line already, so nothing is waited for."""
+        self.line.not_meant()
+        if self.line.shown.strip() and not self._going:
+            if self._touched:
+                self._say(CHANGED)
+            else:
+                self._send_line(SPOKEN, 0.0)
+        self.changed()
+
     def edited(self, shown: str) -> None:
         self.line.edited(shown)
+        self._touched, self.note = True, ""
         self.changed()
 
     # ---- the person's buttons ----------------------------------------------------------------
@@ -234,12 +260,15 @@ class Capture:
     def _go_now(self) -> None:
         began, self._going = self._going, 0.0
         self._unwait()
+        self._send_line(PRESSED, time.monotonic() - began)
+
+    def _send_line(self, go: str, waited: float) -> None:
         sent, heard = self.line.shown.strip(), joined(*self._heard)
         self._clear()
         if sent:
             to, note = self.outlet.send(sent)
             if self.log is not None:
-                self.log.went(heard, sent, to, time.monotonic() - began)
+                self.log.went(heard, sent, to, go, waited)
             self._say(note)
         self.changed()
 
@@ -256,4 +285,4 @@ class Capture:
         self._unnote = self._after(NOTE_STAYS, over) if note else None
 
     def _clear(self) -> None:
-        self.line, self._heard = Line(), []
+        self.line, self._heard, self._touched = Line(), [], False

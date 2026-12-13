@@ -46,6 +46,7 @@ from graphkit_core.talk.log import Preferences, SpokenLog
 from graphkit_core.talk.speaker import MAKING, NO_VOICE, Line, Speaker
 from graphkit_core.talk.speech import PACES, Voice
 from graphkit_core.talk.text import clean, speakable
+from graphkit_core.talk.triggers import Triggers
 
 OFF, ON, ONCE = CHOICES = ("off", "on", "once")
 IDLE, TALKING, HEARING, WORKING = ACTIVITIES = ("idle", "talking", "hearing", "working")
@@ -210,6 +211,7 @@ class Talk:
         self._coming: _Callout | None = None  # its pointer is on the way
         self._reading: _Reading | None = None  # the reading going on
         self.detail = SUMMARY
+        self.triggers = Triggers()  # words that act when said alone (D52)
         self.questions = False  # whether a question asked apart is read too
         self.last: tuple[Line, str, str] | None = None  # the last line said, by whom, as shown
         self.pair: tuple[str, str] | None = None  # two voices heard with it: before, now
@@ -345,6 +347,12 @@ class Talk:
         self.questions = bool(on)
         self._changed()
 
+    def set_trigger(self, name: str, on: bool | None = None, phrase: str | None = None) -> bool:
+        """The person's switch and word. No tool calls this."""
+        done = self.triggers.set(name, on, phrase)
+        self._changed()
+        return done
+
     def set_voice(self, name: str) -> None:
         """The person's pick of who speaks first, from the next line on."""
         self.speaker.picked, self.speaker.note, self.speaker.because = name, "", ""
@@ -352,14 +360,15 @@ class Talk:
         self._changed()
 
     def remembered(self) -> dict[str, Any]:
-        """What a host keeps between runs: Speaking and how it speaks, and never the other two. A
-        *once* is for now, and leads to off."""
+        """What a host keeps between runs: Speaking and how it speaks, the trigger words, and
+        never the other two choices. A *once* is for now, and leads to off."""
         return {
             SPEAKING: ON if self._choice[SPEAKING] == ON else OFF,
             "pace": self.speaker.pace,
             "detail": self.detail,
             "questions": self.questions,
             "voice": self.speaker.picked,
+            "triggers": self.triggers.remembered(),
         }
 
     def restore(self, kept: Mapping[str, Any]) -> None:
@@ -372,6 +381,7 @@ class Talk:
         self.questions = kept.get("questions") is True
         if isinstance(kept.get("voice"), str):
             self.speaker.picked = kept["voice"]
+        self.triggers.restore(kept.get("triggers"))
         if kept.get(SPEAKING) == ON:
             self.choose(SPEAKING, ON)
 
