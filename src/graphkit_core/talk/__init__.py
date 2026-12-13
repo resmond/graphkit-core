@@ -7,6 +7,7 @@ it hears, and whether a click marks something.
 - ``voices``: the voices of the settings, a command or a server each (D42); ``making`` asks one for
   a recording, ``recordings`` keeps it, ``players`` plays it.
 - ``speaker``: which of them says a line, and what may be sent to whom.
+- ``timing``: when a voice comes to a word, from the recording's word times or estimated (D53).
 - ``ahead``: the recordings of many lines, made before they are wanted (D49).
 - ``hearing``: the recogniser, a recorder command and a speech server (D51).
 - ``capture``: the line of the capture window, where what was heard waits for Go (D51).

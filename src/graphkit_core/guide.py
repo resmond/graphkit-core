@@ -133,7 +133,7 @@ class Display(Protocol):
         reply: bool,
         answer: Callable[[str, str], None] | None,
         question: str = "",  # shown apart from the text, above the answers
-        keep: Sequence[str] = (),  # targets it should not cover: its cues'
+        keep: Sequence[str] = (),  # targets it should not cover: its cues
     ) -> None: ...
     def show_cues(self, begun: Sequence[Cue]) -> None: ...  # the last strong; none: as before
     def settle(self, said: str) -> None: ...  # the question has its answer ("": close it)
