@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from graphkit_core.exhibit import Author
+from graphkit_core.exhibit import Author, Checkouts, ExhibitError
 from graphkit_core.review import (
     CHANGE,
     CHANGE_FIRST,
@@ -17,6 +17,7 @@ from graphkit_core.review import (
     VERDICT,
     ReviewError,
     ReviewFolder,
+    ReviewSession,
     VerdictStore,
     Walk,
 )
@@ -200,3 +201,32 @@ def test_a_change_that_cannot_be_read_still_has_its_pages(made):
         assert page
     w.go(CHANGE)
     assert "no checkout" in ReviewPage(made[0], None, w, str, problem="no checkout").page()
+
+
+# ---- one change being judged -----------------------------------------------------------------
+def test_what_is_marked_follows_the_steps(repo, made):
+    s = ReviewSession(made[0], Checkouts({"demo": repo.root}), REASONS_FIRST)
+    assert s.change is not None and not s.problem and s.walk.order == REASONS_FIRST
+    for step, words in (
+        (CHANGE, []),
+        (REASON, []),
+        (EVIDENCE, ["Evidence 1"]),
+        (DOUBT, []),  # its place is in a file this change has not
+        (VERDICT, ["Evidence 1"]),
+    ):
+        s.walk.go(step)
+        assert [m.word for m in s.exhibit().marks] == words, step
+    assert str(s.place("evidence-1")) == "a.txt;new=2"
+    for none in ("evidence-2", "evidence-3", "evidence-0", "reason-1", "evidence", "doubt-x"):
+        assert s.place(none) is None, none
+
+
+def test_without_a_checkout_or_a_commit_it_says_why(repo, made):
+    from dataclasses import replace
+
+    s = ReviewSession(made[0], Checkouts({}))
+    assert s.change is None and "demo" in s.problem
+    with pytest.raises(ExhibitError, match="no checkout"):
+        s.exhibit()
+    gone = replace(made[0], base="1" * 40)
+    assert ReviewSession(gone, Checkouts({"demo": repo.root})).problem

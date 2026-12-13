@@ -339,3 +339,13 @@ def test_the_pages_say_what_the_lens_and_the_member_are(tmp_path):
     assert "Its own confidence" in page and "### Doubt" not in page
     assert "100% counting" in lens_page("M", "", 2, res)
     assert "in all of them" in combined_page(["A", "B"], 1, "all")
+
+
+def test_a_hosts_tag_is_in_the_verdict_and_in_the_spoken_log(run, tmp_path):
+    from graphkit_core.talk import SpokenLog
+
+    res, log = Results(run), SpokenLog(tmp_path / "spoken.jsonl")
+    res.extra = log.extra = {"play_pen": True}
+    assert res.review("touch", "accepted", reviewer="Ada")["play_pen"] is True
+    log.add("Hello", "Hello", "silent", {})
+    assert json.loads(log.path.read_text())["play_pen"] is True

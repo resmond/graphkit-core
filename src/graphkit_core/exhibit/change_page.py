@@ -17,6 +17,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
+from pygments.token import Token
+
 from graphkit_core.exhibit.change import (
     ADDED,
     NEW,
@@ -35,7 +37,6 @@ from graphkit_core.exhibit.page import (
     WHOLE,
     Colours,
     Note,
-    _looks,
     note_rows,
     syntax,
     visible,
@@ -70,6 +71,16 @@ class Look:
     plus: str  # the words "+3" and "-1"
     minus: str
 
+
+# syntax without red or green, which say something else here: (dark, light)
+_SYNTAX = (
+    (Token.Comment.Preproc, "#79c0ff", "#0550ae"),
+    (Token.Comment, "#9198a1", "#59636e"),
+    (Token.Keyword, "#79c0ff", "#0550ae"),
+    (Token.Literal.String, "#a5d6ff", "#0a3069"),
+    (Token.Literal.Number, "#79c0ff", "#0550ae"),
+)
+MAX_HEADING = 64  # characters of what stands above a part
 
 _DARK = Colours("#0d1117", "#f0f6fc", "#9198a1", "#4493f8", "#1c2333", "#f0f6fc", "github-dark")
 _LIGHT = Colours("#ffffff", "#1f2328", "#59636e", "#0969da", "#f3f0ff", "#1f2328", "vs")
@@ -219,7 +230,7 @@ def change_page(
         if not f.hunks:
             say("Its content is the same." if f.last == f.row else "Only its name changed.")
         parts = [q for q in exhibit.parts if f.row < q.first <= f.last]
-        coloured = _Coloured(f, _looks(p.style))
+        coloured = _Coloured(f, dark)
         at = f.row + 1  # the first row that is not on the page yet
         for q in parts:
             heading = _heading(exhibit, f, q.first)
@@ -265,20 +276,28 @@ def _heading(exhibit: ChangeExhibit, f: FileChange, first: int) -> str:
     for side in (OLD, NEW):
         numbers = [n for r in rows if (n := getattr(r, side))]
         sides.append(f"{numbers[0] if numbers else 0},{len(numbers)}")
-    found = next((h.heading for h in f.hunks if h.first == first), "")
+    found = next((h.heading for h in f.hunks if h.first == first), "").strip()
+    if len(found) > MAX_HEADING:
+        found = found[:MAX_HEADING].rstrip() + "\u2026"
     return f"@@ -{sides[0]} +{sides[1]} @@ {found}".rstrip()
 
 
 class _Coloured:
     """The code of a file's rows with its syntax colours, each side read as a whole."""
 
-    def __init__(self, f: FileChange, css) -> None:
-        self.css = css
+    def __init__(self, f: FileChange, dark: bool) -> None:
+        self.dark = dark
         self.sides = {}
         for side in (OLD, NEW):
             lines = f.lines(side)
             if lines is not None and len(lines) <= WHOLE:
                 self.sides[side] = syntax(lines, f.name(side))
+
+    def css(self, kind) -> str:
+        for token, on_dark, on_light in _SYNTAX:
+            if kind in token:
+                return f"color:{on_dark if self.dark else on_light}"
+        return ""
 
     def row(self, r, word: str) -> str:
         side, n = (NEW, r.new) if r.new else (OLD, r.old)

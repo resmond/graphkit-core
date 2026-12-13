@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from graphkit_core.exhibit.change import Change
-from graphkit_core.exhibit.change_page import MARKS, look
+from graphkit_core.exhibit.change_page import MARKS, STANDARD, look
 from graphkit_core.exhibit.model import DOUBT as DOUBT_ROLE
 from graphkit_core.exhibit.model import EVIDENCE as EVIDENCE_ROLE
 from graphkit_core.exhibit.page import event_url, visible
@@ -79,9 +79,11 @@ class ReviewPage:
         dark: bool = False,
         problem: str = "",  # why there is no change to show
         verdicts: Sequence[Mapping[str, Any]] = (),
+        colours: str = STANDARD,  # of removed and added
     ) -> None:
         self.s, self.change, self.walk, self.render = subject, change, walk, render
         self.p, self.problem, self.verdicts = paper(dark), problem, verdicts
+        self.colours = colours
 
     def page(self) -> str:
         parts = {
@@ -147,7 +149,7 @@ class ReviewPage:
             f'<p style="margin:0;color:{self.p.quiet}">You judge a {s.kind}</p>'
             f'<p style="margin-top:4px;margin-bottom:6px;font-size:x-large">'
             f"<b>{_e(s.title)}</b></p>"
-            + (f'<p style="margin-bottom:8px">{_e(s.summary)}</p>' if s.summary else "")
+            + (f'<p style="margin-bottom:4px">{_e(s.summary)}<br/></p>' if s.summary else "")
             + self._rows(
                 [
                     ("Question", f"<b>{s.asks}</b>"),
@@ -178,7 +180,7 @@ class ReviewPage:
             return "".join([*out, self._card(f"<b>It cannot be shown:</b> {_e(self.problem)}")])
         if self.s.summary:
             out.append(f'<p style="margin-bottom:8px">{_e(self.s.summary)}</p>')
-        c = look(self.p.dark)
+        c = look(self.p.dark, self.colours)
         rows = []
         for i, f in enumerate(self.change.files):
             folder, _, name = f.path.rpartition("/")
@@ -193,8 +195,8 @@ class ReviewPage:
         out.append(f'<p style="margin-bottom:6px"><b>{_e(self.change.size)}</b></p>')
         out.append(f'<table cellspacing="0" cellpadding="0">{"".join(rows)}</table>')
         out.append(
-            f'<p style="margin-top:8px">{self._quiet("The whole change is in the window beside.")}'
-            "</p>"
+            f'<p style="margin-top:8px">{self._quiet("The whole change is in the window beside:")} '
+            f"{self._link('file', 0, 'show it')}</p>"
         )
         return "".join(out)
 

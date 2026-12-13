@@ -59,6 +59,7 @@ class Preferences:
 class SpokenLog:
     def __init__(self, path: str | Path, max_bytes: int = MAX_BYTES) -> None:
         self.path, self.max_bytes = Path(path), max_bytes
+        self.extra: dict[str, Any] = {}  # on every line (a host's tag)
 
     def add(self, shown: str, spoken: str, voice: str, settings: Mapping[str, Any]) -> None:
         """Quietly skipped when the file cannot be written: speech matters more."""
@@ -69,7 +70,7 @@ class SpokenLog:
             "voice": voice,
             "settings": dict(settings),
             "key": spoken_key(spoken),
-        }
+        } | self.extra
         size = len(json.dumps(entry, ensure_ascii=False).encode("utf-8")) + 1
         with contextlib.suppress(OSError):
             if self.path.exists() and self.path.stat().st_size + size > self.max_bytes:

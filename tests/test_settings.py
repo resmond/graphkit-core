@@ -161,3 +161,12 @@ def test_making_room_is_written_only_when_it_is_chosen():
     assert chosen.items() <= Settings.from_mapping(chosen).to_mapping().items()
     with pytest.raises(SettingsError, match="make_room"):
         Settings.from_mapping({"make_room": "yes"})
+
+
+def test_change_colours_and_play_pen_are_written_only_when_chosen():
+    assert not {"change_colours", "play_pen"} & set(Settings().to_mapping())
+    chosen = {"change_colours": "colour-blind", "play_pen": True}
+    assert chosen.items() <= Settings.from_mapping(chosen).to_mapping().items()
+    for bad in ({"change_colours": "pink"}, {"play_pen": "yes"}):
+        with pytest.raises(SettingsError, match=next(iter(bad))):
+            Settings.from_mapping(bad)

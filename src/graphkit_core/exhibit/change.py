@@ -210,6 +210,9 @@ class Change:
         numbers = [n for r in some if (n := r.new if side == NEW else r.old)]
         return ChangePlace(path, side, numbers[0], numbers[-1], rows.text)
 
+    def place_of_file(self, i: int) -> ChangePlace:
+        return ChangePlace(self.files[i].path)
+
     def side_rows(self, place: ChangePlace) -> list[int]:
         """Only the rows that have a line on the place's side."""
         rows = self.rows_of(place)

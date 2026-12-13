@@ -189,6 +189,7 @@ class Results:
         )
         self.reviews_dir = Path(reviews_dir).expanduser() if reviews_dir else None
         self.reviews: dict[str, Review] = {}
+        self.extra: dict[str, Any] = {}  # in every verdict written (a host's tag)
         self.reload_reviews()
 
     @property
@@ -336,7 +337,7 @@ class Results:
             "reviewer": reviewer,
             "note": note,
             "at": when,
-        }
+        } | self.extra
         folder = self.write_dir()
         folder.mkdir(parents=True, exist_ok=True)
         who = re.sub(r"[^a-z0-9]+", "-", reviewer.lower()).strip("-") or "reviewer"
