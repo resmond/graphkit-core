@@ -92,7 +92,14 @@ class Recogniser(Protocol):
 
     def available(self) -> str: ...  # "" when it can hear, else why not; quick, opens nothing
     def start(self, ears: Ears) -> None: ...
-    def stop(self) -> None: ...
+    def stop(self) -> bool: ...  # whether words already said are still to come; then ``over``
+
+
+class WordByWord(Recogniser, Protocol):
+    """One that also reports words while they are said (``Ears.so_far``, D51)."""
+
+    def cut(self, then: Callable[[], None]) -> None: ...  # when all until now was reported
+    def drop(self) -> None: ...  # what was said until now is not wanted
 
 
 class Ears:
@@ -111,10 +118,24 @@ class Ears:
         if self._talk is not None:
             self._talk._hears(WORKING)
 
-    def heard(self, text: str) -> None:
-        """One remark; empty when it was only noise."""
+    def so_far(self, text: str) -> None:
+        """The words of the present remark until now; they may change."""
         if self._talk is not None:
-            self._talk._heard(text)
+            self._talk.on_words(text, False)
+
+    def heard(self, text: str, then: str = IDLE) -> None:
+        """One remark; empty when it was only noise. ``then``: what goes on now."""
+        if self._talk is not None:
+            self._talk._heard(text, then)
+
+    def app_speaks(self) -> bool:
+        """The app is talking: what the microphone has now is not the person."""
+        return self._talk is not None and self._talk.sounds
+
+    def over(self) -> None:
+        """After ``stop``: the last words were reported."""
+        if self._talk is not None:
+            self._talk._over(self)
 
     def unavailable(self, why: str) -> None:
         """It stopped working (the microphone went, its server went)."""
@@ -180,6 +201,8 @@ class Talk:
         self.speaker.changed = self._changed
         self.recogniser, self.log, self.preferences = recogniser, log, preferences
         self.on_heard: Callable[[str], None] = lambda text: None  # the host's: a remark
+        # the same word by word: the remark until now, and whether it is whole (it may be empty)
+        self.on_words: Callable[[str, bool], None] = lambda text, whole: None
         self.last_heard = ""
         self._choice = dict.fromkeys(ROWS, OFF)
         self._hearing = IDLE  # Listening's activity
@@ -191,6 +214,7 @@ class Talk:
         self.last: tuple[Line, str, str] | None = None  # the last line said, by whom, as shown
         self.pair: tuple[str, str] | None = None  # two voices heard with it: before, now
         self._ears: Ears | None = None
+        self._last_ears: Ears | None = None  # the microphone is closed, its last words come
         self._voice_problem = self._ears_problem = ""
         self._watchers: list[Callable[[], None]] = []
 
@@ -240,6 +264,19 @@ class Talk:
             out.append((row.activity, f"{title} {says}"))
         return out
 
+    @property
+    def sounds(self) -> bool:
+        return self._reading is not None and self.speaker.state != MAKING
+
+    @property
+    def listens(self) -> bool:
+        """The microphone is open."""
+        return self._ears is not None
+
+    @property
+    def words_may_come(self) -> bool:
+        return self._ears is not None or self._last_ears is not None
+
     def aloud(self) -> Aloud | None:
         """What is being said, or is about to be (None: no callout is open or coming)."""
         c, reading = self._callout or self._coming, self._reading
@@ -282,7 +319,7 @@ class Talk:
         elif name == LISTENING:
             self._ears_problem = ""
             if choice == OFF:
-                self._stop_hearing()
+                self._stop_hearing(last_words=True)
             else:
                 self._start_hearing()
         self._changed()
@@ -547,18 +584,51 @@ class Talk:
     def _start_hearing(self) -> None:
         if self._ears is not None or self.recogniser is None or self.recogniser.available():
             return
+        self._no_last_words()
         self._ears = Ears(self)
         try:
             self.recogniser.start(self._ears)
         except Exception as exc:  # noqa: BLE001 - shown in the row
             self._deaf(str(exc) or type(exc).__name__)
 
-    def _stop_hearing(self) -> None:
+    def _stop_hearing(self, last_words: bool = False) -> None:
+        """Close the microphone. ``last_words``: what was already said is still wanted."""
         ears, self._ears = self._ears, None
+        if not last_words:
+            self._no_last_words()
+        if ears is not None:
+            if not last_words:
+                ears.close()
+            if self.recogniser.stop() and last_words:
+                self._last_ears = ears
+            else:
+                ears.close()
+        self._hears(WORKING if self._last_ears is not None else IDLE)
+
+    def _no_last_words(self) -> None:
+        ears, self._last_ears = self._last_ears, None
         if ears is not None:
             ears.close()
-            self.recogniser.stop()
-        self._hears(IDLE)
+
+    def _over(self, ears: Ears) -> None:
+        if ears is self._last_ears:
+            self._no_last_words()
+            self._hears(IDLE)
+            self._changed()
+
+    def cut_words(self, then: Callable[[], None]) -> None:
+        """The person is done with a remark, before a pause: ``then()`` once all of it was
+        reported."""
+        if self.words_may_come and hasattr(self.recogniser, "cut"):
+            self.recogniser.cut(then)
+        else:
+            then()
+
+    def drop_words(self) -> None:
+        """What was said until now is not wanted."""
+        if self.words_may_come and hasattr(self.recogniser, "drop"):
+            self.recogniser.drop()
+            self._hears(IDLE)
 
     def _hears(self, activity: str) -> None:
         if activity == self._hearing:
@@ -573,13 +643,14 @@ class Talk:
             self._read()
         self._changed()
 
-    def _heard(self, text: str) -> None:
+    def _heard(self, text: str, then: str = IDLE) -> None:
         text = text.strip()
+        self.on_words(text, True)
         if text and self._choice[LISTENING] == ONCE:
             self._choice[LISTENING] = OFF
             self._stop_hearing()
         else:
-            self._hears(IDLE)
+            self._hears(then)
         if text:
             self.last_heard = text
             self.on_heard(text)

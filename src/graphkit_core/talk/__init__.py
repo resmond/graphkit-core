@@ -8,10 +8,13 @@ it hears, and whether a click marks something.
   a recording, ``recordings`` keeps it, ``players`` plays it.
 - ``speaker``: which of them says a line, and what may be sent to whom.
 - ``ahead``: the recordings of many lines, made before they are wanted (D49).
+- ``hearing``: the recogniser, a recorder command and a speech server (D51).
+- ``capture``: the line of the capture window, where what was heard waits for Go (D51).
 - ``log``: what was said, kept on this computer.
 """
 
 from graphkit_core.talk.ahead import Ahead
+from graphkit_core.talk.capture import Capture, HeardLog
 from graphkit_core.talk.controls import (
     ACTIVITIES,
     ALL,
@@ -38,6 +41,7 @@ from graphkit_core.talk.controls import (
     Row,
     Talk,
 )
+from graphkit_core.talk.hearing import Hearing, HearingConfig
 from graphkit_core.talk.log import Preferences, SpokenLog
 from graphkit_core.talk.players import FoundPlayer, Player
 from graphkit_core.talk.recordings import Recordings
@@ -53,10 +57,14 @@ __all__ = [
     "Aloud",
     "CHOICES",
     "COMPUTER",
+    "Capture",
     "DETAILS",
     "Ears",
     "FoundPlayer",
     "HEARING",
+    "HeardLog",
+    "Hearing",
+    "HearingConfig",
     "IDLE",
     "LISTENING",
     "Line",

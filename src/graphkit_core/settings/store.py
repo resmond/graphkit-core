@@ -42,9 +42,14 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     kind = "http"
     url = "http://127.0.0.1:8880"
 
+    [hearing]                         # what Listening hears with (D51)
+    server = "speech-box.local:10300" # a speech server (Wyoming protocol)
+    recorder = ""                     # a command that writes 16 kHz, mono, 16 bit sound without
+                                      # a header; default: pw-record, else arecord
+
 A key this version does not know changes nothing, and is kept when the file is written again
 (``Settings.extra``), so a newer and an older version can share the file. ``voices``,
-``voice_order``, ``recordings_mb`` and ``rule_folders`` are written by hand.
+``voice_order``, ``recordings_mb``, ``rule_folders`` and ``hearing`` are written by hand.
 
 The hand-written ``sources.toml`` may list ``[llm.<name>]`` tables too; a name may be in only one
 of the two files.
@@ -54,7 +59,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +67,7 @@ import tomli_w
 
 from graphkit_core.exhibit.change_page import SETS, STANDARD
 from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
+from graphkit_core.talk.hearing import HearingConfig, HearingError
 from graphkit_core.talk.speech import RATES
 from graphkit_core.talk.voices import VoiceConfig, read_order, read_voices
 
@@ -116,6 +122,7 @@ class Settings:
     voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
     voice_order: tuple[str, ...] | None = None  # None: not given
     recordings_mb: int = 500
+    hearing: HearingConfig = HearingConfig()  # (D51)
     rule_folders: tuple[str, ...] = ()  # where the rules of claims are looked for too (D44)
     extra: dict[str, Any] = field(default_factory=dict)  # keys this version does not know
 
@@ -139,6 +146,7 @@ class Settings:
             voice_order=now.voice_order,
             recordings_mb=now.recordings_mb,
             rule_folders=now.rule_folders,
+            hearing=now.hearing,
             extra=now.extra,
             claude=replace(self.claude, extra=now.claude.extra),
         )
@@ -169,6 +177,7 @@ class Settings:
                 "voice_order",
                 "recordings_mb",
                 "rule_folders",
+                "hearing",
             }
         )
         claude = dict(data.get("claude", {}))
@@ -258,6 +267,7 @@ class Settings:
             voice_order=None if order is None else tuple(order),
             recordings_mb=recordings_mb,
             rule_folders=tuple(rules),
+            hearing=_hearing(data.get("hearing", {})),
             extra={k: data[k] for k in sorted(unknown)},
         )
 
@@ -297,11 +307,24 @@ class Settings:
             data["recordings_mb"] = self.recordings_mb
         if self.rule_folders:
             data["rule_folders"] = list(self.rule_folders)
+        if self.hearing != HearingConfig():
+            data["hearing"] = {k: v for k, v in asdict(self.hearing).items() if v}
         if self.voices:
             data["voices"] = {name: dict(v.data) for name, v in self.voices.items()}
         if self.llms:
             data["llm"] = {name: cfg.to_mapping() for name, cfg in self.llms.items()}
         return self.extra | data
+
+
+def _hearing(data: Any) -> HearingConfig:
+    if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+        raise SettingsError("[hearing]: server and recorder are texts")
+    config = HearingConfig(data.get("server", ""), data.get("recorder", ""))
+    try:
+        config.address()
+    except HearingError as exc:
+        raise SettingsError(f"[hearing]: {exc}") from None
+    return config
 
 
 def load_settings(path: Path | None = None) -> Settings:

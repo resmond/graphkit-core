@@ -70,7 +70,11 @@ class SpokenLog:
             "voice": voice,
             "settings": dict(settings),
             "key": spoken_key(spoken),
-        } | self.extra
+        }
+        self.write(entry)
+
+    def write(self, entry: dict[str, Any]) -> None:
+        entry = entry | self.extra
         size = len(json.dumps(entry, ensure_ascii=False).encode("utf-8")) + 1
         with contextlib.suppress(OSError):
             if self.path.exists() and self.path.stat().st_size + size > self.max_bytes:
