@@ -16,6 +16,8 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     speech_rate = 0                   # the first pace of Speaking, -100 to 100; the talk panel
                                       # has a slider since D42, and remembers it
     properties_floating = true        # properties as a card over the graph (false: a panel)
+    make_room = false                 # panels give way to the one in focus (D43)
+    make_room_movement = true         # and are seen moving
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
 
     [claude]
@@ -99,6 +101,8 @@ class Settings:
     message_size: str = "compact"  # the graph's message box (D27)
     properties_floating: bool = True  # properties over the graph; False: docked beside it
     properties_opacity: float = 1.0  # the floating card's opacity
+    make_room: bool = False  # the panels over the graph give way to the one in focus (D43)
+    make_room_movement: bool = True  # and are seen moving
     panel_text: int = 140  # the panels' text size, percent of the desktop's font
     speech_rate: int = 0  # the pace of Speaking until the person moves its slider (D40, D42)
     voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
@@ -145,6 +149,8 @@ class Settings:
                 "message_size",
                 "properties_floating",
                 "properties_opacity",
+                "make_room",
+                "make_room_movement",
                 "panel_text",
                 "speech_rate",
                 "voices",
@@ -175,6 +181,13 @@ class Settings:
         floating = data.get("properties_floating", True)
         if not isinstance(floating, bool):
             raise SettingsError("properties_floating is true or false")
+        room = {
+            "make_room": data.get("make_room", False),
+            "make_room_movement": data.get("make_room_movement", True),
+        }
+        for name, value in room.items():
+            if not isinstance(value, bool):
+                raise SettingsError(f"{name} is true or false")
         opacity = data.get("properties_opacity", 1.0)
         if (
             isinstance(opacity, bool)
@@ -217,6 +230,7 @@ class Settings:
             message_size=message_size,
             properties_floating=floating,
             properties_opacity=float(opacity),
+            **room,
             panel_text=panel_text,
             speech_rate=speech_rate,
             voices=read_voices(data.get("voices", {})),
@@ -247,6 +261,10 @@ class Settings:
         }
         if self.speech_rate:  # left out at its default: an older app refuses keys it lacks
             data["speech_rate"] = self.speech_rate
+        if self.make_room:
+            data["make_room"] = True
+        if not self.make_room_movement:
+            data["make_room_movement"] = False
         if self.voice_order is not None:
             data["voice_order"] = list(self.voice_order)
         if self.recordings_mb != 500:

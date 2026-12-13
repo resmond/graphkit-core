@@ -256,6 +256,33 @@ def largest_beside(room: Rect, taken: Rect) -> Rect:
     return max(sides, key=lambda r: max(r.width, 0) * max(r.height, 0))
 
 
+def review_plan(strips: Mapping[str, Size], code: Mapping[str, Size], lenses: Size) -> Plan:
+    """The plan of a graph with the Lenses panel and the code window over it, from left to right.
+
+    ``strips``: the open panels of these two, with the size of each one's strip. ``code``: the sizes
+    that show 60 characters by 12 lines (``part``), 100 by 25 (``full``) and as much as is of use
+    (``wish``). ``lenses``: the least size in which the Lenses panel works."""
+    panels: dict[str, Sequence[Form]] = {}
+    if "lenses" in strips:
+        size = strips["lenses"]
+        wish = max(lenses[0], 760), max(lenses[1], 1000)
+        panels["lenses"] = Form("full", lenses, wish, 1), Form("strip", size, size, 0.15, True)
+    if "code" in strips:
+        size = strips["code"]
+        panels["code"] = (
+            Form("full", code["full"], code["wish"], 1),
+            Form("part", code["part"], code["full"], 0.6),
+            Form("strip", size, size, 0.15, True),
+        )
+    panels["graph"] = (
+        Form("full", (800, 480), (9999, 9999), 1),
+        Form("map", (320, 240), (600, 9999), 0.5),
+        HIDDEN,  # behind the others; a click beside them, or their closing, brings it back
+    )
+    ties = {"code": ("lenses",), "lenses": ("code", "graph"), "graph": ("lenses",)}
+    return Plan(panels, Split(ROW, tuple(panels)), ties)
+
+
 class Attention:
     """What has the focus, from what the person (or the agent's pointer) did. A mouse that only
     passes over something is never an act."""

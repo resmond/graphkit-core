@@ -21,6 +21,7 @@ from graphkit_core.space import (
     interest,
     largest_beside,
     may_move,
+    review_plan,
 )
 
 CODE = (900, 600)  # about 100 characters by 25 lines, with what is around them
@@ -146,6 +147,18 @@ def test_a_pin_keeps_the_form_and_the_size():
 def test_when_nothing_fits_everything_stays():
     assert decide(PLAN, (100, 100), "code") is None
     assert decide(PLAN, (1280, 700), "no such panel") is None
+
+
+@pytest.mark.parametrize("size", [(3360, 1250), (1840, 870), (1200, 570)])  # the graph's room
+def test_the_plan_of_a_review_serves_code_and_graph(size):
+    strips = {"lenses": (30, 120), "code": (30, 200)}
+    code = {"part": (620, 330), "full": (960, 560), "wish": (1300, 1250)}
+    plan = review_plan(strips, code, (480, 520))
+    for focus in ("code", "graph", "lenses"):
+        got = decide(plan, size, focus)
+        assert got.forms[focus] == "full"
+        inside_and_apart(got, size)
+    assert "code" not in review_plan({"lenses": (30, 120)}, {}, (480, 520)).names()
 
 
 def test_interest_follows_the_focus_and_its_ties():

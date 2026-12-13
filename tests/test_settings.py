@@ -139,3 +139,11 @@ def test_speech_rate_is_written_only_when_it_is_not_the_voices_own():
     for bad in (-101, 101, 1.5, "fast", True):
         with pytest.raises(SettingsError, match="speech_rate"):
             Settings.from_mapping({"speech_rate": bad})
+
+
+def test_making_room_is_written_only_when_it_is_chosen():
+    assert not [k for k in Settings().to_mapping() if k.startswith("make_room")]
+    chosen = {"make_room": True, "make_room_movement": False}
+    assert chosen.items() <= Settings.from_mapping(chosen).to_mapping().items()
+    with pytest.raises(SettingsError, match="make_room"):
+        Settings.from_mapping({"make_room": "yes"})
