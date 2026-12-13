@@ -367,7 +367,8 @@ class ScriptRun(Track):
         at = self.guide.review()
         if at is None:
             return None
-        return self.script.at(at.get("change", ""), at.get("step", ""), self.cursor.at)
+        what = at.get("change") or at.get("finding", "")
+        return self.script.at(what, at.get("step", ""), self.cursor.at)
 
     def _review_moved(self) -> None:
         """By the person, if a question is open or the guide is paused; else the script did it."""

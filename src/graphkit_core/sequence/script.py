@@ -44,7 +44,8 @@ from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE
 
 NEXT, PRESS, VERDICT = WAITS = ("next", "press", "verdict")
 KIND = "guide script"
-ROW, PAGE = "review.list:", "review.step:"  # targets that say where in a review one is then
+# targets that say where in a review one is then, of a proposed change or of a finding
+ROWS, PAGES = ("review.list:", "lenses.members:"), ("review.step:", "lenses.step:")
 INTRODUCTION = "Introduction"
 MAX_FILE, MAX_STEPS = 200_000, 40
 
@@ -90,10 +91,11 @@ class ScriptStep:
         presses to get there, or else from what it expects. None: it is not about a review."""
         change = where = ""
         for name in self.press:
-            if name.startswith(ROW):
-                change, where = name[len(ROW) :], INTRODUCTION
-            elif name.startswith(PAGE):
-                where = name[len(PAGE) :]
+            kind, _, what = name.partition(":")
+            if f"{kind}:" in ROWS:
+                change, where = what.partition("  ")[0], INTRODUCTION
+            elif f"{kind}:" in PAGES:
+                where = what
         if self.wait != PRESS:  # after a press one is somewhere else
             where = where or self.expect.step
         return (change, where) if where else None

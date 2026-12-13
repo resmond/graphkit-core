@@ -358,6 +358,12 @@ def test_where_a_step_is_in_a_review():
     assert s.at("Pump", "Doubt") is None and s.at("Valve", "Change") is None
 
 
+def test_a_step_about_a_finding():
+    text = REVIEW.replace("review.list:Pump", "lenses.members:N::f").replace("review.s", "lenses.s")
+    s = read_script(text)
+    assert s.steps[2].place == ("N::f", "Change") and s.at("N::f", "Reason") == "reason"
+
+
 def test_the_script_follows_the_person_through_the_review(review):
     run = begun(review)
     review.go("Change")  # by hand, while its question is open

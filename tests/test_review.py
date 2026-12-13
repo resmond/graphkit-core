@@ -21,7 +21,8 @@ from graphkit_core.review import (
     VerdictStore,
     Walk,
 )
-from graphkit_core.review.page import PROVISIONAL, ReviewPage
+from graphkit_core.review.frame import PROVISIONAL
+from graphkit_core.review.page import ReviewPage
 from graphkit_core.review.subject import read_subject
 from graphkit_core.source_config import ConfigError, folder_of
 

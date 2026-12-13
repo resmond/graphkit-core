@@ -8,19 +8,27 @@ import pytest
 
 from graphkit_core.exhibit.page import event_of
 from graphkit_core.lens import (
-    VERDICTS,
+    FindingPage,
     Results,
     alike,
     claim_line,
-    member_page,
     rule_of,
     rule_page,
     similar,
     similar_page,
-    verdict_line,
 )
 from graphkit_core.lens.results import VERDICTS as STORED
 from graphkit_core.lens.similar import RULE, kind_of
+from graphkit_core.review.kinds import (
+    CLAIM,
+    DOUBT,
+    EVIDENCE,
+    EVIDENCE_FIRST,
+    FINDING,
+    KINDS,
+    VERDICT,
+)
+from graphkit_core.review.steps import INTRO, Walk
 
 PROMPT = """You judge one function.
 
@@ -63,6 +71,11 @@ def line(make, name="x", **answer):
     return claim_line(res.records["f"])
 
 
+def at(res, uid, step, **what):
+    walk = Walk(at=step, kind=FINDING)
+    return FindingPage(res, uid, walk, str, **what).page()
+
+
 # ---- the claim ----------------------------------------------------------------------------------
 def test_the_claim_in_one_line(make):
     say = {"mutates": ["links"], "directness": "direct", "conditional": "always", "summary": "s"}
@@ -87,8 +100,9 @@ def test_the_claim_of_any_other_job_and_of_no_answer(make):
 
 
 def test_each_stored_verdict_has_one_button():
-    assert [v for v, _, _ in VERDICTS] == list(STORED) or {v for v, _, _ in VERDICTS} == set(STORED)
-    assert all(verdict in tip for verdict, _, tip in VERDICTS)
+    assert set(FINDING.verdicts) == set(STORED)
+    assert all(v.means.endswith(name) for name, v in FINDING.verdicts.items())
+    assert [v.says for v in FINDING.verdicts.values()] == ["Right", "Wrong", "Partly right..."]
 
 
 # ---- the rule -----------------------------------------------------------------------------------
@@ -140,8 +154,8 @@ def test_the_rule_is_folded_and_shown_as_plain_text(make):
     assert "Hide the rule" in page and r"\<b\>none\</b\>" in page and r"\*\*by itself\*\*" in page
     assert "what it changes" in page  # a line broken for its width is joined again
     assert "Left out, as they name no field of the claim: Tone, User" in page
-    shown = member_page(res, "f", rule=page, doubt="### Doubt")
-    assert shown.index("The model's answer") < shown.index("The rule") < shown.index("### Doubt")
+    shown = at(res, "f", CLAIM, rule=page)
+    assert shown.index("The model's answer") < shown.index("The rule")
 
 
 # ---- similar claims -----------------------------------------------------------------------------
@@ -210,21 +224,59 @@ def test_a_link_to_a_similar_member_survives_its_uid(make):
     page = similar_page(similar(res, "A::A"))
     event = event_of(page.split("](")[1].split(")")[0])
     assert (event.kind, event.id) == ("member", uid)
-    assert member_page(res, uid, back="A::A").startswith("[Back to A::A](ev:member:")
+    assert "Back to A::A</a>" in at(res, uid, CLAIM, back="A::A")
+    assert "Back to" not in at(res, uid, CLAIM, back="gone")
 
 
 # ---- judging again ------------------------------------------------------------------------------
 def test_the_later_verdict_wins_also_within_the_same_second(make):
     res = make(rec("f"))
-    assert verdict_line(res, "f") == "" and "judge it again" not in member_page(res, "f")
-    at = "2026-01-01T10:00:00+00:00"
-    res.review("f", "accepted", at=at)
-    res.review("f", "corrected", {"directness": "none"}, at=at)
+    assert "Judged already" not in at(res, "f", VERDICT)
+    when = "2026-01-01T10:00:00+00:00"
+    res.review("f", "accepted", at=when)
+    res.review("f", "corrected", {"directness": "none"}, at=when)
     assert res.state("f") == "corrected" and res.fields("f")["directness"] == "none"
-    res.review("f", "rejected", note="no", at=at)
+    res.review("f", "rejected", note="no", at=when)
     again = Results(res.run_dir)
     assert again.state("f") == "rejected" and again.fields("f")["directness"] == "direct"
     (file,) = (res.run_dir / "reviews" / "j").glob("*.jsonl")
     assert len(file.read_text().splitlines()) == 3  # the earlier ones stay
-    assert "rejected, 2026-01-01. You can judge it again." in verdict_line(again, "f")
-    assert "judge it again" in member_page(again, "f")
+    page = at(again, "f", VERDICT)
+    assert "<b>Wrong</b>" in page and "2026-01-01" in page and "judge it again" in page
+
+
+# ---- the steps (D50) ----------------------------------------------------------------------------
+def test_a_finding_has_the_steps_of_a_change_under_its_own_names(make):
+    res = make(rec("N::f", evidence=["a.cpp:3"]) | {"file": "a.cpp", "line": 1, "end": 9})
+    intro = at(res, "N::f", INTRO)
+    for words in ("You judge a finding", "Is this true?", "Changes: links", "N::f", "a.cpp"):
+        assert words in intro, words
+    assert "<b>Claim first</b> (picked)" in intro and "Evidence → Claim → Doubt → Verdict" in intro
+    assert "lines 1 to 9" in at(res, "N::f", CLAIM) and "ev:lines" not in at(res, "N::f", CLAIM)
+    shown = at(res, "N::f", EVIDENCE)
+    assert "Step 2 of 4: Evidence" in shown and "ev:lines:3" in shown and "ev:code:show" in shown
+    assert "Changes: links" not in shown  # also when the evidence comes first
+    assert "no checkout" in at(res, "N::f", EVIDENCE, no_code="there is no checkout")
+    assert "speaks against" in at(res, "N::f", DOUBT, doubt="Two say no.")
+    assert "You have not seen" in at(res, "N::f", VERDICT)
+
+
+def test_the_order_and_the_steps_seen_are_saved_and_old_lines_still_count(make):
+    res = make(rec("f"), rec("g"))
+    old = res.review("f", "accepted", at="2026-01-01T00:00:00+00:00")
+    walk = Walk(EVIDENCE_FIRST, kind=FINDING)
+    walk.go(EVIDENCE)
+    walk.go(VERDICT)
+    new = res.review("g", "rejected", at="2026-01-01T00:00:01+00:00", steps=walk.record())
+    assert set(new) - set(old) == {"order", "seen", "not_seen"}
+    assert new["order"] == "evidence first" and new["not_seen"] == ["Claim", "Doubt"]
+    again = Results(res.run_dir)
+    assert (again.state("f"), again.state("g")) == ("accepted", "rejected")
+
+
+def test_each_kind_is_whole():
+    for kind in KINDS.values():
+        for order, steps in kind.orders.items():
+            assert set(steps) == set(kind.questions) == set(kind.steps) and kind.about[order]
+            assert steps[-2:] == (DOUBT, VERDICT)
+    assert Walk("reasons first", kind=FINDING).order == "claim first"  # another kind's

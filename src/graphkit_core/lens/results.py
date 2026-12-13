@@ -303,9 +303,12 @@ class Results:
         reviewer: str = "",
         source_lines: SourceLines | None = None,
         at: str | None = None,
+        steps: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Record a person's verdict on one record (a new line in the reviews folder; nothing
-        else changes). Returns the review record."""
+        else changes). ``steps``: the order it was judged in and which steps were seen
+        (``review.steps.Walk.record``, D50); lines without them are from before that, and
+        whoever does not know them passes them over. Returns the review record."""
         if uid not in self.records:
             raise ResultsError(f"{uid!r} is not in {self.name}")
         if verdict not in VERDICTS:
@@ -337,6 +340,7 @@ class Results:
             "reviewer": reviewer,
             "note": note,
             "at": when,
+            **(steps or {}),
         } | self.extra
         folder = self.write_dir()
         folder.mkdir(parents=True, exist_ok=True)

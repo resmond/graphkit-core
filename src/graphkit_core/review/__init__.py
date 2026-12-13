@@ -5,10 +5,11 @@ this true?", the Lenses review: ``graphkit_core.lens``). The steps are the same,
 orders the person chooses.
 
 - ``subject``: a proposed change from its file, its points and its checks.
-- ``steps``: the steps, the two orders, and moving through them.
+- ``kinds``: each kind as data: its steps, two orders, questions and verdicts (D50).
+- ``steps``: where one is in them.
+- ``frame``: what the pages of every kind have in common; ``page``: a proposed change's.
 - ``session``: one change being judged, and what is marked in its diff.
 - ``verdicts``: what may be decided, and where it is written.
-- ``page``: what the panel says at each step, as Markdown.
 """
 
 from graphkit_core.review.session import ReviewSession

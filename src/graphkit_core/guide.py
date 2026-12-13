@@ -45,7 +45,8 @@ from graphkit_core.tools import Later, Picture, ToolSpec, grouped
 
 GROUP = "guide"
 IDLE, OFFERED, DRIVING, PAUSED, STOPPED = "idle", "offered", "driving", "paused", "stopped"
-REVIEW = "review."  # the targets of a review begin with it
+MOVES = ("step:", "order.", "first", "previous", "next", "final")  # through a finding's steps
+REVIEW = ("review.", *(f"lenses.{m}" for m in MOVES))  # so the targets of a review begin
 AWAY = {"order": None, "step": None, "note": "the review is not in view"}
 AN_AGENT = "An agent"
 START, NOT_NOW, NEXT = "Start", "Not now", "Next"

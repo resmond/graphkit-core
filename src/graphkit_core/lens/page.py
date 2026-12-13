@@ -1,5 +1,6 @@
 """What the Lenses panel says, as one Markdown page: about the picked lens, or about the picked
-member (the model's answer, the person's corrections and verdict). A host only renders it."""
+member (the model's answer with the person's corrections, its evidence, its rule, the doubt):
+``finding`` puts those on the pages of its steps. A host only renders them."""
 
 from __future__ import annotations
 
@@ -32,15 +33,6 @@ SAYS = {  # fields whose values make a sentence; any other is said as "name: val
     "directness": {"direct": "directly", "indirect": "indirectly"},
     "conditional": {"always": "always", "some-paths": "on some paths"},
 }
-VERDICTS = (  # the stored verdict, what its button says, what that means
-    ("accepted", "The claim is right", "Saves your verdict on the claim: accepted"),
-    ("rejected", "The claim is wrong", "Saves your verdict on the claim: rejected"),
-    (
-        "corrected",
-        "Partly right...",
-        "Say which fields should have been different. Saves your verdict on the claim: corrected",
-    ),
-)
 
 
 def _plain(value: Any) -> str:
@@ -124,14 +116,6 @@ def claim_line(rec: Result) -> str:
     return text if len(text) <= CLAIM_LENGTH else text[: CLAIM_LENGTH - 3].rstrip() + "..."
 
 
-def verdict_line(results: Results, uid: str) -> str:
-    """The verdict a member has already, in plain text ("": none)."""
-    review = results.reviews.get(uid)
-    if review is None:
-        return ""
-    return f"Judged already: {review.verdict}, {visible(review.at[:10])}. You can judge it again."
-
-
 def rule_page(rule: Rule, opened: bool) -> str:
     """The rule beside the claim: folded to one line until the person opens it."""
     if not rule.text:
@@ -201,20 +185,15 @@ def similar_page(found: Similar) -> str:
     return "\n\n".join(out)
 
 
-def member_page(
-    results: Results,
-    uid: str,
-    stale: bool = False,
-    doubt: str = "",
-    rule: str = "",
-    back: str = "",
-) -> str:
-    """One member: where it is, the claim (the model's answer, a corrected field beside what the
-    model said), the rule it is judged by (``rule_page``), the doubt when its turn has come
-    (``similar_page``, ``doubt_page``), and the latest verdict. ``back``: the member whose similar
-    claims led here."""
-    rec = results.records[uid]
-    fields, review = results.fields(uid), results.reviews.get(uid)
+def claim_words(rec: Result) -> str:
+    """The same claim where the word itself is said already."""
+    words = claim_line(rec).partition(": ")[2]
+    return words[:1].upper() + words[1:]
+
+
+def answer_part(results: Results, uid: str) -> str:
+    """The claim in full: the model's answer, a corrected field beside what the model said."""
+    rec, fields = results.records[uid], results.fields(uid)
 
     def shown(key: str) -> str:
         text = _cell(fields[key])
@@ -222,55 +201,33 @@ def member_page(
             text = f"**{text}** (the model said: {_cell(rec.answer[key])})"
         return text
 
-    out = [f"## {escape(rec.symbol)}"]
-    if back in results.records:
-        name = escape(visible(results.records[back].symbol))
-        out.insert(0, f"[Back to {name}]({event_url('member', back)})")
-    if rec.file:
-        out.append(f"{escape(rec.file)}, lines {rec.line} to {rec.end}")
-    if stale:
-        out.append("*Judged at another revision than the graph's: the lines may have moved.*")
-    if fields.get(LEAD):
-        out.append(shown(LEAD))
+    out = [shown(LEAD)] if fields.get(LEAD) else []
     rest = [k for k in fields if k not in (LEAD, LISTED)]
     short = [k for k in rest if len(_plain(fields[k])) <= LONG]
     if short:
         rows = [f"| {OWN.get(k) or _name(k)} | {shown(k)} |" for k in short]
         out.append("\n".join(["| The model's answer | |", "|---|---|", *rows]))
     out += [f"**{_name(k)}:** {shown(k)}" for k in rest if k not in short]
-    if fields.get(LISTED):
-        proof = fields[LISTED]
-        items = proof if isinstance(proof, list | tuple) else [proof]
-        places = {e.text: e for e in evidence_lines(rec)}
-        out.append(f"**{_name(LISTED)}**")
-
-        def item(value: Any) -> str:
-            e = places.get(" ".join(str(value).split()))
-            if e is None or not e.first or e.file != rec.file:
-                return f"- {_cell(value)}"
-            span = f"{e.first}-{e.last}" if e.last > e.first else f"{e.first}"
-            return f"- [{_cell(value)}](ev:lines:{span})"
-
-        out.append("\n".join(map(item, items)))
     if rec.problems:
         out.append("**Problems:** " + ", ".join(map(_cell, rec.problems)))
-    if rule:
-        out.append(rule)
-    if doubt:
-        out.append(doubt)
-    verdict = f"**Your review:** {WORDS[results.state(uid)].lower()}"
-    if review is not None:
-        by = f" by {escape(review.reviewer)}" if review.reviewer else ""
-        verdict += f"{by}, {escape(review.at[:10])}"
-    out.append(verdict)
-    if review is not None and review.note:
-        out.append(escape(review.note))
-    if review is not None:
-        out.append(
-            "*You can judge it again with the buttons below. The later verdict counts; the earlier "
-            "one stays in the file.*"
-        )
-    return "\n\n".join(out) + "\n"
+    return "\n\n".join(out)
+
+
+def evidence_part(results: Results, uid: str) -> str:
+    """The lines the answer names, each a link to its code ("": it names none)."""
+    rec, proof = results.records[uid], results.fields(uid).get(LISTED)
+    if not proof:
+        return ""
+    places = {e.text: e for e in evidence_lines(rec)}
+
+    def item(value: Any) -> str:
+        e = places.get(" ".join(str(value).split()))
+        if e is None or not e.first or e.file != rec.file:
+            return f"- {_cell(value)}"
+        span = f"{e.first}-{e.last}" if e.last > e.first else f"{e.first}"
+        return f"- [{_cell(value)}](ev:lines:{span})"
+
+    return "\n".join(map(item, proof if isinstance(proof, list | tuple) else [proof]))
 
 
 def doubt_page(found: Doubts, left_out: Sequence[str] = (), unticked: int = 0) -> str:

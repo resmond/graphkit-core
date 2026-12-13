@@ -9,13 +9,11 @@ import pytest
 from graphkit_core.exhibit import Checkouts, ExhibitError
 from graphkit_core.lens import (
     Results,
-    Steps,
     beside,
     doubt_page,
     doubts,
     evidence_lines,
     first_evidence,
-    member_page,
     most_doubtful,
     opinions,
     result_exhibit,
@@ -175,30 +173,9 @@ def test_the_page_without_other_opinions(make):
     d = doubts(picked, "f", [])
     assert "there is no other collection of this job" in doubt_page(d)
     assert "all are unticked" in doubt_page(d, unticked=2)
-    page = member_page(picked, "f", doubt=doubt_page(d))
-    assert page.index("The model's answer") < page.index("### Doubt") < page.index("Your review")
     same, _ = opinions(picked, [make("m2", rec(model="m2"))])
     assert "does not make the claim right" in doubt_page(doubts(picked, "f", same))
     assert maker_of(make("empty", *[])) is None
-
-
-def test_the_steps_open_the_doubt_after_the_code():
-    s = Steps()
-    s.choose("a")
-    assert s.step == "claim" and not s.may_doubt and s.why_not
-    assert not s.show_doubt() and s.step == "claim"
-    s.code_shown("b")  # another one's code does not count
-    assert not s.may_doubt
-    s.code_shown("a")
-    assert s.step == "code" and s.show_doubt() and s.step == "doubt"
-    s.choose("a")
-    assert s.step == "doubt"  # the same one keeps its step
-    s.choose("c", no_code="there is no checkout")
-    assert s.step == "claim" and s.show_doubt()  # nothing to look at: not locked for ever
-    s.choose("a")
-    assert s.step == "code"  # seen before, the doubt folded again
-    s.choose(None)
-    assert not s.may_doubt
 
 
 def test_the_collections_beside_the_picked_one(make, tmp_path):

@@ -6,6 +6,7 @@ import json
 import pytest
 
 from graphkit_core.lens import (
+    FindingPage,
     LensError,
     LensStore,
     Results,
@@ -14,13 +15,14 @@ from graphkit_core.lens import (
     combined_page,
     find_run,
     lens_page,
-    member_page,
     members,
     runs_in,
 )
 from graphkit_core.lens.format import loads
 from graphkit_core.lens.results import matches, same_revision
 from graphkit_core.lens.tools import lens_tools
+from graphkit_core.review.kinds import FINDING
+from graphkit_core.review.steps import Walk
 from graphkit_core.source_config import ConfigError, neo4j_entry
 from graphkit_core.tools import DirectTools
 
@@ -331,12 +333,15 @@ def test_the_pages_say_what_the_lens_and_the_member_are(tmp_path):
     assert "## Mutators" in page and r"\*graph\*" in page and "| Not reviewed yet | 2 |" in page
     assert "right as they stood" not in page  # nothing reviewed: no share
     res.review("add_one", "corrected", {"mutates": ["links"]}, "seen <b>it</b>", "Ada")
-    page = member_page(res, "add_one", stale=True)
-    assert r"App::add\_one" in page and "another revision" in page
+    page = "".join(
+        FindingPage(res, "add_one", Walk(at=s, kind=FINDING), str, stale=True).page()
+        for s in FINDING.steps
+    )
+    assert "App::add_one" in page and "another revision" in page
     assert "| Mutates | **links** (the model said: objects) |" in page
-    assert "corrected by Ada" in page and "<b>" not in page
+    assert "by Ada" in page and "&lt;b&gt;it" in page
     assert r"- [src/App/Document\.cpp:2](ev:lines:2)" in page  # opens the code there
-    assert "Its own confidence" in page and "### Doubt" not in page
+    assert "Its own confidence" in page
     assert "100% counting" in lens_page("M", "", 2, res)
     assert "in all of them" in combined_page(["A", "B"], 1, "all")
 

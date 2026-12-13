@@ -16,44 +16,12 @@ from typing import Any
 
 from graphkit_core.exhibit.change import Change
 from graphkit_core.exhibit.comments import PERSON, Author
+from graphkit_core.review.kinds import PROPOSED
 from graphkit_core.review.steps import Walk
 from graphkit_core.review.subject import ProposedChange, ReviewError
 
-APPROVED, REQUESTED, COMMENTED = "approved", "changes-requested", "commented"
+VERDICTS = PROPOSED.verdicts
 MAX_NOTE = 4000
-
-
-@dataclass(frozen=True)
-class Verdict:
-    """What may be decided: what its button says, what that means, whether it needs a note."""
-
-    name: str
-    says: str
-    means: str
-    needs_note: bool
-    past: str  # "Approved by Ada"
-
-
-VERDICTS = {
-    v.name: v
-    for v in (
-        Verdict(APPROVED, "Approve", "You recommend this change as it is.", False, "Approved"),
-        Verdict(
-            REQUESTED,
-            "Request changes",
-            "Something has to change first. Say what in the note.",
-            True,
-            "Changes requested",
-        ),
-        Verdict(
-            COMMENTED,
-            "Comment",
-            "Neither for nor against. Say what in the note.",
-            True,
-            "Commented",
-        ),
-    )
-}
 
 
 def _now() -> str:
@@ -101,9 +69,7 @@ class VerdictStore:
             "note": note,
             "reviewer": reviewer.name,
             "at": at,
-            "order": walk.order,
-            "seen": list(walk.seen),
-            "not_seen": walk.not_seen,
+            **walk.record(),
         } | dict(extra or {})
         who = re.sub(r"[^A-Za-z0-9_-]+", "-", reviewer.name).strip("-") or "person"
         folder = self.folder(subject.name)
