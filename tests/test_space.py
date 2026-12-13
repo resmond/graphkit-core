@@ -17,6 +17,7 @@ from graphkit_core.space import (
     Plan,
     Rect,
     Split,
+    clear_place,
     decide,
     interest,
     largest_beside,
@@ -190,3 +191,22 @@ def test_the_focus_is_an_act_and_ends_when_its_panel_closes():
 def test_nothing_moves_under_a_pressed_mouse_or_while_typing():
     assert may_move(False, False, 0) and may_move(False, True, 5)
     assert not may_move(True, False, 9) and not may_move(False, True, 0.2)
+
+
+def test_a_small_panel_goes_to_the_nearest_place_that_covers_nothing():
+    room, home = Rect(0, 0, 1000, 800), Rect(700, 700, 300, 100)
+    code, button = Rect(500, 0, 500, 790), Rect(800, 750, 100, 30)
+    assert clear_place(room, home, [], []) == home
+    assert clear_place(room, home, [], [Rect(0, 0, 400, 400)]) == home
+    assert clear_place(room, home, [button], [code]) == Rect(500 - GAP - 300, 700, 300, 100)
+    other = Rect(200, 700, 50, 50)  # rather not on this one either
+    at = clear_place(room, home, [button], [code], [other])
+    assert at == Rect(500 - GAP - 300, 700 - GAP - 100, 300, 100)
+
+
+def test_a_small_panel_without_free_room_covers_no_button_or_stays():
+    room, home = Rect(0, 0, 1000, 800), Rect(700, 700, 300, 100)
+    button = Rect(800, 750, 100, 30)
+    at = clear_place(room, home, [button], [room])  # all of it is taken: off the button at least
+    assert at == Rect(700, 750 - GAP - 100, 300, 100)
+    assert clear_place(room, home, [room], []) == home

@@ -48,6 +48,20 @@ def test_graph_overlay_settings_round_trip():
     assert load_settings().properties_opacity == 1.0
 
 
+def test_rule_folders_are_a_list_written_by_hand_and_kept():
+    assert Settings().rule_folders == () and "rule_folders" not in Settings().to_mapping()
+    settings_path().write_text('rule_folders = ["~/prompts"]')
+    s = load_settings()
+    assert s.rule_folders == ("~/prompts",) and not s.extra
+    assert Settings(theme="dark").with_hand_written().rule_folders == ("~/prompts",)
+    save_settings(s)
+    assert load_settings() == s
+    for wrong in ('"~/prompts"', "[1]", '[""]'):
+        settings_path().write_text(f"rule_folders = {wrong}")
+        with pytest.raises(SettingsError, match="rule_folders is a list"):
+            load_settings()
+
+
 def test_local_llm_config_to_mapping_round_trips():
     full = LocalLLMConfig.from_mapping(
         "x",

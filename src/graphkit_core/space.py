@@ -256,6 +256,48 @@ def largest_beside(room: Rect, taken: Rect) -> Rect:
     return max(sides, key=lambda r: max(r.width, 0) * max(r.height, 0))
 
 
+def _meets(a: Rect, b: Rect) -> bool:
+    return (
+        a.x < b.x + b.width
+        and b.x < a.x + a.width
+        and a.y < b.y + b.height
+        and b.y < a.y + a.height
+    )
+
+
+def clear_place(
+    room: Rect,
+    home: Rect,
+    keep: Sequence[Rect],
+    rather: Sequence[Rect] = (),
+    others: Sequence[Rect] = (),
+) -> Rect:
+    """Where a small panel that stands at ``home`` goes in ``room`` so that it covers none of
+    ``keep`` and, if it can, nothing of ``rather``. It stays at home while it covers neither;
+    when it has to go, it goes to the nearest such place, off ``others`` too if there is one.
+    Without room anywhere it stays at home (D44)."""
+
+    def free(at: Rect, taken: Sequence[Rect]) -> bool:
+        return not any(_meets(at, r) for r in taken)
+
+    if free(home, [*keep, *rather]):
+        return home
+    xs, ys = {home.x, room.x, room.x + room.width - home.width}, {home.y, room.y}
+    ys.add(room.y + room.height - home.height)
+    for r in (*keep, *rather, *others):  # free room touches the edge of something
+        xs |= {r.x - GAP - home.width, r.x + r.width + GAP}
+        ys |= {r.y - GAP - home.height, r.y + r.height + GAP}
+    xs = {x for x in xs if room.x <= x <= room.x + room.width - home.width}
+    ys = {y for y in ys if room.y <= y <= room.y + room.height - home.height}
+    places = [Rect(x, y, home.width, home.height) for x in xs for y in ys]
+    places.sort(key=lambda p: (abs(p.x - home.x) + abs(p.y - home.y), p.x, p.y))
+    for taken in ([*keep, *rather, *others], [*keep, *rather], [*keep, *others], keep):
+        for place in places:
+            if free(place, taken):
+                return place
+    return home
+
+
 def review_plan(strips: Mapping[str, Size], code: Mapping[str, Size], lenses: Size) -> Plan:
     """The plan of a graph with the Lenses panel and the code window over it, from left to right.
 

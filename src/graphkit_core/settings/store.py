@@ -20,6 +20,9 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     make_room_movement = true         # and are seen moving
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
 
+    rule_folders = ["~/prompts"]      # where else the rules of a model job's claims are looked
+                                      # for, after the results themselves (D44); by hand
+
     [claude]
     model = "claude-opus-5-5"
     effort = "medium"                 # low, medium, high, xhigh, max
@@ -39,7 +42,7 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
 
 A key this version does not know changes nothing, and is kept when the file is written again
 (``Settings.extra``), so a newer and an older version can share the file. ``voices``,
-``voice_order`` and ``recordings_mb`` are written by hand.
+``voice_order``, ``recordings_mb`` and ``rule_folders`` are written by hand.
 
 The hand-written ``sources.toml`` may list ``[llm.<name>]`` tables too; a name may be in only one
 of the two files.
@@ -108,6 +111,7 @@ class Settings:
     voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
     voice_order: tuple[str, ...] | None = None  # None: not given
     recordings_mb: int = 500
+    rule_folders: tuple[str, ...] = ()  # where the rules of claims are looked for too (D44)
     extra: dict[str, Any] = field(default_factory=dict)  # keys this version does not know
 
     def voices_in_order(self) -> tuple[str, ...]:
@@ -129,6 +133,7 @@ class Settings:
             voices=now.voices,
             voice_order=now.voice_order,
             recordings_mb=now.recordings_mb,
+            rule_folders=now.rule_folders,
             extra=now.extra,
             claude=replace(self.claude, extra=now.claude.extra),
         )
@@ -156,6 +161,7 @@ class Settings:
                 "voices",
                 "voice_order",
                 "recordings_mb",
+                "rule_folders",
             }
         )
         claude = dict(data.get("claude", {}))
@@ -210,6 +216,9 @@ class Settings:
         recordings_mb = data.get("recordings_mb", 500)
         if type(recordings_mb) is not int or recordings_mb < 0:
             raise SettingsError("recordings_mb is a whole number")
+        rules = data.get("rule_folders", [])
+        if not isinstance(rules, list) or not all(isinstance(f, str) and f for f in rules):
+            raise SettingsError("rule_folders is a list of folders")
         try:
             llms = {
                 name: LocalLLMConfig.from_mapping(name, cfg)
@@ -236,6 +245,7 @@ class Settings:
             voices=read_voices(data.get("voices", {})),
             voice_order=None if order is None else tuple(order),
             recordings_mb=recordings_mb,
+            rule_folders=tuple(rules),
             extra={k: data[k] for k in sorted(unknown)},
         )
 
@@ -269,6 +279,8 @@ class Settings:
             data["voice_order"] = list(self.voice_order)
         if self.recordings_mb != 500:
             data["recordings_mb"] = self.recordings_mb
+        if self.rule_folders:
+            data["rule_folders"] = list(self.rule_folders)
         if self.voices:
             data["voices"] = {name: dict(v.data) for name, v in self.voices.items()}
         if self.llms:
