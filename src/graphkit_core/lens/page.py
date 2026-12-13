@@ -26,6 +26,7 @@ WORDS = {
 }
 EARLIER = "Earlier verdicts on similar claims"  # a heading of the doubt step
 DOUBT = "Doubt"
+RULE_HEAD = "The rule"  # how the rule's part of the page begins
 CLAIM_LENGTH = 110  # characters of the claim in one line
 SAYS = {  # fields whose values make a sentence; any other is said as "name: value"
     "directness": {"direct": "directly", "indirect": "indirectly"},
@@ -136,7 +137,7 @@ def rule_page(rule: Rule, opened: bool) -> str:
     if not rule.text:
         return f"*{escape(visible(rule.why))}*"
     link = f"[{'Hide' if opened else 'Show'} the rule]({event_url('rule', 'toggle')})"
-    head = f"**The rule** this claim is judged by ({escape(visible(rule.name))}): {link}"
+    head = f"**{RULE_HEAD}** this claim is judged by ({escape(visible(rule.name))}): {link}"
     if not opened:
         return head
     out = [head, "*What the model was told, as it was written:*", _as_written(rule.text)]
