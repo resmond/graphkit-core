@@ -160,6 +160,8 @@ class Guide:
         self.last_answer: dict[str, Any] | None = None  # kept until the next question
         self._before_offer = IDLE
         self._open = False  # a question is on the screen
+        self.choices: tuple[str, ...] = ()  # the open question's
+        self.said = 0  # how many callouts there were
         self._waiter: Later | None = None  # the call waiting for the person
         self._move: Later | None = None  # the call waiting for the pointer
         self._cancel_wait: Callable[[], None] | None = None
@@ -216,6 +218,17 @@ class Guide:
                 self._answered("moved", "", {"moved": dict(self.review() or AWAY)})
 
         self.display.after(0, over)
+
+    def choose(self, choice: str) -> None:
+        """The person said a choice of the open question (D54), as if they pressed its button. No
+        tool does this."""
+        if choice in self.choices:
+            self._answered("choice", choice)
+
+    @property
+    def for_the_hand(self) -> bool:
+        """The open question waits for a verdict, or for a press in a review."""
+        return self._for_verdict or self._pressing.startswith(REVIEW)
 
     def carry_on(self) -> None:
         if self.state == PAUSED:
@@ -580,7 +593,7 @@ class Guide:
         question: str = "",
         cues: Sequence[Cue] = (),
     ) -> None:
-        self._open, self.last_answer = True, None
+        self._open, self.last_answer, self.choices = True, None, tuple(choices)
         self._say(text, at, choices, reply, self._answered, spoken, question, cues)
 
     def _say(
@@ -595,6 +608,7 @@ class Guide:
         cues: Sequence[Cue] = (),
     ) -> None:
         """Show a callout, and have it read aloud if the person wants that (not its choices)."""
+        self.said += 1
         if not self.scripted:
             self.heard.answered()
         keep = tuple(dict.fromkeys(name for cue in cues for name in cue.show))
@@ -629,7 +643,7 @@ class Guide:
             self._tell({"answer": value} if kind == "choice" else {kind: value})
 
     def _close_question(self) -> None:
-        self._open = self._for_verdict = False
+        self._open, self._for_verdict, self.choices = False, False, ()
         self._pressing = ""
         if self._unwatch is not None:
             self._unwatch()

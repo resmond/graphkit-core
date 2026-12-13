@@ -8,6 +8,8 @@
 - ``Capture``: the line with its microphone, discard and Go. Nothing leaves the line without Go,
   which waits a moment for the words already said. The trigger word is Go too, but does not send
   what the person has just changed by hand. Each Go is a line in ``HeardLog``.
+- ``Answers``: with Spoken answers on, a stretch may answer the callout on the screen instead (D54),
+  if the line is empty but for it, and if it began after that callout appeared.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Protocol
 
-from graphkit_core.talk.controls import LISTENING, OFF, ON, Talk
+from graphkit_core.talk.controls import HEARING, IDLE, LISTENING, OFF, ON, Talk
 from graphkit_core.talk.log import SpokenLog
 from graphkit_core.talk.triggers import SEND
 
@@ -83,6 +85,13 @@ class Line:
         self._take(words[after_taken(self._taken, words) :])
         self.tail, self.held, self._taken, self._look = "", "", [], []
 
+    @property
+    def earlier(self) -> str:
+        """What was in it before the present stretch."""
+        said = " ".join(self._taken)
+        whole = bool(said) and self.text.endswith(said)
+        return (self.text[: -len(said)] if whole else self.text).strip()
+
     def without(self, last: str) -> None:
         """The words at the end were no part of the text."""
         words = last.split()
@@ -138,11 +147,23 @@ class Outlet(Protocol):
     def dismiss(self) -> None: ...  # the person does not want to see ``status`` any more
 
 
+class Answers(Protocol):
+    """The callout on the screen (``graphkit_core.spoken_answers.SpokenAnswers``)."""
+
+    asked: int  # which one it is
+
+    # what it answered, and what to tell the person; empty: it is no answer
+    def take(self, stretch: str, asked: int) -> tuple[str, str]: ...
+
+
 class Capture:
     """``changed`` is called after anything here changed."""
 
-    def __init__(self, talk: Talk, after, outlet: Outlet) -> None:
-        self.talk, self._after, self.outlet = talk, after, outlet
+    def __init__(self, talk: Talk, after, outlet: Outlet, answers: Answers | None = None) -> None:
+        self.talk, self._after, self.outlet, self.answers = talk, after, outlet, answers
+        self._hearing = IDLE
+        self._begun: list[int] = []  # the callout at which each stretch going on began
+        self._began = -1  # the same of the last one
         self.log: HeardLog | None = None
         self.changed: Callable[[], None] = lambda: None
         self.line = Line()
@@ -190,6 +211,8 @@ class Capture:
 
     # ---- the words ---------------------------------------------------------------------------
     def _words(self, text: str, whole: bool) -> None:
+        if whole and self._answered(text):
+            return
         if whole and self.talk.triggers.match(text) == SEND:
             self.line.not_meant()
             self._spoken_go()
@@ -211,7 +234,32 @@ class Capture:
             self.note = ""
         self.changed()
 
+    def _answered(self, text: str) -> bool:
+        """Whether the stretch was an answer to the callout, and no part of the text."""
+        if self._begun:  # else it followed the last one at once: no later callout counts
+            self._began = self._begun.pop(0)
+        if self.answers is None or self._going or self.line.earlier:
+            return False
+        to, note = self.answers.take(text, self._began)
+        if not to:
+            return False
+        self.line.not_meant()
+        if self.log is not None:
+            self.log.went(text, note, to, SPOKEN, 0.0)
+        self._say(note)
+        self.changed()
+        return True
+
+    def _stretches(self) -> None:
+        """Notes at which callout a stretch begins: one that begins before it does not answer it."""
+        was, self._hearing = self._hearing, self.talk.row(LISTENING).activity
+        if self._hearing == IDLE:
+            self._begun.clear()
+        elif self._hearing == HEARING != was and self.answers is not None:
+            self._begun.append(self.answers.asked)
+
     def _talk_changed(self) -> None:
+        self._stretches()
         if not self.talk.words_may_come:
             if self.line.tail or self.line.held:  # it broke off
                 self._heard.append(joined(self.line.tail, self.line.held))
