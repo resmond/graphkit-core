@@ -4,10 +4,11 @@
 
     live = LiveGraph(graph)
     live.subscribe(lambda change: ...)          # one call per change, with the nodes it reached
-    live.look_from(interest, selected=["a"])
-    live.nodes["b"].distance, live.nodes["b"].tier
+    live.look_from(perspective, selected=["a"])
+    live.nodes["b"].distance, live.nodes["b"].tier, live.nodes["b"].look
 
-No host uses it yet; ``perspective.resolve`` answers the same questions afresh each time.
+A view reads the looks while it paints. ``perspective.resolve`` gives the same answers, worked
+out afresh, from the same functions.
 """
 
 from graphkit_core.live.graph import LiveChange, LiveEdge, LiveGraph, LiveNode
@@ -15,10 +16,13 @@ from graphkit_core.live.rules import (
     FIRST_RULES,
     AnyRule,
     Distance,
+    EdgeRule,
     Rule,
     RuleError,
     Situation,
     distance,
+    line,
+    look,
     rule,
     tier,
 )
@@ -27,6 +31,7 @@ __all__ = [
     "FIRST_RULES",
     "AnyRule",
     "Distance",
+    "EdgeRule",
     "LiveChange",
     "LiveEdge",
     "LiveGraph",
@@ -35,6 +40,8 @@ __all__ = [
     "RuleError",
     "Situation",
     "distance",
+    "line",
+    "look",
     "rule",
     "tier",
 ]

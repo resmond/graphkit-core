@@ -21,7 +21,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from graphkit_core.model import Edge, Graph, Node, TypeRegistry, brief
+from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegistry, brief
 from graphkit_core.perspective.arrange import Label, labelled
 from graphkit_core.perspective.camera import Camera
 from graphkit_core.perspective.compose import Box, nest_layout, pose_layout
@@ -88,17 +88,6 @@ class Looks:
             f"Looks(perspective={self.perspective!r}, {len(self.nodes)} nodes, "
             f"{len(self.edges)} edges{shape})"
         )
-
-
-def _colours(look: NodeLook) -> NodeLook:
-    """Palette names and aliases in the colour channels, as colours (D33)."""
-    p = palette()
-    return replace(
-        look,
-        color=p.hex_of(look.color),
-        border_color=p.hex_of(look.border_color),
-        text_color=p.hex_of(look.text_color),
-    )
 
 
 def _target(camera: Camera, positions: Mapping, focus: tuple[str, ...]) -> tuple:
@@ -196,7 +185,7 @@ def tier_of(interest: Interest, has_focus: bool, d: int | None) -> str:
 def _node_matches(
     rule: Rule,
     node: Node,
-    selected: set[str],
+    selected: bool,
     tier: str | None,
     props: Mapping[str, Any] | None = None,
     lenses: Mapping[str, Collection[str]] | None = None,
@@ -212,7 +201,7 @@ def _node_matches(
         return False
     if "id" in m and not _one_of(m["id"], node.id):
         return False
-    if "selected" in m and (node.id in selected) != m["selected"]:
+    if "selected" in m and selected != m["selected"]:
         return False
     return _where(m.get("where"), node.properties if props is None else props)
 
@@ -229,14 +218,77 @@ def _short(v: Any) -> str:
 
 
 def _lines(
-    look: NodeLook, fields: list[str] | None, props: Mapping[str, Any], title: str
+    form: str, fields: list[str] | None, props: Mapping[str, Any], title: str
 ) -> tuple[str, ...]:
-    if look.form == "name-type":
+    if form == "name-type":
         return (title,)
-    if look.form == "card":
+    if form == "card":
         names = fields if fields is not None else list(props)[:CARD_FIELDS]
         return tuple(f"{k}: {_short(props[k])}" for k in names if k in props)
     return ()
+
+
+def node_look(
+    rules: tuple[Rule, ...],
+    node: Node,
+    kind: NodeType,
+    *,
+    selected: bool = False,
+    tier: str | None = None,
+    distance: int | None = None,
+    extra: Mapping[str, Any] | None = None,
+    lenses: Mapping[str, Collection[str]] | None = None,
+    marked: bool = False,
+) -> NodeLook:
+    """One node's look: its type's colour, then every rule that matches, later ones over
+    earlier ones. (Where it stands, and the size a pose gives it, are ``arranged_looks``'s.)"""
+    ch: dict[str, Any] = {"color": kind.style.get("color")}
+    if tier is not None:
+        ch |= {"tier": tier, "distance": distance, "depth": TIER_DEPTH[tier]}
+    props = {**node.properties, **extra} if extra else node.properties
+    matched = []
+    for k, rule in enumerate(rules):
+        if rule.kind == "node" and _node_matches(rule, node, selected, tier, props, lenses):
+            ch.update(rule.set)
+            matched.append(k)
+    fields = ch.pop("fields", None)
+    hex_of = palette().hex_of  # names and aliases, as colours (D33)
+    for c in ("color", "border_color", "text_color"):
+        if ch.get(c) is not None:
+            ch[c] = hex_of(ch[c])
+    if marked:
+        ch |= {"border_color": HIGHLIGHT, "opacity": max(ch.get("opacity", 1.0), 0.85)}
+    form = ch.get("form", NodeLook.form)
+    lines = _lines(form, None if fields is None else list(fields), props, kind.title)
+    return NodeLook(**ch, lines=lines, rules=tuple(matched))
+
+
+def edge_look(
+    rules: tuple[Rule, ...], edge: Edge, kind: EdgeType, ends: Iterable[float] = ()
+) -> EdgeLook:
+    """One edge's look; never more opaque than the fainter of its ``ends``."""
+    style = kind.style.get("style")
+    ch: dict[str, Any] = {
+        "color": kind.style.get("color"),
+        "style": style if style in LINE_STYLES else "solid",
+        "opacity": 1.0,
+    }
+    for rule in rules:
+        if rule.kind == "edge" and _edge_matches(rule, edge):
+            ch.update(rule.set)
+    ch["color"] = palette().hex_of(ch["color"])
+    ch["opacity"] = min([ch["opacity"], *ends])
+    return EdgeLook(**ch)
+
+
+def focus_of(
+    interest: Interest | None, selected: Iterable[str], here: Collection[str]
+) -> tuple[str, ...]:
+    """The focus nodes that are ``here``: the selected ones, or those the interest lists."""
+    if interest is None:
+        return ()
+    wanted = dict.fromkeys(selected) if interest.focus == "selection" else interest.focus
+    return tuple(f for f in wanted if f in here)
 
 
 def resolve(
@@ -249,67 +301,57 @@ def resolve(
     highlight: Collection[str] = (),
     size: Callable[[str], tuple[float, float] | None] | None = None,
 ) -> Looks:
-    """Every node's and edge's look under ``perspective`` (None: the types' defaults only).
+    """Every node's and edge's look under ``perspective`` (None: the types' defaults only),
+    worked out afresh. (``graphkit_core.live`` keeps them, and works out only what changed.)
 
     ``overlay``: node id -> values seen as its properties (never written to the graph);
     ``lenses``: lens name -> member ids, for ``lens`` matches; ``highlight``: node ids drawn
     with the highlight border; ``size``: a node's drawn (width, height), which a pose uses to
     keep its nodes apart."""
-    overlay = overlay or {}
-    marked = set(highlight)
+    overlay, marked = overlay or {}, set(highlight)
     types = types or TypeRegistry()
     rules = perspective.rules if perspective else ()
-    chosen = list(dict.fromkeys(selected))
+    selected = list(selected)
+    chosen = set(selected)
     interest = perspective.interest if perspective else None
-    focus: tuple[str, ...] = ()
-    dist: dict[str, int] = {}
-    if interest is not None:
-        wanted = chosen if interest.focus == "selection" else interest.focus
-        focus = tuple(f for f in wanted if f in graph)
-        dist = distances(graph, interest, focus)
-    nodes: dict[str, NodeLook] = {}
+    focus = focus_of(interest, selected, graph.nodes)
+    dist = distances(graph, interest, focus) if interest is not None else {}
+    nodes = {}
     for node in graph.nodes.values():
-        t = types.node_type(node.type)
-        look = NodeLook(color=t.style.get("color"))
-        tier = None
-        if interest is not None:
-            d = dist.get(node.id)
-            tier = tier_of(interest, bool(focus), d)
-            look = replace(look, tier=tier, distance=d, depth=TIER_DEPTH[tier])
-        fields: list[str] | None = None
-        extra = overlay.get(node.id)
-        props = {**node.properties, **extra} if extra else node.properties
-        matched: list[int] = []
-        for k, rule in enumerate(rules):
-            if rule.kind == "node" and _node_matches(rule, node, set(chosen), tier, props, lenses):
-                ch = dict(rule.set)
-                if "fields" in ch:
-                    fields = list(ch.pop("fields"))
-                look = replace(look, **ch)
-                matched.append(k)
-        look = _colours(look)
-        if node.id in marked:
-            look = replace(look, border_color=HIGHLIGHT, opacity=max(look.opacity, 0.85))
-        nodes[node.id] = replace(
-            look, lines=_lines(look, fields, props, t.title), rules=tuple(matched)
+        d = dist.get(node.id)
+        nodes[node.id] = node_look(
+            rules,
+            node,
+            types.node_type(node.type),
+            selected=node.id in chosen,
+            tier=None if interest is None else tier_of(interest, bool(focus), d),
+            distance=d,
+            extra=overlay.get(node.id),
+            lenses=lenses,
+            marked=node.id in marked,
         )
-    edges: dict[str, EdgeLook] = {}
+    edges = {}
     for edge in graph.edges.values():
-        t = types.edge_type(edge.type)
-        style = t.style.get("style")
-        look = EdgeLook(
-            color=t.style.get("color"), style=style if style in LINE_STYLES else "solid"
-        )
-        for rule in rules:
-            if rule.kind == "edge" and _edge_matches(rule, edge):
-                look = replace(look, **rule.set)
-        look = replace(look, color=palette().hex_of(look.color))
-        ends = [nodes[n].opacity for n in (edge.source, edge.target) if n in nodes]
-        edges[edge.id] = replace(look, opacity=min([look.opacity, *ends]))
-    name = perspective.name if perspective else None
-    arrangement = perspective.arrangement if perspective else None
+        ends = (nodes[edge.source].opacity, nodes[edge.target].opacity)
+        edges[edge.id] = edge_look(rules, edge, types.edge_type(edge.type), ends)
+    return arranged_looks(perspective, graph, nodes, edges, focus, size)
+
+
+def arranged_looks(
+    perspective: Perspective | None,
+    graph: Graph,
+    nodes: Mapping[str, NodeLook],
+    edges: Mapping[str, EdgeLook],
+    focus: tuple[str, ...],
+    size: Callable[[str], tuple[float, float] | None] | None = None,
+) -> Looks:
+    """The nodes' and edges' looks together, and what belongs to the whole: each node's place
+    when the perspective arranges them, the camera, labels and containers."""
+    if perspective is None or not perspective.arranges:
+        return Looks(perspective.name if perspective else None, nodes, edges, focus)
+    name, arrangement = perspective.name, perspective.arrangement
     near = sorted(nodes, key=lambda i: (nodes[i].distance is None, nodes[i].distance or 0))
-    if perspective is not None and (perspective.pose or perspective.nest):
+    if perspective.pose or perspective.nest:
         if perspective.pose is not None:
             composed = pose_layout(perspective.pose, graph, near, size)
             if not focus and perspective.pose.focus in graph:
@@ -342,8 +384,6 @@ def resolve(
             composed.boxes,
             composed.direction,
         )
-    if arrangement is None:
-        return Looks(name, nodes, edges, focus)
     positions, labels = labelled(arrangement, graph, order=near)
     nodes = {i: replace(look, position=positions.get(i)) for i, look in nodes.items()}
     camera = perspective.camera or Camera()

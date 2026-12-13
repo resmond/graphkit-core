@@ -301,6 +301,11 @@ class Perspective:
         return tuple(dict.fromkeys(names))
 
     @property
+    def arranges(self) -> bool:
+        """Whether it gives the nodes their places (an arrangement, a pose or a nest)."""
+        return any(x is not None for x in (self.arrangement, self.pose, self.nest))
+
+    @property
     def uses_selection(self) -> bool:
         if self.interest is not None and self.interest.focus == "selection":
             return True

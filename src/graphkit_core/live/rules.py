@@ -1,26 +1,40 @@
 """Rules: each gives one conclusion about a node, from its facts, its neighbours, the
 conclusions of earlier rules and the situation.
 
-A rule says what it ``needs`` of the node (``fact``, ``edges``, ``focus``: whether the node is
-in the focus, or another rule's conclusion) and what it ``uses`` of the situation. That is all
-``LiveGraph`` goes by: a node is asked again when something the rule needs changed on it, every
-node when something it uses changed, and a conclusion that comes out the same stops there.
+A rule says what it ``needs`` of the node (its ``fact`` or ``edges``; what the situation says of
+this one node: whether it is in the ``focus``, ``selected`` or ``marked``, its ``overlay`` values,
+the ``lenses`` it is in; or another rule's conclusion) and what it ``uses`` of the situation as a
+whole. That is all ``LiveGraph`` goes by: a node is asked again when something the rule needs
+changed on it, every node when something it uses changed, and a conclusion that comes out the
+same stops there. An edge's rule (``EdgeRule``) goes by the edge's own facts and the conclusions
+about its ends.
 """
 
 from __future__ import annotations
 
 import heapq
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from graphkit_core.perspective import Interest
-from graphkit_core.perspective.resolve import tier_of
+from graphkit_core.model import TypeRegistry
+from graphkit_core.perspective import (
+    EdgeLook,
+    Interest,
+    NodeLook,
+    Perspective,
+    edge_look,
+    node_look,
+    tier_of,
+)
+from graphkit_core.perspective.palette import Palette, palette
 
 if TYPE_CHECKING:
-    from graphkit_core.live.graph import LiveNode
+    from graphkit_core.live.graph import LiveEdge, LiveNode
 
-GIVEN = frozenset({"fact", "edges", "focus"})  # of a node, besides conclusions
+# of a node, besides conclusions
+GIVEN = frozenset({"fact", "edges", "focus", "selected", "marked", "overlay", "lenses"})
+NO_TYPES = TypeRegistry()
 
 
 class RuleError(ValueError):
@@ -31,8 +45,23 @@ class RuleError(ValueError):
 class Situation:
     """What holds for the whole view rather than for one node."""
 
-    interest: Interest | None = None
-    focus: frozenset[str] = field(default_factory=frozenset)  # the focus nodes that are here
+    perspective: Perspective | None = None
+    types: TypeRegistry = NO_TYPES
+    palette: Palette = field(default_factory=palette)
+    focus: frozenset[str] = frozenset()  # the focus nodes that are here
+    selected: frozenset[str] = frozenset()
+    marked: frozenset[str] = frozenset()  # drawn with the highlight border
+    overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # node id -> values
+    lenses: Mapping[str, frozenset[str]] = field(default_factory=dict)  # name -> member ids
+
+    @property
+    def interest(self) -> Interest | None:
+        return self.perspective.interest if self.perspective is not None else None
+
+    @property
+    def rules(self) -> tuple:
+        """The perspective's own rules (how things look), not the ones of this module."""
+        return self.perspective.rules if self.perspective is not None else ()
 
     @property
     def has_focus(self) -> bool:
@@ -86,6 +115,26 @@ def rule(
 ) -> Callable[[Callable[[LiveNode, Situation], Any]], Rule]:
     """Make a function of a node and the situation the rule for ``gives``."""
     return lambda work: Rule(gives, work, tuple(needs), tuple(uses))
+
+
+@dataclass(frozen=True)
+class EdgeRule:
+    """A rule about one edge: ``work(edge, situation)``, asked again when the edge's facts or
+    one of the conclusions ``ends`` names changed on either end."""
+
+    gives: str
+    work: Callable[[LiveEdge, Situation], Any]
+    ends: tuple[str, ...] = ()
+    uses: tuple[str, ...] = ()
+
+    def run(self, edges: Iterable[LiveEdge], situation: Situation) -> set[LiveEdge]:
+        changed = set()
+        for edge in edges:
+            value = self.work(edge, situation)
+            if value != getattr(edge, self.gives, None):
+                setattr(edge, self.gives, value)
+                changed.add(edge)
+        return changed
 
 
 class Distance:
@@ -213,11 +262,44 @@ def tier(node: LiveNode, situation: Situation) -> str | None:
     return tier_of(situation.interest, situation.has_focus, node.distance)
 
 
-FIRST_RULES: tuple[AnyRule, ...] = (distance, tier)
+def _look(node: LiveNode, situation: Situation) -> NodeLook:
+    """How the node is drawn. Without its place (``perspective.arranged_looks``), and without
+    its distance, which no rule of a perspective can ask for: ``LiveGraph.looks`` adds it."""
+    i = node.id
+    return node_look(
+        situation.rules,
+        node.fact,
+        situation.types.node_type(node.fact.type),
+        selected=i in situation.selected,
+        tier=node.tier,
+        extra=situation.overlay.get(i),
+        lenses=situation.lenses,
+        marked=i in situation.marked,
+    )
+
+
+def _line(edge: LiveEdge, situation: Situation) -> EdgeLook:
+    ends = (edge.source.opacity, edge.target.opacity)
+    return edge_look(situation.rules, edge.fact, situation.types.edge_type(edge.type), ends)
+
+
+SHOWN_BY = ("rules", "types", "palette")  # what every look uses of the situation
+look = Rule(
+    "look",
+    _look,
+    needs=("fact", "tier", "selected", "marked", "overlay", "lenses"),
+    uses=SHOWN_BY,
+)
+# all that a line takes from its ends, so that another colour of a node stops here
+opacity = Rule("opacity", lambda node, situation: node.look.opacity, needs=("look",))
+line = EdgeRule("look", _line, ends=("opacity",), uses=SHOWN_BY)
+
+FIRST_RULES: tuple[AnyRule | EdgeRule, ...] = (distance, tier, look, opacity, line)
 
 
 def chain(steps: Iterable[AnyRule]) -> tuple[AnyRule, ...]:
-    """The rules in an order in which each comes after the ones whose conclusions it needs."""
+    """The nodes' rules in an order in which each comes after those whose conclusions it
+    needs."""
     waiting = list(steps)
     gives = [s.gives for s in waiting]
     twice = {g for g in gives if gives.count(g) > 1}
