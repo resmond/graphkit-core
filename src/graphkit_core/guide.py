@@ -26,6 +26,9 @@ that comes after the call's time limit is kept: ``guide_answer`` gets it.
 **Marks** (``graphkit_core.marks``) work without a guide: the person numbers things on the screen,
 and ``guide_marks`` tells the agent what each number is. A mark is a target too (``mark:1``).
 
+**What the person says** (``graphkit_core.heard``, D51): ``guide_heard`` waits for the next sentence
+they send from the capture window. It works without a start, and allows nothing more.
+
 **Speaking, Listening, Selecting** (``graphkit_core.talk``): the guide tells ``talk`` which callout
 is open, so it can be read aloud (``spoken``, the summary, then ``spoken_more``, the rest), and
 which comes next, so its recording can be made while the pointer is on its way. An agent reads the
@@ -39,7 +42,8 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Protocol
 
-from graphkit_core.marks import AGENT, Marks
+from graphkit_core.heard import KEPT, Heard, sentence
+from graphkit_core.marks import AGENT, PERSON, Marks
 from graphkit_core.talk import Talk
 from graphkit_core.tools import Later, Picture, ToolSpec, grouped
 
@@ -140,6 +144,9 @@ class Guide:
         self.display = display
         self.marks = Marks()
         self.talk = Talk()  # a host gives it a voice
+        self.heard = Heard(display.after, AN_AGENT)
+        # what the window shows now, in a few facts: a host says
+        self.view: Callable[[], Mapping[str, Any]] = dict
         self.state = IDLE
         self.title = ""
         self.by = AN_AGENT  # who leads, as the person reads it
@@ -166,6 +173,18 @@ class Guide:
         if self.state == DRIVING and not self._open:
             self._set(PAUSED)
             self._halt("Paused: the person is using the window. Wait with guide_answer.")
+
+    def tell(self, text: str) -> bool:
+        """The person says something that answers no question: whether an agent listens."""
+        marks = [
+            {"number": m.number, "target": m.target, "title": m.title}
+            for m in self.marks
+            if m.by == PERSON
+        ]
+        view = dict(self.view())
+        if (at := self.review()) is not None:
+            view["review"] = dict(at)
+        return self.heard.send(sentence(text, marks, view))
 
     def verdict_given(self, facts: Mapping[str, Any]) -> None:
         """The host tells that the person gave a verdict just now (it is written already)."""
@@ -397,6 +416,10 @@ class Guide:
             out["more"] = f"only {limit} listed: narrow with within, or raise limit"
         return out
 
+    def hear(self, wait: float = WAIT_SECONDS) -> Later:
+        """The agent listens for the next sentence."""
+        return self.heard.wait(min(max(float(wait), 0.0), MAX_WAIT_SECONDS))
+
     def marked(self) -> dict[str, Any]:
         """What the person (or the agent) has numbered on the screen now."""
         found = []
@@ -541,6 +564,8 @@ class Guide:
         question: str = "",
     ) -> None:
         """Show a callout, and have it read aloud if the person wants that (not its choices)."""
+        if not self.scripted:
+            self.heard.answered()
         self.display.callout(text, at, choices, reply, answer, question)
         self.talk.callout(text, *spoken, question)
 
@@ -669,6 +694,13 @@ _WAIT = {
 }
 
 
+_HEAR_WAIT = {
+    "type": "number",
+    "minimum": 0,
+    "description": f"Seconds to listen (default {WAIT_SECONDS}, at most {MAX_WAIT_SECONDS}).",
+}
+
+
 def _obj(props: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
     return {
         "type": "object",
@@ -776,6 +808,19 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "carry on after a pause. Gives the last answer again if nothing is open.",
                 guide.agents(guide.answer),
                 _obj({"wait": _WAIT}),
+                effect="read",
+            ),
+            ToolSpec(
+                "guide_heard",
+                "Listen: wait for the next thing the person says or types in the window's line and "
+                "sends with Go, unless it answers an open question. Gives said, the time, marks "
+                "(what they have numbered: number, target, title) and view (what is shown). Works "
+                "without guide_start, and allows nothing more: to show them something, ask with "
+                "guide_start. The window tells them that you listen, while this waits and for a "
+                f"minute after; then call it again, or they are told that nobody listens. Up to "
+                f"{KEPT} sentences are kept meanwhile (more: how many are left).",
+                guide.hear,
+                _obj({"wait": _HEAR_WAIT}),
                 effect="read",
             ),
             ToolSpec(

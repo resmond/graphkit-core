@@ -168,6 +168,22 @@ class Loop:
             time.sleep(0.005)
 
 
+class Out:
+    """Where Go sends it."""
+
+    status, aim = "", "Go copies it."
+
+    def __init__(self, sent):
+        self.sent, self.watchers = sent, []
+
+    def send(self, text):
+        self.sent.append(text)
+        return "clipboard", "Copied"
+
+    def dismiss(self):
+        self.status = ""
+
+
 SCRIPT = """
 import sys, time
 frames = {"L": bytes.fromhex(%r), "q": bytes.fromhex(%r)}
@@ -190,7 +206,7 @@ def make(tmp_path, server):
         address = address or f"127.0.0.1:{server.server_address[1]}"
         recorder = recorder or f"{sys.executable} {script} {sound}"
         talk = Talk(recogniser=Hearing(loop.after, HearingConfig(address, recorder)))
-        capture = Capture(talk, loop.after, lambda text: sent.append(text) or "Copied")
+        capture = Capture(talk, loop.after, Out(sent))
         capture.log = HeardLog(tmp_path / "heard.jsonl")
         made.append(talk)
         return capture
@@ -202,7 +218,8 @@ def make(tmp_path, server):
         talk.close()
 
 
-def test_words_appear_settle_and_wait_for_go(make, server):
+def test_words_appear_settle_and_wait_for_go(make, server, monkeypatch):
+    monkeypatch.setattr("graphkit_core.talk.capture.NOTE_STAYS", 0.3)
     c, shown = make("q" * 5 + "L" * 30 + "q" * 12), []
     assert not c.shown
     c.changed = lambda: shown.append((c.line.text, c.line.tail))
@@ -219,7 +236,7 @@ def test_words_appear_settle_and_wait_for_go(make, server):
     assert c.note == "Copied" and c.line.shown == "" and c.listening
     make.loop.until(lambda: not c.note)
     (entry,) = map(json.loads, make.log.read_text().splitlines())
-    assert entry["heard"] == entry["sent"] == make.sent[0] and entry["to"] == "Copied"
+    assert entry["heard"] == entry["sent"] == make.sent[0] and entry["to"] == "clipboard"
     assert set(entry) == {"time", "heard", "sent", "to", "waited"}
 
 
@@ -238,6 +255,7 @@ def test_go_in_the_middle_waits_for_the_words_already_said(make, server):
 
 
 def test_go_does_not_wait_for_a_slow_server_for_ever(make, server, monkeypatch):
+    monkeypatch.setattr("graphkit_core.talk.capture.NOTE_STAYS", 0.3)
     monkeypatch.setattr("graphkit_core.talk.capture.GO_WAITS", 0.2)
     c = make("L" * 12 + "q" * 60)
     c.microphone()

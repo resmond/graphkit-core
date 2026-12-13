@@ -121,6 +121,7 @@ class Link:
     def __init__(self, directory: Path, name: str) -> None:
         self.directory = directory
         self.name = name
+        self.agent = ""  # the MCP client's own name, once it has said it
         self.client: Client | None = None
         self.pid: int | None = None
         self.code: str | None = None  # the code stamp its hello gave (None: an older process)
@@ -138,7 +139,7 @@ class Link:
             return self.client
         self.drop()
         try:
-            self.client = Client(inst.socket, inst.token, client=CLIENT)
+            self.client = Client(inst.socket, inst.token, client=CLIENT, agent=self.agent)
         except ClientError as exc:  # a process older than this bridge
             self.problem = f"{self.name} refused the bridge ({exc}): restart it."
             return None
@@ -303,6 +304,9 @@ class Bridge:
 
     def _result(self, method: str, params: dict[str, Any]) -> Any:
         if method == "initialize":
+            who = params.get("clientInfo") or {}
+            for link in (self.app, self.core):
+                link.agent = str(who.get("title") or who.get("name") or "")
             return {
                 "protocolVersion": params.get("protocolVersion") or DEFAULT_VERSION,
                 "capabilities": {"tools": {"listChanged": True}},

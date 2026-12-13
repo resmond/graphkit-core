@@ -28,7 +28,12 @@ class ClientError(RuntimeError):
 
 class Client:
     def __init__(
-        self, socket_path: str, token: str, client: str = "python", timeout: float = 30.0
+        self,
+        socket_path: str,
+        token: str,
+        client: str = "python",
+        timeout: float = 30.0,
+        agent: str = "",
     ) -> None:
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock.settimeout(timeout)
@@ -37,7 +42,8 @@ class Client:
         self._file = self._sock.makefile("rwb")
         self._ids = itertools.count(1)
         self.notifications: list[dict[str, Any]] = []
-        self.hello = self.call("rpc.hello", token=token, client=client, protocol=PROTOCOL)
+        more = {"agent": agent} if agent else {}
+        self.hello = self.call("rpc.hello", token=token, client=client, protocol=PROTOCOL, **more)
 
     @classmethod
     def for_directory(cls, path: Path, **kw: Any) -> Client:

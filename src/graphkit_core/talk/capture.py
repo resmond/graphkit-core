@@ -14,12 +14,13 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from typing import Protocol
 
 from graphkit_core.talk.controls import LISTENING, OFF, ON, Talk
 from graphkit_core.talk.log import SpokenLog
 
 GO_WAITS = 3.0  # seconds for the last words, at most
-NOTE_STAYS = 1.5
+NOTE_STAYS = 6.0
 EMPTY = "Speak, or type"
 
 
@@ -109,12 +110,22 @@ class HeardLog(SpokenLog):
         )
 
 
-class Capture:
-    """``send(text)`` takes what Go sends, and returns where it went, for the person to read
-    ("Copied"). ``changed`` is called after anything here changed."""
+class Outlet(Protocol):
+    """Where Go sends the line (``graphkit_core.heard.Outlet``)."""
 
-    def __init__(self, talk: Talk, after, send: Callable[[str], str]) -> None:
-        self.talk, self._after, self._send = talk, after, send
+    watchers: list[Callable[[], None]]  # called when one of these has changed
+    status: str  # what became of the last one, until that is settled
+    aim: str  # what Go would do now
+
+    def send(self, text: str) -> tuple[str, str]: ...  # where it went; what to say for a while
+    def dismiss(self) -> None: ...  # the person does not want to see ``status`` any more
+
+
+class Capture:
+    """``changed`` is called after anything here changed."""
+
+    def __init__(self, talk: Talk, after, outlet: Outlet) -> None:
+        self.talk, self._after, self.outlet = talk, after, outlet
         self.log: HeardLog | None = None
         self.changed: Callable[[], None] = lambda: None
         self.line = Line()
@@ -125,6 +136,7 @@ class Capture:
         self._unnote: Callable[[], None] | None = None
         talk.on_words = self._words
         talk.watch(self._talk_changed)
+        outlet.watchers.append(lambda: self.changed())
 
     # ---- what is shown -----------------------------------------------------------------------
     @property
@@ -145,12 +157,18 @@ class Capture:
     def shown(self) -> bool:
         """Whether there is anything to show."""
         on = self.talk.row(LISTENING).choice != OFF
-        return on or bool(self.line.shown.strip() or self.note or self._going)
+        waits = self.note or self._going or self.outlet.status
+        return on or bool(self.line.shown.strip() or waits)
 
     @property
     def says(self) -> str:
-        """In the line while it is empty, else beside it."""
-        return self.note or (f"Cannot hear you: {self.why}" if self.why else "")
+        """Beside the words: why it cannot hear."""
+        return f"Cannot hear you: {self.why}" if self.why else ""
+
+    @property
+    def hint(self) -> str:
+        """In the line while it is empty: what became of the last one, else what Go would do."""
+        return self.note or self.outlet.status or self.says or f"{EMPTY}. {self.outlet.aim}"
 
     # ---- the words ---------------------------------------------------------------------------
     def _words(self, text: str, whole: bool) -> None:
@@ -189,6 +207,8 @@ class Capture:
         self.talk.drop_words()
         self._clear()
         if empty:
+            self.outlet.dismiss()
+            self.note = ""
             self.talk.choose(LISTENING, OFF)
         self.changed()
 
@@ -217,10 +237,10 @@ class Capture:
         sent, heard = self.line.shown.strip(), joined(*self._heard)
         self._clear()
         if sent:
-            to = self._send(sent)
+            to, note = self.outlet.send(sent)
             if self.log is not None:
                 self.log.went(heard, sent, to, time.monotonic() - began)
-            self._say(to)
+            self._say(note)
         self.changed()
 
     def _say(self, note: str) -> None:
@@ -232,7 +252,8 @@ class Capture:
             self.note = ""
             self.changed()
 
-        self.note, self._unnote = note, self._after(NOTE_STAYS, over)
+        self.note = note
+        self._unnote = self._after(NOTE_STAYS, over) if note else None
 
     def _clear(self) -> None:
         self.line, self._heard = Line(), []

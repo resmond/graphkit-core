@@ -70,6 +70,7 @@ class Session:
 
     authenticated: bool = False
     client: str = ""
+    agent: str = ""  # the program behind a bridge, by its own name
 
 
 def notification(method: str, params: Mapping[str, Any] | None = None) -> str:
@@ -184,6 +185,7 @@ class Dispatcher:
             )
         session.authenticated = True
         session.client = str(params.get("client", ""))
+        session.agent = str(params.get("agent", ""))
         return {"protocol": PROTOCOL, **self.info(), "methods": sorted(self.methods)}
 
     def _call(self, params: Mapping[str, Any], can_wait: bool = False) -> dict[str, Any] | Later:
