@@ -3,24 +3,31 @@ it hears, and whether a click marks something.
 
 - ``controls``: the three rows (Speaking, Listening, Selecting), their choices and rules.
 - ``text``: Markdown as text to be said.
-- ``speech``: the voices (``Voice``); the first is this computer's own, through ``spd-say``.
+- ``speech``: this computer's own voice (``Voice``), through ``spd-say``.
+- ``voices``: the voices of the settings, a command or a server each (D42); ``making`` asks one for
+  a recording, ``recordings`` keeps it, ``players`` plays it.
+- ``speaker``: which of them says a line, and what may be sent to whom.
 - ``log``: what was said, kept on this computer.
 """
 
 from graphkit_core.talk.controls import (
     ACTIVITIES,
+    ALL,
     CHOICES,
+    DETAILS,
     HEARING,
     IDLE,
     LISTENING,
+    MORE,
     NO_RECOGNISER,
-    NO_VOICE,
     OFF,
     ON,
     ONCE,
     ROWS,
     SELECTING,
     SPEAKING,
+    STOP_READING,
+    SUMMARY,
     TALKING,
     WORKING,
     Ears,
@@ -28,33 +35,55 @@ from graphkit_core.talk.controls import (
     Row,
     Talk,
 )
-from graphkit_core.talk.log import SpokenLog
-from graphkit_core.talk.speech import RATES, SpdSay, Voice
+from graphkit_core.talk.log import Preferences, SpokenLog
+from graphkit_core.talk.players import FoundPlayer, Player
+from graphkit_core.talk.recordings import Recordings
+from graphkit_core.talk.speaker import NO_VOICE, Line, Speaker
+from graphkit_core.talk.speech import PACES, RATES, SpdSay, Voice, pace_of, rate_of
 from graphkit_core.talk.text import speakable
+from graphkit_core.talk.voices import COMPUTER, VoiceConfig, read_order, read_voices
 
 __all__ = [
     "ACTIVITIES",
+    "ALL",
     "CHOICES",
+    "COMPUTER",
+    "DETAILS",
+    "Ears",
+    "FoundPlayer",
     "HEARING",
     "IDLE",
     "LISTENING",
+    "Line",
+    "MORE",
     "NO_RECOGNISER",
     "NO_VOICE",
     "OFF",
     "ON",
     "ONCE",
+    "PACES",
+    "Player",
+    "Preferences",
     "RATES",
     "ROWS",
+    "Recogniser",
+    "Recordings",
+    "Row",
     "SELECTING",
     "SPEAKING",
-    "TALKING",
-    "WORKING",
-    "Ears",
-    "Recogniser",
-    "Row",
+    "STOP_READING",
+    "SUMMARY",
     "SpdSay",
+    "Speaker",
     "SpokenLog",
+    "TALKING",
     "Talk",
     "Voice",
+    "VoiceConfig",
+    "WORKING",
+    "pace_of",
+    "rate_of",
+    "read_order",
+    "read_voices",
     "speakable",
 ]

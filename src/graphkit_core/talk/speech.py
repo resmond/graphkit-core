@@ -31,11 +31,25 @@ from pathlib import Path
 from typing import Any, Protocol
 
 RATES = (-100, 100)  # speech-dispatcher's: slowest, fastest; 0 is the voice's own speed
+PACES = (0.5, 2.0)  # of every voice: 1 is its own speed, 2 twice as fast
 TICK = 0.1  # s between looks at whether it has ended
 QUICK = 0.02  # s between looks while spd-say is connecting (a few hundredths of a second)
 FIND_SECONDS = 1.0  # s a stop waits for it to have connected, so that it can be cancelled
 MAX_SECONDS = 300  # longer than any callout: the server hangs
 SERVER_WAIT = 0.5  # s
+
+
+def pace_of(rate: int) -> float:
+    """A speech-dispatcher rate as the pace every voice shares."""
+    low, high = RATES
+    rate = min(max(rate, low), high)
+    return 1 + rate / (100 if rate >= 0 else 200)
+
+
+def rate_of(pace: float) -> int:
+    low, high = PACES
+    pace = min(max(pace, low), high)
+    return round((pace - 1) * (100 if pace >= 1 else 200))
 
 
 class Voice(Protocol):

@@ -56,9 +56,9 @@ class FakeDisplay:
     def press(self, name):
         self.pressed.append(name)
 
-    def callout(self, text, at, choices, reply, answer):
+    def callout(self, text, at, choices, reply, answer, question=""):
         self.said.append((text, at, tuple(choices), reply))
-        self.answer = answer
+        self.answer, self.question = answer, question
 
     def settle(self, said):
         pass
@@ -381,7 +381,7 @@ def test_spoken_needs_a_text_that_is_shown(guide):
 
 def test_an_agent_sees_the_three_rows_and_has_no_tool_to_change_them(guide, voice):
     talk = guide.describe()["talk"]
-    assert talk["speaking"] == {"choice": "on", "activity": "idle"}
+    assert talk["speaking"] == {"choice": "on", "activity": "idle", "detail": "summary"}
     assert talk["listening"]["not_ready"] == "no recogniser yet"
     for spec in guide_tools(guide):
         assert not {"speaking", "listening", "selecting", "choice"} & set(

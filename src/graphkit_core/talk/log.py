@@ -8,6 +8,7 @@ half goes), is readable by this user only, and is never sent anywhere.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -21,6 +22,38 @@ MAX_BYTES = 1_000_000
 
 def spoken_key(spoken: str) -> str:
     return hashlib.sha256(spoken.encode("utf-8")).hexdigest()
+
+
+def append_line(path: Path, entry: Mapping[str, Any]) -> bool:
+    """Add one JSON line to a file that only this user can read; whether it could be written."""
+    line = (json.dumps(entry, ensure_ascii=False, default=str) + "\n").encode("utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+        with os.fdopen(os.open(path, flags, 0o600), "ab") as f:
+            f.write(line)
+    except OSError:
+        return False
+    return True
+
+
+class Preferences:
+    """Which of two voices the person liked better for a line (D42), as JSON lines: the line's
+    ``key`` (as in the log), both ``voices``, the ``choice`` and the ``time``."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+
+    def add(self, spoken: str, voices: tuple[str, str], choice: str) -> bool:
+        return append_line(
+            self.path,
+            {
+                "time": datetime.now(UTC).isoformat(timespec="seconds"),
+                "key": spoken_key(spoken),
+                "voices": list(voices),
+                "choice": choice,
+            },
+        )
 
 
 class SpokenLog:
@@ -37,17 +70,11 @@ class SpokenLog:
             "settings": dict(settings),
             "key": spoken_key(spoken),
         }
-        line = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            if self.path.exists() and self.path.stat().st_size + len(line) > self.max_bytes:
+        size = len(json.dumps(entry, ensure_ascii=False).encode("utf-8")) + 1
+        with contextlib.suppress(OSError):
+            if self.path.exists() and self.path.stat().st_size + size > self.max_bytes:
                 self._shorten()
-            with os.fdopen(
-                os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab"
-            ) as f:
-                f.write(line)
-        except OSError:
-            pass
+        append_line(self.path, entry)
 
     def _shorten(self) -> None:
         """Keep the newest half, from a whole line on."""

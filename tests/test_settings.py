@@ -74,7 +74,7 @@ def test_local_llm_config_to_mapping_round_trips():
     "text, message",
     [
         ('[claude]\neffort = "huge"', "effort"),
-        ("colour = 1", "unknown settings"),
+        ('voice_order = "narrator"', "voice_order"),
         ('[llm.x]\nurl = "ftp://h"', "url"),
         ('[llm.x]\nurl = "http://h/v1"\napi_key = "k"', "no keys"),
         ("not toml [", "settings.toml"),

@@ -255,12 +255,12 @@ def test_selecting_once_is_one_click(talk):
 def test_only_speaking_is_remembered(talk):
     for name in (SPEAKING, LISTENING, SELECTING):
         talk.choose(name, ON)
-    assert talk.remembered() == {SPEAKING: ON}
+    assert talk.remembered()[SPEAKING] == ON and not {LISTENING, SELECTING} & set(talk.remembered())
     again = Talk(FakeVoice())
     again.restore({SPEAKING: ON, LISTENING: ON, SELECTING: ON})
     assert [r.choice for r in again.rows()] == [ON, OFF, OFF]
     talk.choose(SPEAKING, ONCE)
-    assert talk.remembered() == {SPEAKING: OFF}
+    assert talk.remembered()[SPEAKING] == OFF
 
 
 def test_watchers_hear_of_each_change_and_unknown_choices_are_refused(talk):

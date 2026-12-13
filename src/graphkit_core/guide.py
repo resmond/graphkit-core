@@ -22,8 +22,9 @@ that comes after the call's time limit is kept: ``guide_answer`` gets it.
 and ``guide_marks`` tells the agent what each number is. A mark is a target too (``mark:1``).
 
 **Speaking, Listening, Selecting** (``graphkit_core.talk``): the guide tells ``talk`` which callout
-is open, so it can be read aloud, and an agent reads the three rows with ``guide_targets``. Nothing
-here lets an agent change one: they are the person's.
+is open, so it can be read aloud (``spoken``, the summary, then ``spoken_more``, the rest), and
+which comes next, so its recording can be made while the pointer is on its way. An agent reads the
+three rows with ``guide_targets``. Nothing here lets an agent change one: they are the person's.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ START, NOT_NOW, NEXT = "Start", "Not now", "Next"
 WAIT_SECONDS, MAX_WAIT_SECONDS = 25, 300  # unsaid: within a client's own 30 s limit
 IDLE_SECONDS = 600.0
 MAX_TEXT, MAX_TITLE = 600, 80
+MAX_MORE, MAX_QUESTION = 1200, 300  # of the spoken rest, and of a question shown apart
 MAX_CHOICES, MAX_CHOICE = 5, 40
 
 GUIDE_PROMPT = """\
@@ -49,11 +51,14 @@ To show the person something in their window, start with guide_start (they must 
 target names with guide_targets, then take small steps: guide_point to explain one thing beside \
 it, guide_press to do a step for them, guide_ask to check they follow or to let them choose. One \
 idea per callout, in plain words, saying what they see. A target with "person_only" is theirs to \
-press: point at it and ask with until_pressed. The person may have callouts read aloud (the talk \
-part of guide_targets says so): where the text has code or symbols that are awkward to hear, also \
-give spoken, the same thing in words for the ear. If a call says the guide is paused, the person \
-is using the window: wait with guide_answer. If it says stopped, stop, and talk to them in the \
-chat. End with guide_stop."""
+press: point at it and ask with until_pressed. The person may have callouts read aloud, so give \
+both tiers with every text: spoken is the summary, one sentence that is enough by itself; \
+spoken_more is the rest, two to four sentences that go on from it and do not repeat it. They hear \
+the summary, and the rest when they ask for it. Write both for the ear: whole words, no code, \
+symbols or file names. They may be sent to a speech service, so leave out anything private. In \
+guide_ask put the explanation in text and the question itself in question. If a call says the \
+guide is paused, the person is using the window: wait with guide_answer. If it says stopped, \
+stop, and talk to them in the chat. End with guide_stop."""
 
 
 class GuideError(RuntimeError):
@@ -104,6 +109,7 @@ class Display(Protocol):
         choices: Sequence[str],
         reply: bool,
         answer: Callable[[str, str], None] | None,
+        question: str = "",  # shown apart from the text, above the answers
     ) -> None: ...
     def settle(self, said: str) -> None: ...  # the callout's question has its answer
     def watch(self, name: str, pressed: Callable[[], None]) -> Callable[[], None]: ...
@@ -151,10 +157,15 @@ class Guide:
 
     # ---- the agent -------------------------------------------------------------------------
     def start(
-        self, title: str, why: str = "", spoken: str = "", wait: float = WAIT_SECONDS
+        self,
+        title: str,
+        why: str = "",
+        spoken: str = "",
+        wait: float = WAIT_SECONDS,
+        spoken_more: str = "",
     ) -> Later:
         title = _text(title, MAX_TITLE, "title")
-        aloud = _spoken(spoken)
+        aloud = _spoken(spoken, spoken_more)
         if self.state in (DRIVING, PAUSED):
             raise GuideError(f"already guiding ({self.title}): guide_stop ends it")
         if self.state == OFFERED:
@@ -167,18 +178,22 @@ class Guide:
         self._question(text, None, (START, NOT_NOW), False, aloud)
         return self._wait(wait)
 
-    def point(self, target: str = "", text: str = "", spoken: str = "") -> Later | dict[str, Any]:
+    def point(
+        self, target: str = "", text: str = "", spoken: str = "", spoken_more: str = ""
+    ) -> Later | dict[str, Any]:
         self._may_step()
         if not target and not text.strip():
             raise GuideError("give a target, a text, or both")
         words = _text(text, MAX_TEXT, "text") if text.strip() else ""
-        aloud = _spoken(spoken)
-        if aloud and not words:
+        aloud = _spoken(spoken, spoken_more)
+        if aloud[0] and not words:
             raise GuideError("spoken goes with a text: the person must be able to read it too")
         if not target:
             self._say(words, None, (), False, None, aloud)
             return {"said": True}
         self._visible(target)
+        if words:
+            self.talk.coming(words, *aloud)
 
         def arrived() -> dict[str, Any]:
             if words:
@@ -209,16 +224,22 @@ class Guide:
 
     def ask(
         self,
-        text: str,
+        text: str = "",
         target: str = "",
         choices: Sequence[str] = (),
         reply: bool = False,
         until_pressed: bool = False,
         spoken: str = "",
         wait: float = WAIT_SECONDS,
+        spoken_more: str = "",
+        question: str = "",
     ) -> Later:
         self._may_step()
-        words, aloud = _text(text, MAX_TEXT, "text"), _spoken(spoken)
+        asked = _text(question, MAX_QUESTION, "question") if question.strip() else ""
+        words = _text(text, MAX_TEXT, "text") if text.strip() or not asked else ""
+        aloud = _spoken(spoken, spoken_more)
+        if aloud[0] and not words:
+            raise GuideError("spoken goes with a text: the person must be able to read it too")
         offered = tuple(_text(c, MAX_CHOICE, "a choice") for c in choices)
         if len(offered) > MAX_CHOICES or len(set(offered)) != len(offered):
             raise GuideError(f"choices: at most {MAX_CHOICES}, each different")
@@ -227,13 +248,14 @@ class Guide:
         if not offered and not reply and not until_pressed:
             offered = (NEXT,)
         if not target:
-            self._question(words, None, offered, reply, aloud)
+            self._question(words, None, offered, reply, aloud, asked)
             return self._wait(wait)
         self._visible(target)
+        self.talk.coming(words, *aloud, asked)
         out = Later(_NO_ANSWER)
 
         def arrived() -> None:
-            self._question(words, target, offered, reply, aloud)
+            self._question(words, target, offered, reply, aloud, asked)
             if until_pressed:
                 self._unwatch = self.display.watch(
                     target, lambda: self._answered("pressed", target)
@@ -389,10 +411,16 @@ class Guide:
             move.resolve(why, error=True)
 
     def _question(
-        self, text: str, at: str | None, choices: Sequence[str], reply: bool, spoken: str
+        self,
+        text: str,
+        at: str | None,
+        choices: Sequence[str],
+        reply: bool,
+        spoken: tuple[str, str],
+        question: str = "",
     ) -> None:
         self._open, self.last_answer = True, None
-        self._say(text, at, choices, reply, self._answered, spoken)
+        self._say(text, at, choices, reply, self._answered, spoken, question)
 
     def _say(
         self,
@@ -401,11 +429,12 @@ class Guide:
         choices: Sequence[str],
         reply: bool,
         answer: Callable[[str, str], None] | None,
-        spoken: str,
+        spoken: tuple[str, str],
+        question: str = "",
     ) -> None:
         """Show a callout, and have it read aloud if the person wants that (not its choices)."""
-        self.display.callout(text, at, choices, reply, answer)
-        self.talk.callout(text, spoken)
+        self.display.callout(text, at, choices, reply, answer, question)
+        self.talk.callout(text, *spoken, question)
 
     def _clear(self) -> None:
         self.talk.callout_gone()
@@ -485,8 +514,14 @@ def _text(value: str, longest: int, what: str) -> str:
     return value
 
 
-def _spoken(value: str) -> str:
-    return _text(value, MAX_TEXT, "spoken") if value.strip() else ""
+def _spoken(summary: str, more: str) -> tuple[str, str]:
+    """The two tiers, checked."""
+    if more.strip() and not summary.strip():
+        raise GuideError("spoken_more goes on from spoken: give both")
+    return (
+        _text(summary, MAX_TEXT, "spoken") if summary.strip() else "",
+        _text(more, MAX_MORE, "spoken_more") if more.strip() else "",
+    )
 
 
 # ---- the tools -----------------------------------------------------------------------------
@@ -497,8 +532,15 @@ _TARGET = {
 }
 _SPOKEN = {
     "type": "string",
-    "description": "What to say aloud instead of the text as shown, when the person has Speaking "
-    "on. Left out, the text is read without its marks. Choices are not read.",
+    "description": "The summary, said aloud when the person has Speaking on: one sentence for the "
+    "ear that is enough by itself, in whole words, without code, symbols or anything private (a "
+    "speech service may be given it). Left out, the text is read without its marks.",
+}
+_SPOKEN_MORE = {
+    "type": "string",
+    "description": "The rest, said when the person asks for it (Space or More), or at once if they "
+    f"want all: two to four sentences (at most {MAX_MORE} characters) that go on from spoken and "
+    "do not repeat it, written the same way. What matters must also be in the text on the screen.",
 }
 _WAIT = {
     "type": "number",
@@ -532,6 +574,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                         "title": {"type": "string"},
                         "why": {"type": "string"},
                         "spoken": _SPOKEN,
+                        "spoken_more": _SPOKEN_MORE,
                         "wait": _WAIT,
                     },
                     ["title"],
@@ -543,8 +586,9 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "What can be pointed at now: name, title, whether it is visible and enabled, and "
                 "person_only when you may not press it. within: only names starting with this "
                 "(a list's name gives its rows). talk: the person's choices (off, on, once) for "
-                "Speaking (callouts are read aloud), Listening and Selecting (their clicks "
-                "mark things), with what each is doing now; only they change them.",
+                "Speaking (callouts are read aloud; detail: the summary, or all), Listening and "
+                "Selecting (their clicks mark things), with what each is doing now; only they "
+                "change them.",
                 guide.describe,
                 _obj({"within": {"type": "string"}, "limit": {"type": "integer", "minimum": 1}}),
                 effect="read",
@@ -555,7 +599,14 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 f"beside it (text, at most {MAX_TEXT} characters). Text alone says something "
                 "without pointing. The callout stays until the next step.",
                 guide.point,
-                _obj({"target": _TARGET, "text": {"type": "string"}, "spoken": _SPOKEN}),
+                _obj(
+                    {
+                        "target": _TARGET,
+                        "text": {"type": "string"},
+                        "spoken": _SPOKEN,
+                        "spoken_more": _SPOKEN_MORE,
+                    }
+                ),
                 effect="view",
             ),
             ToolSpec(
@@ -572,21 +623,24 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
             ),
             ToolSpec(
                 "guide_ask",
-                "Ask the person in a callout and wait for the answer: choices become buttons "
+                "Ask the person in a callout and wait for the answer: text explains, question is "
+                "the question itself, shown apart below it (and not read aloud unless the person "
+                "wants that). Give one or both. choices become buttons "
                 f"(default one, {NEXT}), reply adds a text box, until_pressed ends when they "
                 "press the target themselves. While it is open, the window is theirs to use.",
                 guide.ask,
                 _obj(
                     {
                         "text": {"type": "string"},
+                        "question": {"type": "string"},
                         "target": _TARGET,
                         "choices": {"type": "array", "items": {"type": "string"}},
                         "reply": {"type": "boolean"},
                         "until_pressed": {"type": "boolean"},
                         "spoken": _SPOKEN,
+                        "spoken_more": _SPOKEN_MORE,
                         "wait": _WAIT,
                     },
-                    ["text"],
                 ),
                 effect="view",
             ),

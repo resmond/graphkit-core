@@ -23,24 +23,36 @@ The rules:
 - The guide's **Stop** ends the speech at once and turns Listening off. Speaking's choice stays: it
   says how the person wants callouts, and there are none until they accept another start.
 
-A voice and a recogniser are replaceable (``speech.Voice``, ``Recogniser``). Every call here, and
-every report from them, is made on the one thread that draws the window.
+**Two tiers** (D42). A callout may have a *summary* (``spoken``) and a *rest* (``spoken_more``).
+With ``detail`` on *summary* only the first is read, and ``more`` (Space, or the callout's More
+button) reads the rest, or stops what is being read. On *all* both are read. A question asked apart
+is read only with ``questions`` on. The rest is made ahead of time only by a voice that costs
+nothing.
+
+**Comparing voices.** ``say_again`` says the last line in another voice, and ``prefer`` writes down
+that the person liked this one better than the one before.
+
+Which voice speaks is ``speaker.Speaker``'s. A recogniser is replaceable too (``Recogniser``).
+Every call here, and every report from them, is made on the one thread that draws the window.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from graphkit_core.talk.log import SpokenLog
-from graphkit_core.talk.speech import Voice
+from graphkit_core.talk.log import Preferences, SpokenLog
+from graphkit_core.talk.speaker import MAKING, NO_VOICE, Line, Speaker
+from graphkit_core.talk.speech import PACES, Voice
 from graphkit_core.talk.text import clean, speakable
 
 OFF, ON, ONCE = CHOICES = ("off", "on", "once")
 IDLE, TALKING, HEARING, WORKING = ACTIVITIES = ("idle", "talking", "hearing", "working")
 SPEAKING, LISTENING, SELECTING = ROWS = ("speaking", "listening", "selecting")
-NO_VOICE, NO_RECOGNISER = "no voice yet", "no recogniser yet"
+SUMMARY, ALL = DETAILS = ("summary", "all")
+MORE, STOP_READING = "more", "stop"
+NO_RECOGNISER = "no recogniser yet"
 
 
 @dataclass(frozen=True)
@@ -51,6 +63,7 @@ class Row:
     choice: str = OFF
     activity: str = IDLE
     why: str = ""  # why it is not ready
+    note: str = ""  # which voice speaks, and why not the first
 
     @property
     def ready(self) -> bool:
@@ -60,7 +73,7 @@ class Row:
     def status(self) -> str:
         """Whether it is ready, in words for the person."""
         if self.ready:
-            return "ready"
+            return self.note or "ready"
         return self.why if self.why in (NO_VOICE, NO_RECOGNISER) else f"not connected: {self.why}"
 
     def describe(self) -> dict[str, Any]:
@@ -116,10 +129,29 @@ class _Callout:
     """The open callout: as shown, and as said."""
 
     shown: str
-    spoken: str
-    due: bool  # still to be read
+    summary: Line
+    more: Line | None = None
+    question: Line | None = None
+    due: tuple[Line, ...] = ()  # still to be read
     read: bool = False  # at least in part
+    allowed: bool = False  # the person wants to hear it, so its rest is offered
     resumed: bool = False  # it was cut off while the person spoke: not logged twice
+
+
+@dataclass
+class _Reading:
+    """Lines being read, one after the other; a new object each time."""
+
+    lines: list[Line]
+    left: list[Line] = field(default_factory=list)
+    shown: str = ""
+    resumed: bool = False
+    again: str = ""  # in this voice only, to compare
+
+    def holds(self, line: Line) -> bool:
+        """Whether ``line`` is being read or comes later."""
+        now = len(self.lines) - len(self.left) - 1
+        return any(x is line for x in self.lines[max(now, 0) :])
 
 
 class Talk:
@@ -128,17 +160,33 @@ class Talk:
         voice: Voice | None = None,
         recogniser: Recogniser | None = None,
         log: SpokenLog | None = None,
+        preferences: Preferences | None = None,
     ) -> None:
-        self.voice, self.recogniser, self.log = voice, recogniser, log
+        self.speaker = Speaker(voice)
+        self.speaker.changed = self._changed
+        self.recogniser, self.log, self.preferences = recogniser, log, preferences
         self.on_heard: Callable[[str], None] = lambda text: None  # the host's: a remark
         self.last_heard = ""
         self._choice = dict.fromkeys(ROWS, OFF)
         self._hearing = IDLE  # Listening's activity
         self._callout: _Callout | None = None
-        self._reading: object | None = None  # the reading going on; a new object each time
+        self._reading: _Reading | None = None  # the reading going on
+        self.detail = SUMMARY
+        self.questions = False  # whether a question asked apart is read too
+        self.last: tuple[Line, str, str] | None = None  # the last line said, by whom, as shown
+        self.pair: tuple[str, str] | None = None  # two voices heard with it: before, now
         self._ears: Ears | None = None
         self._voice_problem = self._ears_problem = ""
         self._watchers: list[Callable[[], None]] = []
+
+    @property
+    def voice(self) -> Voice | None:
+        """This computer's own."""
+        return self.speaker.own
+
+    @voice.setter
+    def voice(self, voice: Voice | None) -> None:
+        self.speaker.own = voice
 
     # ---- what is shown -----------------------------------------------------------------------
     def watch(self, changed: Callable[[], None]) -> None:
@@ -148,8 +196,10 @@ class Talk:
     def row(self, name: str) -> Row:
         choice = self._choice[name]
         if name == SPEAKING:
-            why = NO_VOICE if self.voice is None else self.voice.available()
-            return Row(name, choice, TALKING if self._reading else IDLE, why or self._voice_problem)
+            why = self.speaker.available() or self._voice_problem
+            making = self.speaker.state == MAKING
+            activity = IDLE if self._reading is None else WORKING if making else TALKING
+            return Row(name, choice, activity, why, self.speaker.note)
         if name == LISTENING:
             why = NO_RECOGNISER if self.recogniser is None else self.recogniser.available()
             return Row(name, choice, self._hearing, why or self._ears_problem)
@@ -160,7 +210,9 @@ class Talk:
 
     def describe(self) -> dict[str, Any]:
         """For an agent, which can read this and change none of it."""
-        return {r.name: r.describe() for r in self.rows()}
+        out = {r.name: r.describe() for r in self.rows()}
+        out[SPEAKING]["detail"] = self.detail
+        return out
 
     # ---- the person --------------------------------------------------------------------------
     def choose(self, name: str, choice: str) -> None:
@@ -173,10 +225,13 @@ class Talk:
             if choice == OFF:
                 self._quiet()
                 if self._callout is not None:
-                    self._callout.due = False
-            elif self._callout is not None and not self._reading:
-                self._callout.due = self._callout.due or choice == ONCE or not self._callout.read
-                self._read()
+                    self._callout.due, self._callout.allowed = (), False
+            elif (c := self._callout) is not None:
+                c.allowed = True
+                if self._reading is None:
+                    if not c.due and (choice == ONCE or not c.read):
+                        c.due = self._parts(c)
+                    self._read()
         elif name == LISTENING:
             self._ears_problem = ""
             if choice == OFF:
@@ -190,21 +245,142 @@ class Talk:
         if self._choice[SELECTING] == ONCE:
             self.choose(SELECTING, OFF)
 
-    def remembered(self) -> dict[str, str]:
-        """What a host keeps between runs: Speaking, and never the other two. A *once* is for
-        now, and leads to off."""
-        return {SPEAKING: ON if self._choice[SPEAKING] == ON else OFF}
+    def set_pace(self, pace: float) -> None:
+        """Of every voice, from the next line on."""
+        low, high = PACES
+        self.speaker.pace = min(max(float(pace), low), high)
+        self._changed()
+
+    def set_detail(self, detail: str) -> None:
+        if detail not in DETAILS:
+            raise ValueError(f"detail: {detail}")
+        self.detail = detail
+        self._changed()
+
+    def set_questions(self, on: bool) -> None:
+        self.questions = bool(on)
+        self._changed()
+
+    def set_voice(self, name: str) -> None:
+        """The person's pick of who speaks first, from the next line on."""
+        self.speaker.picked, self.speaker.note = name, ""
+        self._voice_problem = ""
+        self._changed()
+
+    def remembered(self) -> dict[str, Any]:
+        """What a host keeps between runs: Speaking and how it speaks, and never the other two. A
+        *once* is for now, and leads to off."""
+        return {
+            SPEAKING: ON if self._choice[SPEAKING] == ON else OFF,
+            "pace": self.speaker.pace,
+            "detail": self.detail,
+            "questions": self.questions,
+            "voice": self.speaker.picked,
+        }
 
     def restore(self, kept: Mapping[str, Any]) -> None:
+        """What is not usable is left as it is."""
+        pace = kept.get("pace")
+        if isinstance(pace, int | float) and not isinstance(pace, bool):
+            self.set_pace(pace)
+        if kept.get("detail") in DETAILS:
+            self.detail = kept["detail"]
+        self.questions = kept.get("questions") is True
+        if isinstance(kept.get("voice"), str):
+            self.speaker.picked = kept["voice"]
         if kept.get(SPEAKING) == ON:
             self.choose(SPEAKING, ON)
 
-    # ---- the guide ---------------------------------------------------------------------------
-    def callout(self, shown: str, spoken: str = "") -> None:
-        """A callout opened. ``spoken``: what to say instead of what it shows."""
+    # ---- the rest of a callout -----------------------------------------------------------------
+    def more_now(self) -> str:
+        """What Space and the callout's button do now: ``more`` (read the rest), ``stop`` (stop
+        reading it), or nothing (empty)."""
+        c = self._callout
+        if c is None or c.more is None or not c.allowed or self.speaker.available():
+            return ""
+        return STOP_READING if self._reading and self._reading.holds(c.more) else MORE
+
+    def more(self) -> None:
+        """The person asks for the rest of the open callout, or stops it. While the summary is
+        being read, the rest follows it."""
+        now, c = self.more_now(), self._callout
+        if now == STOP_READING:
+            self._quiet()
+        elif now == MORE and self._reading is not None and not self._reading.again:
+            self.speaker.prepare(c.more)
+            self._reading.lines.append(c.more)
+            self._reading.left.append(c.more)
+        elif now == MORE:
+            self._quiet()
+            c.due = (c.more,)
+            self._read()
+        if now:
+            self._changed()
+
+    # ---- comparing voices ----------------------------------------------------------------------
+    def say_again(self, voice: str) -> None:
+        """The last line once more, in ``voice`` and no other. Also with Speaking off: the person
+        asked for it."""
+        if self.last is None or self._hearing == HEARING or voice not in self.speaker.names():
+            return
         self._quiet()
-        words = clean(spoken) if spoken.strip() else speakable(shown)
-        self._callout = _Callout(shown, words, due=self._choice[SPEAKING] != OFF)
+        line, _, shown = self.last
+        self._start(_Reading([line], [line], shown, again=voice))
+        self._changed()
+
+    def prefer(self) -> str:
+        """The person likes the voice they heard last better than the one before, for this line.
+        The name of that voice; empty when there was nothing to compare."""
+        if self.pair is None or self.last is None:
+            return ""
+        pair, self.pair = self.pair, None
+        kept = self.preferences is not None and self.preferences.add(
+            self.last[0].text, pair, pair[1]
+        )
+        self._changed()
+        return self.speaker.title(pair[1]) if kept else ""
+
+    # ---- the guide ---------------------------------------------------------------------------
+    def _said(self, shown: str, spoken: str, spoken_more: str, question: str) -> _Callout:
+        words = clean(spoken)
+        c = _Callout(shown, Line(words, True) if words else Line(speakable(shown)))
+        if words := clean(spoken_more):
+            c.more = Line(words, True)
+        if words := speakable(question):
+            c.question = Line(words)
+        c.allowed = self._choice[SPEAKING] != OFF
+        return c
+
+    def _parts(self, c: _Callout) -> tuple[Line, ...]:
+        """What is read of a callout without being asked for."""
+        more = c.more if self.detail == ALL else None
+        question = c.question if self.questions else None
+        return tuple(x for x in (c.summary, more, question) if x is not None and x.text)
+
+    def _prepare(self, c: _Callout) -> None:
+        for line in self._parts(c):
+            self.speaker.prepare(line)
+        if c.more is not None and self.detail == SUMMARY and not self.speaker.costs(c.more):
+            self.speaker.prepare(c.more)
+
+    def coming(
+        self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
+    ) -> None:
+        """A callout will open when the pointer arrives: its recordings are made from now on."""
+        c = self._said(shown, spoken, spoken_more, question)
+        if c.allowed:
+            self._prepare(c)
+
+    def callout(
+        self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
+    ) -> None:
+        """A callout opened. ``spoken``: what to say instead of what it shows; ``spoken_more``: the
+        rest of it; ``question``: shown apart."""
+        self._quiet()
+        c = self._callout = self._said(shown, spoken, spoken_more, question)
+        if c.allowed:
+            c.due = self._parts(c)
+            self._prepare(c)
         self._read()
         self._changed()
 
@@ -225,46 +401,78 @@ class Talk:
         """The window closes: nothing is said or heard any more."""
         self.callout_gone()
         self._stop_hearing()
+        self._quiet()
+        self.speaker.close()
 
     # ---- speaking ----------------------------------------------------------------------------
     def _read(self) -> None:
-        """Read the open callout, if it is due and nothing stands in the way."""
-        callout = self._callout
-        if callout is None or not callout.due or self._reading or self._hearing == HEARING:
+        """Read what is due of the open callout, if nothing stands in the way."""
+        c = self._callout
+        if c is None or not c.due or self._reading or self._hearing == HEARING:
+            if c is not None and c.allowed and not c.due and not c.read and not self._reading:
+                c.read = True  # nothing in it can be said
+                self._once_over()
             return
-        if self.voice is None or self.voice.available():
+        if self.speaker.available():
             return
-        callout.due, callout.read = False, True
-        if not callout.spoken:  # nothing that can be said
-            self._once_over()
+        lines, c.due, c.read = list(c.due), (), True
+        reading = _Reading(lines, list(lines), c.shown, c.resumed)
+        c.resumed = False
+        self._start(reading)
+
+    def _start(self, reading: _Reading) -> None:
+        self._reading, self._voice_problem = reading, ""
+        self._next_line(reading)
+
+    def _next_line(self, reading: _Reading) -> None:
+        if not reading.left:
+            self._reading = None
+            if not reading.again:
+                self._once_over()
+            self._changed()
             return
-        self._reading = reading = object()
+        line = reading.left.pop(0)
+
+        def began(voice: str, name: str, settings: Mapping[str, Any]) -> None:
+            if self._reading is not reading:
+                return
+            if self.log is not None and not reading.resumed:
+                self.log.add(reading.shown, line.text, name, settings)
+            before = self.last
+            self.last = (line, voice, reading.shown)
+            if not reading.again:
+                self.pair = None
+            elif before is not None and before[1] != voice:
+                self.pair = (before[1], voice)
 
         def done(problem: str = "") -> None:
-            if self._reading is reading:  # else it was stopped
-                self._reading = None
+            if self._reading is not reading:  # it was stopped
+                return
+            if not problem:
+                self._next_line(reading)
+                return
+            self._reading = None
+            if reading.again:  # only this voice cannot; the others still may
+                self.speaker.note = f"{self.speaker.title(reading.again)} {problem}"
+            else:
                 self._voice_problem = problem
-                callout.read = not problem
+                if self._callout is not None:
+                    self._callout.read = False
                 self._once_over()
-                self._changed()
+            self._changed()
 
-        if self.log is not None and not callout.resumed:
-            self.log.add(callout.shown, callout.spoken, self.voice.name, self.voice.settings)
-        callout.resumed = False
-        try:
-            self.voice.speak(callout.spoken, done)
-        except Exception as exc:  # noqa: BLE001 - shown in the row: a voice never stops a guide
-            done(str(exc) or type(exc).__name__)
+        self.speaker.speak(line, done, began, reading.again)
 
     def _quiet(self) -> None:
         """End the reading; a *once* is used up."""
-        if self._cut():
+        was = self._reading
+        if self._cut() and not was.again:
             self._once_over()
 
     def _cut(self) -> bool:
         was, self._reading = self._reading, None
-        if was is not None and self.voice is not None:
-            self.voice.stop()
+        if was is not None:
+            self.speaker.stop()
         return was is not None
 
     def _once_over(self) -> None:
@@ -293,8 +501,10 @@ class Talk:
             return
         self._hearing = activity
         if activity == HEARING:
-            if self._cut():  # wait for them, then read it from its start
-                self._callout.due = self._callout.resumed = True
+            was = self._reading
+            if self._cut() and not was.again and self._callout is not None:
+                # wait for them, then read it from its start
+                self._callout.due, self._callout.resumed = tuple(was.lines), True
         else:
             self._read()
         self._changed()
