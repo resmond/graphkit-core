@@ -90,6 +90,8 @@ class Comment:
     replies: tuple[Reply, ...] = ()
     edited: str = ""  # when, if it was
     reason: str = ""  # why it was dropped, if a reason was given
+    change: str = ""  # the proposed change it was written in, and the side its lines are on
+    side: str = ""
 
 
 @dataclass(frozen=True)
@@ -231,7 +233,14 @@ class CommentStore:
 
     # ---- writing ---------------------------------------------------------------------------
     def add(
-        self, exhibit: Exhibit, place: Lines, text: str, author: Author, purpose: str = PURPOSES[0]
+        self,
+        exhibit: Exhibit,
+        place: Lines,
+        text: str,
+        author: Author,
+        purpose: str = PURPOSES[0],
+        change: str = "",
+        side: str = "",
     ) -> Comment:
         if purpose not in PURPOSES:
             raise CommentError(f"a comment is for one of {', '.join(PURPOSES)}, not {purpose!r}")
@@ -258,6 +267,8 @@ class CommentStore:
             fingerprint=fingerprint(content, place.first, place.last),
             title=o.title,
             uid=o.uid,
+            change=change,
+            side=side,
         )
         self._write(
             made,
@@ -275,7 +286,8 @@ class CommentStore:
                 "fingerprint": made.fingerprint,
                 "title": o.title,
                 "uid": o.uid,
-            },
+            }
+            | ({"change": change, "side": side} if change else {}),
             author,
         )
         return made
@@ -350,6 +362,8 @@ def _apply(found: dict[str, Comment], event: Mapping[str, Any]) -> None:
             fingerprint=str(event.get("fingerprint", "")),
             title=str(event.get("title", "")),
             uid=str(event.get("uid", "")),
+            change=str(event.get("change", "")),
+            side=str(event.get("side", "")),
         )
         return
     c = found[ident]

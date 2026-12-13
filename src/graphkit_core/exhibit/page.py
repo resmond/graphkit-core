@@ -109,7 +109,7 @@ def visible(text: str) -> str:
     )
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=64)  # both sides of a change's files
 def _tokens(content: tuple[str, ...], language: str) -> list[list[tuple[object, str]]]:
     """Each line's (token type, text) parts."""
     plain = [[(Token.Text, line)] for line in content]
@@ -130,12 +130,16 @@ def _tokens(content: tuple[str, ...], language: str) -> list[list[tuple[object, 
     return rows if same else plain  # never show anything but the file's own text
 
 
+def syntax(content: Sequence[str], file: str) -> list[list[tuple[object, str]]]:
+    """Each line's (token type, text) parts, with what would not be seen made visible."""
+    return _tokens(tuple(visible(line) for line in content), language_of(file) or "text")
+
+
 def coloured(exhibit: Exhibit, style: str) -> list[str]:
     """The shown lines, escaped, each with its syntax colours."""
     first, last = exhibit.shown.first, exhibit.shown.last
     start, end = (1, len(exhibit.content)) if len(exhibit.content) <= WHOLE else (first, last)
-    part = tuple(visible(line) for line in exhibit.content[start - 1 : end])
-    rows = _tokens(part, language_of(exhibit.origin.file) or "text")
+    rows = syntax(exhibit.content[start - 1 : end], exhibit.origin.file)
     looks = _looks(style)
     out = []
     for n in range(first - start, last - start + 1):
@@ -149,6 +153,7 @@ def coloured(exhibit: Exhibit, style: str) -> list[str]:
 
 @lru_cache(maxsize=4)
 def _looks(style: str):
+    """``css(token type)`` for a Pygments style."""
     made = get_style_by_name(style)
 
     @cache
@@ -169,6 +174,33 @@ def number_width(exhibit: Exhibit) -> int:
 def code_column(exhibit: Exhibit) -> int:
     """How many characters stand before the code on every line."""
     return MARGIN + number_width(exhibit) + GAP
+
+
+def note_rows(n: Note, width: int, link: str) -> list[str]:
+    """A note's lines as HTML, broken at ``width`` characters: its head, its text, the answers,
+    and what can be done with it, as links that look as ``link`` says."""
+    rows: list[str] = []
+
+    def said(text: str, bold: bool = False) -> None:
+        for part in visible(text).splitlines() or [""]:
+            for row in textwrap.wrap(part, width, replace_whitespace=False) or [""]:
+                rows.append(f"<b>{html.escape(row)}</b>" if bold else html.escape(row))
+
+    said(n.head, bold=True)
+    for text in n.text.splitlines():
+        said(text)
+    for who, text in n.replies:
+        said(who, bold=True)
+        for part in text.splitlines():
+            said(part)
+    if n.actions:
+        rows.append(
+            "   ".join(
+                f'<a href="{event_url("note", n.id, a)}" style="{link}">{html.escape(label)}</a>'
+                for a, label in n.actions
+            )
+        )
+    return rows
 
 
 def code_page(
@@ -193,27 +225,8 @@ def code_page(
             paragraph(0, f'{indent}<a href="ev:more:{way}" {link}>Show more {way} ({lines})</a>')
 
     def note(n: Note) -> None:
-        def said(text: str, bold: bool = False) -> None:
-            for part in visible(text).splitlines() or [""]:
-                for row in textwrap.wrap(part, note_width, replace_whitespace=False) or [""]:
-                    rows.append(f"<b>{html.escape(row)}</b>" if bold else html.escape(row))
-
-        rows: list[str] = []
-        said(n.head, bold=True)
-        for text in n.text.splitlines():
-            said(text)
-        for who, text in n.replies:
-            said(who, bold=True)
-            for part in text.splitlines():
-                said(part)
-        if n.actions:
-            rows.append(
-                "   ".join(
-                    f'<a href="{event_url("note", n.id, a)}" {link}>{html.escape(label)}</a>'
-                    for a, label in n.actions
-                )
-            )
-        body = "<br/>".join(f"{indent}{row}" for row in rows)
+        said = note_rows(n, note_width, f"color:{c.link};text-decoration:none")
+        body = "<br/>".join(f"{indent}{row}" for row in said)
         paragraph(
             -n.line,
             f'<span style="color:{c.note_text}">{body}</span>',

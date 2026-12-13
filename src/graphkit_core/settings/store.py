@@ -18,6 +18,8 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     properties_floating = true        # properties as a card over the graph (false: a panel)
     make_room = false                 # panels give way to the one in focus (D43)
     make_room_movement = true         # and are seen moving
+    change_colours = "standard"       # of a proposed change: or "colour-blind" (D45)
+    play_pen = false                  # only trying things out: a sign, and a tag on every verdict
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
 
     rule_folders = ["~/prompts"]      # where else the rules of a model job's claims are looked
@@ -58,6 +60,7 @@ from typing import Any
 
 import tomli_w
 
+from graphkit_core.exhibit.change_page import SETS, STANDARD
 from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
 from graphkit_core.talk.speech import RATES
 from graphkit_core.talk.voices import VoiceConfig, read_order, read_voices
@@ -106,6 +109,8 @@ class Settings:
     properties_opacity: float = 1.0  # the floating card's opacity
     make_room: bool = False  # the panels over the graph give way to the one in focus (D43)
     make_room_movement: bool = True  # and are seen moving
+    change_colours: str = STANDARD  # of removed and added lines (D45)
+    play_pen: bool = False  # only trying things out: what is written says so (D45)
     panel_text: int = 140  # the panels' text size, percent of the desktop's font
     speech_rate: int = 0  # the pace of Speaking until the person moves its slider (D40, D42)
     voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
@@ -156,6 +161,8 @@ class Settings:
                 "properties_opacity",
                 "make_room",
                 "make_room_movement",
+                "change_colours",
+                "play_pen",
                 "panel_text",
                 "speech_rate",
                 "voices",
@@ -187,7 +194,11 @@ class Settings:
         floating = data.get("properties_floating", True)
         if not isinstance(floating, bool):
             raise SettingsError("properties_floating is true or false")
+        change_colours = data.get("change_colours", STANDARD)
+        if change_colours not in SETS:
+            raise SettingsError(f"change_colours is one of {', '.join(SETS)}")
         room = {
+            "play_pen": data.get("play_pen", False),
             "make_room": data.get("make_room", False),
             "make_room_movement": data.get("make_room_movement", True),
         }
@@ -240,6 +251,7 @@ class Settings:
             properties_floating=floating,
             properties_opacity=float(opacity),
             **room,
+            change_colours=change_colours,
             panel_text=panel_text,
             speech_rate=speech_rate,
             voices=read_voices(data.get("voices", {})),
@@ -275,6 +287,10 @@ class Settings:
             data["make_room"] = True
         if not self.make_room_movement:
             data["make_room_movement"] = False
+        if self.change_colours != STANDARD:
+            data["change_colours"] = self.change_colours
+        if self.play_pen:
+            data["play_pen"] = True
         if self.voice_order is not None:
             data["voice_order"] = list(self.voice_order)
         if self.recordings_mb != 500:

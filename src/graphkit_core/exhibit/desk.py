@@ -75,6 +75,8 @@ class Placed:
 
 
 class Desk:
+    prefix = PREFIX  # of its places' names
+
     def __init__(
         self,
         comments: CommentStore | None = None,
@@ -150,7 +152,7 @@ class Desk:
 
     # ---- names of places, for the guided display ---------------------------------------------
     def name(self, number: int, place: Lines) -> str:
-        return f"{PREFIX}{number}:{place}"
+        return f"{self.prefix}{number}:{place}"
 
     def resolve(self, name: str) -> tuple[Exhibit, Lines]:
         """What ``code:lines=1758`` or ``code:2:lines=1758`` stands for now."""
@@ -163,7 +165,7 @@ class Desk:
 
     @staticmethod
     def title(exhibit: Exhibit, place: Lines) -> str:
-        return f"{place.words} of {exhibit.title}"
+        return f"{exhibit.words(place)} of {exhibit.title}"
 
     # ---- comments --------------------------------------------------------------------------
     def placed(self, number: int = 0) -> list[Placed]:
@@ -172,7 +174,8 @@ class Desk:
         if self.comments is None:
             return []
         found = self.comments.of(ex.origin.project, ex.origin.file)
-        return [Placed(c, find_again(c, ex.content)) for c in found]
+        # one on a line that a change removed is about that change, not about this file
+        return [Placed(c, find_again(c, ex.content)) for c in found if c.side != "old"]
 
     def comment(
         self, number: int, place: Lines, text: str, author: Author, purpose: str = "comment"
@@ -242,19 +245,21 @@ def _day(at: str) -> str:
         return at[:10]
 
 
-def _note(p: Placed, line: int) -> Note:
+def _note(p: Placed, line: int, was: str = "") -> Note:
+    """``was``: the place it was written on, in words (default: its lines)."""
     c = p.comment
+    was = was or c.place.words
     head = f"{NAMES.get(c.purpose, c.purpose)} by {c.author}, {_day(c.at)}: {c.state}"
     if c.edited:
         head += f", edited {_day(c.edited)}"
     if c.reason:
         head += f" ({c.reason})"
     if p.found.place is None:
-        head += f". DETACHED from {c.place.words}: {p.found.why}"
+        head += f". DETACHED from {was}: {p.found.why}"
     elif p.found.moved:
-        head += f". Moved here from {c.place.words}"
+        head += f". Moved here from {was}"
     elif c.place.first != c.place.last or c.place.text:
-        head += f", on {c.place.words}"
+        head += f", on {was}"
     text = c.text
     if p.found.place is None:
         text = "It was about: " + " / ".join(q.strip() for q in c.quote[:3]) + "\n" + text

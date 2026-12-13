@@ -24,6 +24,9 @@ its password)::
     # and where the person's verdicts on them are written (default: inside each run)
     results = "~/.cache/codegraph/llm-runs"          # or a list of folders
     reviews = "~/src/codegraph/annotations/reviews"  # optional
+    # proposed changes to judge, one file each (``graphkit_core.review``, D45); the verdicts go
+    # into ``reviews/`` in the same folder
+    changes = "~/work/changes"        # optional
 
     [sources.mill]
     kind = "hal"                      # a LinuxCNC HAL configuration, read from its files
@@ -134,6 +137,7 @@ class SourceEntry:
     describe: Callable[[], SourceDescription] | None = None
     results: tuple[Path, ...] = ()  # folders of results collections about this graph (lenses)
     reviews: Path | None = None  # where verdicts on them are written (None: in each run)
+    changes: Path | None = None  # a folder of proposed changes to judge (D45)
     checkouts: Mapping[str, Path] = field(default_factory=dict)  # by project ("*": any)
     # the text a node stands for (the text viewer), from the opened source; None: no text
     text: Callable[[GraphSource], TextProvider] | None = None
@@ -239,6 +243,7 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
         text=text,
         results=results,
         reviews=reviews,
+        changes=changes_of(name, cfg),
         checkouts=checkouts,
     )
 
@@ -256,6 +261,14 @@ def results_of(name: str, cfg: Mapping[str, Any]) -> tuple[tuple[Path, ...], Pat
         tuple(Path(f).expanduser() for f in folders),
         Path(reviews).expanduser() if reviews else None,
     )
+
+
+def changes_of(name: str, cfg: Mapping[str, Any]) -> Path | None:
+    """``changes``: the folder of proposed changes (D45)."""
+    folder = cfg.get("changes")
+    if folder is not None and not (isinstance(folder, str) and folder):
+        raise ConfigError(f"[sources.{name}]: changes is a folder")
+    return Path(folder).expanduser() if folder else None
 
 
 def checkouts_of(name: str, cfg: Mapping[str, Any]) -> dict[str, Path]:

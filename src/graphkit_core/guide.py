@@ -11,6 +11,8 @@ The rules:
   host registered it as ``safe`` (it only changes what is shown). The agent may point at any.
 - The person's own click or key press **pauses** the guide, and only they carry on. While a
   question is open it is their turn: what they do in the window does not pause it.
+- A callout that waits for a press, or for a verdict, goes away as soon as that has happened: what
+  it said was about the step before it.
 - **Stop** is always on the marker. After it, the agent's calls that change the view are refused
   (``refuse``), in this module's tools and the others, until the person accepts a new start.
 - A guide nobody has driven for ``IDLE_SECONDS`` ends by itself.
@@ -51,7 +53,8 @@ To show the person something in their window, start with guide_start (they must 
 target names with guide_targets, then take small steps: guide_point to explain one thing beside \
 it, guide_press to do a step for them, guide_ask to check they follow or to let them choose. One \
 idea per callout, in plain words, saying what they see. A target with "person_only" is theirs to \
-press: point at it and ask with until_pressed. The person may have callouts read aloud, so give \
+press: point at it and ask with until_pressed, or, where a verdict is wanted, with until_verdict. \
+The person may have callouts read aloud, so give \
 both tiers with every text: spoken is the summary, one sentence that is enough by itself; \
 spoken_more is the rest, two to four sentences that go on from it and do not repeat it. They hear \
 the summary, and the rest when they ask for it. Write both for the ear: whole words, no code, \
@@ -111,7 +114,7 @@ class Display(Protocol):
         answer: Callable[[str, str], None] | None,
         question: str = "",  # shown apart from the text, above the answers
     ) -> None: ...
-    def settle(self, said: str) -> None: ...  # the callout's question has its answer
+    def settle(self, said: str) -> None: ...  # the question has its answer ("": close it)
     def watch(self, name: str, pressed: Callable[[], None]) -> Callable[[], None]: ...
     def marker(self, state: str, title: str) -> None: ...  # with Stop, and Carry on if paused
     def after(self, seconds: float, call: Callable[[], None]) -> Callable[[], None]: ...
@@ -135,6 +138,7 @@ class Guide:
         self._cancel_wait: Callable[[], None] | None = None
         self._cancel_idle: Callable[[], None] | None = None
         self._unwatch: Callable[[], None] | None = None
+        self._for_verdict = False  # the open question ends with a verdict
 
     # ---- the person ------------------------------------------------------------------------
     def person_acted(self) -> None:
@@ -142,6 +146,11 @@ class Guide:
         if self.state == DRIVING and not self._open:
             self._set(PAUSED)
             self._halt("Paused: the person is using the window. Wait with guide_answer.")
+
+    def verdict_given(self, facts: Mapping[str, Any]) -> None:
+        """The host tells that the person gave a verdict just now (it is written already)."""
+        if self._for_verdict:
+            self._answered("verdict", "", facts)
 
     def carry_on(self) -> None:
         if self.state == PAUSED:
@@ -233,6 +242,7 @@ class Guide:
         wait: float = WAIT_SECONDS,
         spoken_more: str = "",
         question: str = "",
+        until_verdict: bool = False,
     ) -> Later:
         self._may_step()
         asked = _text(question, MAX_QUESTION, "question") if question.strip() else ""
@@ -245,10 +255,11 @@ class Guide:
             raise GuideError(f"choices: at most {MAX_CHOICES}, each different")
         if until_pressed and not target:
             raise GuideError("until_pressed needs the target the person should press")
-        if not offered and not reply and not until_pressed:
+        if not offered and not reply and not until_pressed and not until_verdict:
             offered = (NEXT,)
         if not target:
             self._question(words, None, offered, reply, aloud, asked)
+            self._for_verdict = until_verdict
             return self._wait(wait)
         self._visible(target)
         self.talk.coming(words, *aloud, asked)
@@ -256,6 +267,7 @@ class Guide:
 
         def arrived() -> None:
             self._question(words, target, offered, reply, aloud, asked)
+            self._for_verdict = until_verdict
             if until_pressed:
                 self._unwatch = self.display.watch(
                     target, lambda: self._answered("pressed", target)
@@ -440,8 +452,8 @@ class Guide:
         self.talk.callout_gone()
         self.display.clear()
 
-    def _answered(self, kind: str, value: str) -> None:
-        """``kind``: choice, reply or pressed."""
+    def _answered(self, kind: str, value: str, facts: Mapping[str, Any] | None = None) -> None:
+        """``kind``: choice, reply, pressed or verdict (``facts``: what it was)."""
         if not self._open:
             return
         self._close_question()
@@ -458,10 +470,13 @@ class Guide:
             return
         self.display.settle(value if kind != "pressed" else "")
         self._touch()
-        self._tell({"answer": value} if kind == "choice" else {kind: value})
+        if kind == "verdict":
+            self._tell(dict(facts or {}))
+        else:
+            self._tell({"answer": value} if kind == "choice" else {kind: value})
 
     def _close_question(self) -> None:
-        self._open = False
+        self._open = self._for_verdict = False
         if self._unwatch is not None:
             self._unwatch()
             self._unwatch = None
@@ -528,7 +543,8 @@ def _spoken(summary: str, more: str) -> tuple[str, str]:
 _TARGET = {
     "type": "string",
     "description": "A target's name, from guide_targets. In an open exhibit: code:lines=12, "
-    "code:lines=12-15 or code:lines=12;text=word.",
+    "code:lines=12-15 or code:lines=12;text=word. In an open proposed change: "
+    "change:src/a.h;new=12, or old=12-15 for lines before the change.",
 }
 _SPOKEN = {
     "type": "string",
@@ -627,7 +643,10 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "the question itself, shown apart below it (and not read aloud unless the person "
                 "wants that). Give one or both. choices become buttons "
                 f"(default one, {NEXT}), reply adds a text box, until_pressed ends when they "
-                "press the target themselves. While it is open, the window is theirs to use.",
+                "press the target themselves, and until_verdict when they have given a verdict in "
+                "a review (the answer says which: verdict, subject, note). With either, no button "
+                "is needed, and the callout goes away by itself. While it is open, the window is "
+                "theirs to use.",
                 guide.ask,
                 _obj(
                     {
@@ -637,6 +656,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                         "choices": {"type": "array", "items": {"type": "string"}},
                         "reply": {"type": "boolean"},
                         "until_pressed": {"type": "boolean"},
+                        "until_verdict": {"type": "boolean"},
                         "spoken": _SPOKEN,
                         "spoken_more": _SPOKEN_MORE,
                         "wait": _WAIT,

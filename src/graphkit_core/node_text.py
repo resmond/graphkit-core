@@ -18,6 +18,7 @@ Only when no revision is known is the working copy read, and the text says so.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -212,6 +213,16 @@ class Git:
         if out.returncode:
             return None
         return file_lines(out.stdout)
+
+    def ask(self, *args: str) -> bytes | None:
+        """What git says to a question (None: it refused). Nothing is fetched or locked."""
+        out = self._run(
+            ["git", "-C", str(self.root), *args],
+            capture_output=True,
+            timeout=60,
+            env=os.environ | {"GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"},
+        )
+        return None if out.returncode else out.stdout
 
     def path(self, file: str) -> Path | None:
         """The file in the working copy; None if it is not there, or not inside the checkout."""

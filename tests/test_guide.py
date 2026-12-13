@@ -393,3 +393,17 @@ def test_an_agent_is_told_when_the_person_scrolled_its_target_away(guide, shown)
     shown.all["code:lines=12"] = Target("code:lines=12", "line 12 of f", "line", away=True)
     out, error = result(guide.point("code:lines=12", "here"))
     assert not error and out["in_view"] is False and "scrolled" in out["note"]
+
+
+def test_a_question_can_wait_for_the_verdict_itself(guide, shown):
+    later = guide.ask("Judge it when you are ready.", "lenses.accept", until_verdict=True)
+    assert shown.said[-1][2] == ()  # no Done button
+    guide.person_acted()
+    assert guide.state == DRIVING and not later.done
+    guide.verdict_given({"verdict": "approved", "subject": "demo"})
+    assert later.done
+    guide.verdict_given({"verdict": "commented", "subject": "demo"})  # nobody waits for it
+    assert guide.answer() == {"verdict": "approved", "subject": "demo"}
+    guide.ask("More?", choices=["Yes"])
+    guide.verdict_given({"verdict": "approved", "subject": "demo"})  # not what was asked
+    assert guide.describe()["question_open"]

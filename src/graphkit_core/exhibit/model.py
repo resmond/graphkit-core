@@ -15,7 +15,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
-from graphkit_core.exhibit.places import Lines, check_place, line
+from graphkit_core.exhibit.places import Lines, check_place, line, parse_place
 
 CODE = "code"
 EVIDENCE, DOUBT, FOCUS = "evidence", "doubt", "focus"
@@ -87,6 +87,17 @@ class Exhibit:
 
     def check(self, place: Lines) -> Lines:
         return check_place(self.content, place)
+
+    # a kind of exhibit has its own way to write a place: these three are all that need it
+    def parse(self, text: str) -> Lines:
+        """A place in this exhibit from its text (PlaceError: why not)."""
+        return self.check(parse_place(text))
+
+    def write(self, place: Lines) -> str:
+        return str(place)
+
+    def words(self, place: Lines) -> str:
+        return place.words
 
     def find(self, text: str) -> list[tuple[int, int, int]]:
         """Every time ``text`` is in the file, in either case: (line, first column, end)."""
