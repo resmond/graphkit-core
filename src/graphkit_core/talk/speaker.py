@@ -9,8 +9,8 @@ For each line, from the first voice on:
   comment or code. The check is made where the request is (``_request``), the only place there is;
 - a voice that is missing, over its limit, too slow or fails is passed over too.
 
-``note`` says which voice speaks, and why not the first. What a slow voice is still making is kept
-for the next time.
+``note`` says which voice speaks, and ``because`` why not the first. What a slow voice is still
+making is kept for the next time.
 
 Recordings are made on threads; their end is looked for with the host's timer (``after``), so every
 call from here is made on the window's thread.
@@ -79,7 +79,7 @@ class Speaker:
         self.picked = ""  # the person's choice of who goes first; "": as in the settings
         self.pace = 1.0
         self.state = QUIET
-        self.note = ""
+        self.note = self.because = ""
         self.changed: Callable[[], None] = lambda: None
         self.after: Callable[[float, Callable[[], None]], Any] | None = None
         self.library: Recordings | None = None
@@ -101,7 +101,7 @@ class Speaker:
         """From the settings. This computer's voice is always there, and always the last."""
         self.voices = {n: v for n, v in voices.items() if n != COMPUTER}
         self.order = tuple(n for n in order if n in self.voices)
-        self.note = ""
+        self.note = self.because = ""
 
     # ---- who ---------------------------------------------------------------------------------
     def title(self, name: str) -> str:
@@ -209,7 +209,7 @@ class Speaker:
             job.skipped.append((self.title(name), why))
         self._job, self.state = None, QUIET
         alone = len(job.skipped) == 1
-        self.note = ""
+        self.note = self.because = ""
         job.done(job.skipped[0][1] if alone else "; ".join(f"{t} {w}" for t, w in job.skipped))
 
     def _ended(self, job: _Job, name: str, problem: str) -> None:
@@ -224,8 +224,7 @@ class Speaker:
     def _sounds(self, job: _Job, name: str, log_name: str, settings: Mapping[str, Any]) -> None:
         job.by, self.state = name, SOUNDING
         self.note = self.title(name) if self.voices else ""
-        if job.skipped:
-            self.note += ". " + ", ".join(f"{title} {why}" for title, why in job.skipped)
+        self.because = ", ".join(f"{title} {why}" for title, why in job.skipped)
         job.began(name, log_name, settings)
         self.changed()
 
@@ -243,18 +242,20 @@ class Speaker:
 
     # ---- a voice of the settings -----------------------------------------------------------------
     def _made(self, job: _Job, voice: VoiceConfig) -> str:
+        if self._can_play() and (path := self._recorded(voice, job.line)) is not None:
+            self._play(job, voice, path)
+            return ""
+        if why := voice.missing():
+            return why
         if self.player is None or self.library is None:
             return "cannot be played here"
         if why := self.player.available():
             return f"cannot be played: {why}"
-        if (path := self._recorded(voice, job.line)) is not None:
-            self._play(job, voice, path)
-            return ""
         doing, why = self._request(voice, job.line)
         if doing is None:
             return why
         self.state = MAKING
-        self.note = f"{voice.title} is being asked"
+        self.note = f"asking {voice.title}"
         limit = time.monotonic() + voice.slow_after
 
         def look() -> None:
@@ -279,7 +280,7 @@ class Speaker:
         low, high = PACES
         pace = min(max(self.pace, low), high)
         if note := self.player.note(pace):
-            self.note += f", {note}"
+            self.because = ", ".join(x for x in (self.because, note) if x)
         self.player.play(path, pace, lambda problem="": self._ended(job, voice.name, problem))
 
     def _recorded(self, voice: VoiceConfig, line: Line) -> Path | None:

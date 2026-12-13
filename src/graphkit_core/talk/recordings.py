@@ -25,7 +25,7 @@ import json
 import os
 import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +56,25 @@ class Recording:
     paid: bool
     made: str
     seconds: float
+
+
+@dataclass(frozen=True)
+class VoiceUse:
+    """What one voice was sent and has made."""
+
+    name: str
+    voice: VoiceConfig | None
+    sent: dict[str, int]  # characters by month, this month first
+    limit: int
+    recordings: int
+    why: str  # it does not speak now
+
+
+def last_months(count: int = 3) -> list[str]:
+    """``2026-12``, ``2026-11``...: this month first."""
+    year, month = (int(x) for x in month_now().split("-"))
+    at = year * 12 + month - 1
+    return [f"{(at - i) // 12:04d}-{(at - i) % 12 + 1:02d}" for i in range(count)]
 
 
 class _Lines:
@@ -165,6 +184,23 @@ class Recordings:
             if not kept and (voice.paid or voice.monthly_characters):
                 return "was not asked: the count of characters cannot be written"
         return ""
+
+    def use(self, voices: Mapping[str, VoiceConfig], order: Sequence[str]) -> list[VoiceUse]:
+        """For the person: every voice of the settings, and one that was sent something before."""
+        sent, kept = self.sent(), self.all().values()
+        names = list(dict.fromkeys([*order, *voices, *(v for by in sent.values() for v in by)]))
+        months = last_months()
+        out = []
+        for name in names:
+            voice = voices.get(name)
+            limit = voice.monthly_characters if voice is not None else 0
+            used = {m: sent.get(m, {}).get(name, 0) for m in months}
+            why = "no longer in the settings" if voice is None else voice.missing()
+            if not why and limit and used[months[0]] >= limit:
+                why = "is over its limit for this month"
+            count = sum(r.voice == name and r.path.is_file() for r in kept)
+            out.append(VoiceUse(name, voice, used, limit, count, why))
+        return out
 
     # ---- changes ---------------------------------------------------------------------------
     def add(

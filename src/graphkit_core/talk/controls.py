@@ -63,7 +63,8 @@ class Row:
     choice: str = OFF
     activity: str = IDLE
     why: str = ""  # why it is not ready
-    note: str = ""  # which voice speaks, and why not the first
+    note: str = ""  # which voice speaks
+    because: str = ""  # why not the first one
 
     @property
     def ready(self) -> bool:
@@ -73,7 +74,7 @@ class Row:
     def status(self) -> str:
         """Whether it is ready, in words for the person."""
         if self.ready:
-            return self.note or "ready"
+            return ". ".join(x for x in (self.note or "ready", self.because) if x)
         return self.why if self.why in (NO_VOICE, NO_RECOGNISER) else f"not connected: {self.why}"
 
     def describe(self) -> dict[str, Any]:
@@ -199,7 +200,7 @@ class Talk:
             why = self.speaker.available() or self._voice_problem
             making = self.speaker.state == MAKING
             activity = IDLE if self._reading is None else WORKING if making else TALKING
-            return Row(name, choice, activity, why, self.speaker.note)
+            return Row(name, choice, activity, why, self.speaker.note, self.speaker.because)
         if name == LISTENING:
             why = NO_RECOGNISER if self.recogniser is None else self.recogniser.available()
             return Row(name, choice, self._hearing, why or self._ears_problem)
@@ -263,7 +264,7 @@ class Talk:
 
     def set_voice(self, name: str) -> None:
         """The person's pick of who speaks first, from the next line on."""
-        self.speaker.picked, self.speaker.note = name, ""
+        self.speaker.picked, self.speaker.note, self.speaker.because = name, "", ""
         self._voice_problem = ""
         self._changed()
 
@@ -453,7 +454,8 @@ class Talk:
                 return
             self._reading = None
             if reading.again:  # only this voice cannot; the others still may
-                self.speaker.note = f"{self.speaker.title(reading.again)} {problem}"
+                self.speaker.note = ""
+                self.speaker.because = f"{self.speaker.title(reading.again)} {problem}"
             else:
                 self._voice_problem = problem
                 if self._callout is not None:

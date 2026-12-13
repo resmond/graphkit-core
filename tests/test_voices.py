@@ -343,6 +343,21 @@ def test_the_monthly_limit_stops_requests_not_recordings(studio):
     assert len(s.player.played) == 2
 
 
+def test_what_each_voice_used_is_told_by_month(studio, monkeypatch):
+    s = studio
+    monkeypatch.setattr("graphkit_core.talk.recordings.month_now", lambda: "2027-01")
+    found = read_voices({"n": s.narrator(monthly_characters=5), "odd": {}})
+    (s.folder / "speech").mkdir()
+    (s.folder / "speech/sent.jsonl").write_text(
+        '{"time": "2027-01-03T10:00:00+00:00", "voice": "n", "characters": 6}\n'
+        '{"time": "2026-12-31T10:00:00+00:00", "voice": "n", "characters": 2}\n'
+        '{"time": "2026-12-31T10:00:00+00:00", "voice": "old", "characters": 3}\n'
+    )
+    n, odd, old = s.library.use(found, ["n"])
+    assert n.sent == {"2027-01": 6, "2026-12": 2, "2026-11": 0} and "over its limit" in n.why
+    assert "not set up" in odd.why and old.why == "no longer in the settings"
+
+
 def test_characters_are_counted_before_they_are_sent_also_when_it_fails(studio):
     s = studio
     s.voices(narrator=s.narrator())
