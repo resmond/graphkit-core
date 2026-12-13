@@ -335,6 +335,7 @@ def test_the_pages_say_what_the_lens_and_the_member_are(tmp_path):
     assert r"App::add\_one" in page and "another revision" in page
     assert "| Mutates | **links** (the model said: objects) |" in page
     assert "corrected by Ada" in page and "<b>" not in page
-    assert r"- src/App/Document\.cpp:2" in page
+    assert r"- [src/App/Document\.cpp:2](ev:lines:2)" in page  # opens the code there
+    assert "Its own confidence" in page and "### Doubt" not in page
     assert "100% counting" in lens_page("M", "", 2, res)
     assert "in all of them" in combined_page(["A", "B"], 1, "all")
