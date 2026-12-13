@@ -101,6 +101,20 @@ class Checkouts:
             return f"DIFFERENT in the graph's revision, {there}"
         return f"the file is not in the graph's revision, {there}"
 
+    def working_note(self, exhibit: Exhibit) -> str:
+        """What to know before opening the working copy ("": it has the same lines)."""
+        git = self.of(exhibit.origin.project)
+        seen = compare(exhibit, git.working(exhibit.origin.file) if git else None)
+        if seen.state == CHANGED:
+            return "The working copy, which VS Code opens, is DIFFERENT in these lines."
+        if seen.state == MOVED:
+            way = "down" if seen.by > 0 else "up"
+            return (
+                "The working copy, which VS Code opens, has the same lines, "
+                f"{abs(seen.by)} further {way}."
+            )
+        return ""
+
 
 @dataclass(frozen=True)
 class EditorStep:

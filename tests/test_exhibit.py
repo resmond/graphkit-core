@@ -443,3 +443,32 @@ def test_effects_and_names_of_the_tools(desk):
         "exhibit_close": "view",
     }
     assert not any(w in s.description.lower() for s in specs for w in ("verdict", "accept"))
+
+
+def test_finding_text_ignores_case_and_takes_no_patterns():
+    assert ex().find("TOUCHED") == [(7, 8, 15), (9, 8, 15), (11, 11, 18)]
+    assert ex().find("t*") == [] and ex().find("") == []
+
+
+def test_the_note_on_the_working_copy(repo):
+    from dataclasses import replace
+
+    root, first, second, third = repo
+    files = Checkouts({"demo": root})
+    assert files.working_note(files.open(replace(ORIGIN, revision=third))) == ""
+    assert "DIFFERENT" in files.working_note(files.open(replace(ORIGIN, revision=first)))
+    (root / "src" / "count.cpp").write_text("\n".join(["//", "//", *CODE]))  # read again each time
+    assert "2 further down" in files.working_note(files.open(replace(ORIGIN, revision=first)))
+
+
+def test_a_note_is_broken_for_the_room_there_is():
+    note = Note(5, "x", "head", "one two three four five six seven eight nine ten")
+    assert "one two three four<br/>" in code_page(ex(), notes=[note], note_width=22)
+    assert "nine ten</span>" in code_page(ex(), notes=[note])
+
+
+def test_lines_are_counted_as_git_counts_them(repo):
+    root, *_ = repo
+    (root / "src" / "odd.cpp").write_bytes(b"a\r\nb\x0cc\r\n\xe2\x80\xa8d\n")
+    e = Checkouts({"demo": root}).open(Origin("src/odd.cpp", 3, 3, project="demo"))
+    assert e.content == ["a", "b\x0cc", " d"] and e.code(Lines(3, 3)) == " d"

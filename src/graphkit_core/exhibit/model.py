@@ -11,6 +11,7 @@ a long file at once.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
@@ -86,6 +87,17 @@ class Exhibit:
 
     def check(self, place: Lines) -> Lines:
         return check_place(self.content, place)
+
+    def find(self, text: str) -> list[tuple[int, int, int]]:
+        """Every time ``text`` is in the file, in either case: (line, first column, end)."""
+        if not text:
+            return []
+        wanted = re.compile(re.escape(text), re.IGNORECASE)
+        return [
+            (n, m.start(), m.end())
+            for n, line in enumerate(self.content, 1)
+            for m in wanted.finditer(line)
+        ]
 
     # ---- which part is shown -------------------------------------------------------------
     @property

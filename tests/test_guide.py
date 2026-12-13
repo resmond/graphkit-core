@@ -387,3 +387,9 @@ def test_an_agent_sees_the_three_rows_and_has_no_tool_to_change_them(guide, voic
         assert not {"speaking", "listening", "selecting", "choice"} & set(
             spec.schema["properties"]
         ), spec.name
+
+
+def test_an_agent_is_told_when_the_person_scrolled_its_target_away(guide, shown):
+    shown.all["code:lines=12"] = Target("code:lines=12", "line 12 of f", "line", away=True)
+    out, error = result(guide.point("code:lines=12", "here"))
+    assert not error and out["in_view"] is False and "scrolled" in out["note"]

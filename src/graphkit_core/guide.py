@@ -72,6 +72,7 @@ class Target:
     enabled: bool = True
     checked: bool | None = None  # a button that stays down, a check box: its state
     note: str = ""
+    away: bool = False  # on a page that shows another part now (the person scrolled on)
 
     def describe(self) -> dict[str, Any]:
         out: dict[str, Any] = {"target": self.name, "title": self.title, "kind": self.kind}
@@ -182,6 +183,9 @@ class Guide:
         def arrived() -> dict[str, Any]:
             if words:
                 self._say(words, target, (), False, None, aloud)
+            now = self.display.target(target)
+            if now is not None and now.away:
+                return {"at": target, "in_view": False, "note": "the person scrolled elsewhere"}
             return {"at": target}
 
         return self._go(target, arrived)
@@ -486,7 +490,11 @@ def _spoken(value: str) -> str:
 
 
 # ---- the tools -----------------------------------------------------------------------------
-_TARGET = {"type": "string", "description": "A target's name, from guide_targets."}
+_TARGET = {
+    "type": "string",
+    "description": "A target's name, from guide_targets. In an open exhibit: code:lines=12, "
+    "code:lines=12-15 or code:lines=12;text=word.",
+}
 _SPOKEN = {
     "type": "string",
     "description": "What to say aloud instead of the text as shown, when the person has Speaking "

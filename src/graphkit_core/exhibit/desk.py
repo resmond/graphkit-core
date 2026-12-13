@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any, Protocol
 
 from graphkit_core.exhibit.comments import (
@@ -233,11 +234,19 @@ class Desk:
         return notes, ", ".join(said)
 
 
+def _day(at: str) -> str:
+    """The day of a stored time (UTC) where the person is."""
+    try:
+        return datetime.fromisoformat(at).astimezone().date().isoformat()
+    except ValueError:
+        return at[:10]
+
+
 def _note(p: Placed, line: int) -> Note:
     c = p.comment
-    head = f"{NAMES.get(c.purpose, c.purpose)} by {c.author}, {c.at[:10]}: {c.state}"
+    head = f"{NAMES.get(c.purpose, c.purpose)} by {c.author}, {_day(c.at)}: {c.state}"
     if c.edited:
-        head += f", edited {c.edited[:10]}"
+        head += f", edited {_day(c.edited)}"
     if c.reason:
         head += f" ({c.reason})"
     if p.found.place is None:
@@ -254,7 +263,7 @@ def _note(p: Placed, line: int) -> Note:
         acts = [("answer", "Answer"), *edit, ("resolved", "Resolve"), ("dropped", "Drop")]
     else:
         acts = [(OPEN, "Open again")]
-    replies = [(f"{r.author}, {r.at[:10]}:", r.text) for r in c.replies]
+    replies = [(f"{r.author}, {_day(r.at)}:", r.text) for r in c.replies]
     return Note(line, c.id, head, text, acts, replies)
 
 

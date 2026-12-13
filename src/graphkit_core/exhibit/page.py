@@ -17,6 +17,7 @@ sheets to fetch; see qt-graphkit's ``docs/rendered-pages.md`` for what such a wi
 from __future__ import annotations
 
 import html
+import textwrap
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from graphkit_core.node_text import language_of
 
 MARGIN = 4  # characters left of the line numbers: the pointer's
 GAP = 2  # characters between the number and the code
+NOTE_WIDTH = 88  # characters: a note's lines are broken here, as the page does not wrap code
 WHOLE = 8000  # a file up to this many lines is coloured from its start, so a comment or a string
 # that opened above the part shown is known; of a longer one only the part shown is read
 
@@ -169,8 +171,11 @@ def code_column(exhibit: Exhibit) -> int:
     return MARGIN + number_width(exhibit) + GAP
 
 
-def code_page(exhibit: Exhibit, dark: bool = False, notes: Iterable[Note] = ()) -> str:
-    """The shown part as one HTML document."""
+def code_page(
+    exhibit: Exhibit, dark: bool = False, notes: Iterable[Note] = (), note_width: int = NOTE_WIDTH
+) -> str:
+    """The shown part as one HTML document. ``note_width``: the characters there is room for."""
+    note_width = max(note_width, 20)
     c = colours(dark)
     by_line: dict[int, list[Note]] = {}
     for note in notes:
@@ -188,25 +193,31 @@ def code_page(exhibit: Exhibit, dark: bool = False, notes: Iterable[Note] = ()) 
             paragraph(0, f'{indent}<a href="ev:more:{way}" {link}>Show more {way} ({lines})</a>')
 
     def note(n: Note) -> None:
-        wrap = (
-            f"white-space:pre-wrap;margin:3px 12px 3px 0;margin-left:{len(indent)}em;"
-            f"background-color:{c.note_back};"
-        )
-        acts = "   ".join(
-            f'<a href="{event_url("note", n.id, a)}" {link}>{html.escape(label)}</a>'
-            for a, label in n.actions
-        )
-        rows = [f"<b>{html.escape(visible(n.head))}</b>"]
-        rows += [html.escape(visible(t)) for t in n.text.splitlines()]
-        for who, said in n.replies:
-            rows.append(f"<b>{html.escape(visible(who))}</b>")
-            rows += [html.escape(visible(t)) for t in said.splitlines()]
-        if acts:
-            rows.append(acts)
-        body = "<br/>".join(rows)
-        out.append(
-            f'<p style="{wrap}-qt-user-state:{-n.line if n.line else 0}">'
-            f'<span style="color:{c.note_text}">{body}</span></p>'
+        def said(text: str, bold: bool = False) -> None:
+            for part in visible(text).splitlines() or [""]:
+                for row in textwrap.wrap(part, note_width, replace_whitespace=False) or [""]:
+                    rows.append(f"<b>{html.escape(row)}</b>" if bold else html.escape(row))
+
+        rows: list[str] = []
+        said(n.head, bold=True)
+        for text in n.text.splitlines():
+            said(text)
+        for who, text in n.replies:
+            said(who, bold=True)
+            for part in text.splitlines():
+                said(part)
+        if n.actions:
+            rows.append(
+                "   ".join(
+                    f'<a href="{event_url("note", n.id, a)}" {link}>{html.escape(label)}</a>'
+                    for a, label in n.actions
+                )
+            )
+        body = "<br/>".join(f"{indent}{row}" for row in rows)
+        paragraph(
+            -n.line,
+            f'<span style="color:{c.note_text}">{body}</span>',
+            f"background-color:{c.note_back};",
         )
 
     for n in by_line.get(0, ()):
