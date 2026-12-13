@@ -1,19 +1,25 @@
 """Words that do something when they are said by themselves (qt-graphkit D52, no Qt).
 
 A trigger counts only as a whole **stretch**, between two pauses, and nothing else in it: "Go." is
-one, "Go back to the evidence" is none. Capitals and punctuation do not matter. ``KINDS`` is the
+one, "Go back to the evidence" is none. Capitals and punctuation do not matter. After a short pause
+the recogniser may put the word into the stretch before it, as a sentence of its own ("Tell me about
+Part. Go."): that counts too, but a comma before it, or nothing, does not. ``KINDS`` is the
 table: what each does, its phrase at first, and that it is off until the person turns it on. No
 tool changes one. A verdict is never given by one.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 SEND = "send"
 LONGEST, MOST_WORDS = 30, 3
+_LAST = re.compile(
+    r"(.*[^\s.][.!?][\"')\]”’»]*)\s+([^.!?]+)[.!?…\s]*", re.S
+)  # "..." ends no sentence
 
 
 def bare(text: str) -> str:
@@ -43,6 +49,15 @@ class Triggers:
         """The name of the trigger that a whole stretch is, if it is on."""
         said = bare(stretch)
         return next((t.name for t in self._all.values() if t.on and bare(t.phrase) == said), "")
+
+    def ending(self, stretch: str) -> tuple[str, str, str]:
+        """The trigger that is the last sentence of a finished stretch, what was said before it and
+        the words of the trigger; empty if there is none."""
+        if found := _LAST.fullmatch(stretch):
+            before, last = found.groups()
+            if name := self.match(last):
+                return name, before.strip(), last
+        return "", "", ""
 
     def set(self, name: str, on: bool | None = None, phrase: str | None = None) -> bool:
         """Whether the phrase will do; if not, nothing changes."""

@@ -367,6 +367,50 @@ def test_the_word_in_a_sentence_sends_nothing(make, voiced):
     assert voiced.line.text == "Go back to the evidence. Where should this go? Go, go."
 
 
+@pytest.mark.parametrize(
+    "said, sent",
+    [
+        ("Tell me about PARC. Go.", "Tell me about PARC."),
+        ("Why does it use a macro? Go!", "Why does it use a macro?"),
+        ('He said "stop." Go', 'He said "stop."'),
+        ("Ready. Set. Go.", "Ready. Set."),
+    ],
+)
+def test_the_word_as_the_last_sentence_of_a_finished_stretch(make, voiced, said, sent):
+    """After a short pause the recogniser writes both in one."""
+    for look in (said, f"{said} x", f"{said} x"):  # these may still change: nothing is sent
+        voiced._words(look, False)
+    assert not make.sent
+    voiced._words(said, True)
+    assert make.sent == [sent] and not voiced.line.shown
+    assert json.loads(make.log.read_text())["heard"] == sent
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Tell me where it should go.",
+        "Where should this go?",
+        "Ready, set, go.",
+        "Go. Back to the evidence.",
+        "Tell me about Part go.",
+        "I would like to... go.",
+        "It is done. Go on.",
+    ],
+)
+def test_the_word_at_the_end_of_a_sentence_sends_nothing(make, voiced, said):
+    voiced._words(said, True)
+    assert not make.sent and voiced.line.text == said
+
+
+def test_the_last_sentence_after_an_edit_is_not_sent_either(make, voiced):
+    voiced._words("Show the second won please", False)
+    voiced.edited("Show the 2nd")
+    voiced._words("Show the second won please. Go.", True)
+    assert not make.sent and voiced.says == "You changed the line: press Go"
+    assert "Go" not in voiced.line.text
+
+
 def test_off_at_first_and_with_an_empty_line_it_does_nothing(make, voiced):
     assert not make().talk.triggers["send"].on
     voiced._words("Go.", True)

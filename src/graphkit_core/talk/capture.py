@@ -83,6 +83,13 @@ class Line:
         self._take(words[after_taken(self._taken, words) :])
         self.tail, self.held, self._taken, self._look = "", "", [], []
 
+    def without(self, last: str) -> None:
+        """The words at the end were no part of the text."""
+        words = last.split()
+        if [_bare(w) for w in self.text.split()[-len(words) :]] == [_bare(w) for w in words]:
+            parts = self.text.rstrip().rsplit(None, len(words))
+            self.text = parts[0] if len(parts) > len(words) else ""
+
     def not_meant(self) -> None:
         """The stretch is over, and it was no part of the text."""
         said = " ".join(self._taken)
@@ -184,6 +191,14 @@ class Capture:
     # ---- the words ---------------------------------------------------------------------------
     def _words(self, text: str, whole: bool) -> None:
         if whole and self.talk.triggers.match(text) == SEND:
+            self.line.not_meant()
+            self._spoken_go()
+            return
+        name, before, last = self.talk.triggers.ending(text) if whole else ("", "", "")
+        if name == SEND:
+            self.line.ended(text)
+            self.line.without(last)
+            self._heard.append(before)
             self._spoken_go()
             return
         if whole:
@@ -207,7 +222,6 @@ class Capture:
 
     def _spoken_go(self) -> None:
         """All that was said before it is in the line already, so nothing is waited for."""
-        self.line.not_meant()
         if self.line.shown.strip() and not self._going:
             if self._touched:
                 self._say(CHANGED)
