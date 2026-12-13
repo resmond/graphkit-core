@@ -305,8 +305,8 @@ def review_plan(
 
     ``strips``: the open panels of these two, with the size of each one's strip. ``code``: the sizes
     that show 60 characters by 12 lines (``part``), 100 by 25 (``full``) and as much as is of use
-    (``wish``). ``lenses``: the least size in which the Lenses panel works. Without the ``graph`` (it is off
-    stage, D47) the two share the whole window, and what is left over is the code's."""
+    (``wish``). ``lenses``: the least size in which the Lenses panel works. Without the ``graph``
+    (it is off stage, D47) the two share the whole window, and what is left over is the code's."""
     panels: dict[str, Sequence[Form]] = {}
     if "lenses" in strips:
         size = strips["lenses"]

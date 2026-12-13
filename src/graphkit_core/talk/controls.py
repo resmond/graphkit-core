@@ -209,6 +209,23 @@ class Talk:
     def rows(self) -> list[Row]:
         return [self.row(name) for name in ROWS]
 
+    def short(self) -> list[tuple[str, str]]:
+        """What is on, in a few words, for a panel that rests (D48): (activity, words) each.
+        Speaking and Listening always; Selecting only while a click would mark something."""
+        out = []
+        for row in self.rows():
+            if row.name == SELECTING and row.choice == OFF:
+                continue
+            title, says = row.name.capitalize(), row.choice
+            if row.activity == TALKING:
+                says = f"now, {row.note}" if row.note else "now"
+            elif row.activity != IDLE:
+                says = row.activity
+            elif row.choice != OFF and not row.ready:
+                says = "on, not ready"
+            out.append((row.activity, f"{title} {says}"))
+        return out
+
     def describe(self) -> dict[str, Any]:
         """For an agent, which can read this and change none of it."""
         out = {r.name: r.describe() for r in self.rows()}

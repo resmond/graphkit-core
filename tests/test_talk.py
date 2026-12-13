@@ -85,6 +85,16 @@ def now(talk, name):
     return row.choice, row.activity
 
 
+def test_a_few_words_say_what_is_on(talk):
+    assert talk.short() == [("idle", "Speaking off"), ("idle", "Listening off")]
+    talk.choose("speaking", "on")
+    talk.choose("selecting", "once")
+    talk.callout("Hello.")
+    first, *_, last = talk.short()
+    assert first[0] == "talking" and first[1].startswith("Speaking now")
+    assert last == ("idle", "Selecting once")
+
+
 # ---- speaking -----------------------------------------------------------------------------
 def test_everything_is_off_at_first_and_off_is_silent(talk, voice):
     talk.callout("Hello.")
