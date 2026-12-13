@@ -43,6 +43,7 @@ GROUP = "guide"
 IDLE, OFFERED, DRIVING, PAUSED, STOPPED = "idle", "offered", "driving", "paused", "stopped"
 REVIEW = "review."  # the targets of a review begin with it
 AWAY = {"order": None, "step": None, "note": "the review is not in view"}
+AN_AGENT = "An agent"
 START, NOT_NOW, NEXT = "Start", "Not now", "Next"
 WAIT_SECONDS, MAX_WAIT_SECONDS = 25, 300  # unsaid: within a client's own 30 s limit
 IDLE_SECONDS = 600.0
@@ -132,6 +133,7 @@ class Guide:
         self.talk = Talk()  # a host gives it a voice
         self.state = IDLE
         self.title = ""
+        self.by = AN_AGENT  # who leads, as the person reads it
         self.last_answer: dict[str, Any] | None = None  # kept until the next question
         self._before_offer = IDLE
         self._open = False  # a question is on the screen
@@ -192,6 +194,7 @@ class Guide:
         spoken: str = "",
         wait: float = WAIT_SECONDS,
         spoken_more: str = "",
+        by: str = "",
     ) -> Later:
         title = _text(title, MAX_TITLE, "title")
         aloud = _spoken(spoken, spoken_more)
@@ -199,9 +202,9 @@ class Guide:
             raise GuideError(f"already guiding ({self.title}): guide_stop ends it")
         if self.state == OFFERED:
             raise GuideError("already asked: guide_answer waits for the person")
-        self._before_offer, self.title = self.state, title
+        self._before_offer, self.title, self.by = self.state, title, by or AN_AGENT
         self._set(OFFERED)
-        text = f"An agent would like to show you: {title}"
+        text = f"{self.by} would like to show you: {title}"
         if why.strip():
             text += "\n\n" + _text(why, MAX_TEXT, "why")
         self._question(text, None, (START, NOT_NOW), False, aloud)

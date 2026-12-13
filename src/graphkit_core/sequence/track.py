@@ -96,6 +96,7 @@ class Notes:
     waits: str = ""  # what has to happen for this step to be done
     came: str = ""  # what did happen
     problem: str = ""
+    over: bool = False  # it has ended
 
 
 class Track:

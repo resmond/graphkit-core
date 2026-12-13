@@ -107,6 +107,7 @@ def test_presented_step_by_step(window, guide):
     assert run.notes().title == "Show it" and run.strip().can_next
     run.next()
     assert guide.state == "offered" and "main window" in run.notes().waits
+    assert window.said[-1][0].startswith("A script would like")
     assert "A short tour." in window.said[-1][0] and not run.strip().can_next
     run.next()  # only the person's Start, in their window, lets it begin
     assert guide.state == "offered" and not window.pressed
@@ -123,6 +124,7 @@ def test_presented_step_by_step(window, guide):
     assert states(run) == [DONE, DONE, AHEAD, NOW] and run.strip().next_says == "Finish"
     run.next()
     assert guide.state == IDLE and run.ended == "Finished" and not run.results
+    assert states(run) == [DONE, DONE, AHEAD, DONE]  # Next was all the last one waited for
     run.start()
     assert not run.ended and states(run) == [AHEAD] * 4
 

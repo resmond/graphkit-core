@@ -37,7 +37,7 @@ from graphkit_core.sequence.model import (
     Mark,
     Strip,
 )
-from graphkit_core.sequence.script import PRESS, VERDICT, Expect, Script, ScriptStep
+from graphkit_core.sequence.script import NEXT, PRESS, VERDICT, Expect, Script, ScriptStep
 from graphkit_core.sequence.track import START, Cursor, Notes, Piece, Track
 from graphkit_core.tools import Later
 
@@ -116,10 +116,14 @@ class ScriptRun(Track):
             return
         if not self.running:
             self.go(self.cursor.next or self.cursor.steps[0])
-        elif self.cursor.next is None:
-            self.finish()
         elif self.guide.state != OFFERED:
-            self.go(self.cursor.next)
+            at = self.cursor.at
+            if at and self.guide.asking and self.script.step(at).wait == NEXT:
+                self.done.add(at)  # it was shown, and this is the Next it waits for
+            if self.cursor.next is None:
+                self.finish()
+            else:
+                self.go(self.cursor.next)
 
     def finish(self, how: str = "Finished") -> None:
         self._turn += 1
@@ -148,7 +152,7 @@ class ScriptRun(Track):
         self._to = step
         s = self.script
         try:
-            later = self.guide.start(s.title, s.about, s.spoken, MAX_WAIT_SECONDS)
+            later = self.guide.start(s.title, s.about, s.spoken, MAX_WAIT_SECONDS, by="A script")
         except GuideError as exc:
             self.problem = f"It cannot start: {exc}"
             self.cursor.tell("step")
@@ -180,7 +184,9 @@ class ScriptRun(Track):
             self._press(step, step.press)
 
     def _press(self, step: ScriptStep, left: tuple[str, ...]) -> None:
-        """Get to where the step points: what the guide may press."""
+        """Get to where the step points: what the guide may press, and is not on already."""
+        while left and (t := self.guide.display.target(left[0])) is not None and t.checked:
+            left = left[1:]
         if not left:
             self._ask(step)
             return
@@ -331,11 +337,13 @@ class ScriptRun(Track):
             lanes=LANES,
             can_previous=bool(self.cursor.at) and not self.ended,
             can_next=not self.ended and self.guide.state != OFFERED,
-            next_says="Finish" if last else "Next",
+            next_says="Finish" if last else "Next" if self.running or self.ended else "Begin",
         )
 
     def notes(self) -> Notes:
         at = self.cursor.at
+        if self.ended:
+            return Notes(self.ended, tuple(self._outcome()), problem=self.problem, over=True)
         if not at:
             offered = self.running and self.guide.state == OFFERED
             return Notes(
@@ -361,9 +369,20 @@ class ScriptRun(Track):
             tuple(p for p in (Piece(step.text), Piece(step.question, "The question")) if p.text),
             after.title if after else "",
             (after.spoken or after.text) if after else "",
-            "" if self.ended else waits,
+            waits,
             problem=self.problem,
         )
+
+    def _outcome(self) -> list[Piece]:
+        if self.person is None:
+            left = [s.title for s in self.script.steps if s.name not in self.done]
+            return [Piece(", ".join(left), "Not done")] if left else []
+        failed = [
+            Piece(self.results[s.name].why, f"{s.title}: failed")
+            for s in self.script.steps
+            if s.name in self.results and self.results[s.name].state == FAILED
+        ]
+        return failed or [Piece("Each step that was checked did what the script expects of it.")]
 
     def report(self) -> list[str]:
         """A test's results, a line each."""

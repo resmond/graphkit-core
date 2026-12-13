@@ -53,6 +53,7 @@ class ReviewTrack(Track):
             w.at,
             start="Introduction",
             end=self.verdict or "Verdict given",
+            reached=bool(self.verdict),
             about=w.order.capitalize(),
             can_previous=w.previous is not None,
             can_next=w.next is not None,

@@ -42,6 +42,7 @@ class Strip:
     start: str = "Start"
     end: str = "End"
     ended: str = ""  # how it ended, once it has
+    reached: bool = False  # what it is for has happened, though one may still go through it
     about: str = ""  # a word on this way through it
     lanes: tuple[tuple[str, str], ...] = ()  # (lane, its name), from the top
     axis: str = ORDER
