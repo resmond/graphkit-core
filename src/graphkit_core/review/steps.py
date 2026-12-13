@@ -12,9 +12,11 @@ the verdict, which says what has not been seen.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Iterable
 
-INTRO = ""  # before the first step
+from graphkit_core.sequence.track import START, Cursor
+
+INTRO = START  # before the first step
 CHANGE, REASON, EVIDENCE, DOUBT, VERDICT = "Change", "Reason", "Evidence", "Doubt", "Verdict"
 CHANGE_FIRST, REASONS_FIRST = "change first", "reasons first"
 ORDERS = {
@@ -27,48 +29,29 @@ ABOUT = {  # what each order is for, in the introduction
 }
 
 
-@dataclass
-class Walk:
-    """Where one review is."""
+class Walk(Cursor):
+    """Where one review is: a cursor whose steps can change their order."""
 
-    order: str = CHANGE_FIRST
-    at: str = INTRO
-    seen: list[str] = field(default_factory=list)  # in the order they were first seen
-
-    def __post_init__(self) -> None:
-        if self.order not in ORDERS:  # what was remembered may be from another version
-            self.order = CHANGE_FIRST
+    def __init__(
+        self, order: str = CHANGE_FIRST, at: str = INTRO, seen: Iterable[str] = ()
+    ) -> None:
+        super().__init__((), at, seen)
+        # what was remembered may be from another version
+        self.order = order if order in ORDERS else CHANGE_FIRST
 
     @property
     def steps(self) -> tuple[str, ...]:
         return ORDERS[self.order]
 
-    def go(self, step: str) -> None:
-        if step != INTRO and step not in self.steps:
-            raise ValueError(f"a step is one of {', '.join(self.steps)}, not {step!r}")
-        self.at = step
-        if step and step not in self.seen:
-            self.seen.append(step)
-
-    def set_order(self, order: str) -> None:
-        """The other order, on the same step."""
+    def set_order(self, order: str) -> bool:
+        """The other order, on the same step; whether it is another one."""
         if order not in ORDERS:
             raise ValueError(f"an order is one of {', '.join(ORDERS)}, not {order!r}")
+        if order == self.order:
+            return False
         self.order = order
-
-    @property
-    def number(self) -> int:
-        """Which step this is, from 1; 0 for the introduction."""
-        return self.steps.index(self.at) + 1 if self.at else 0
-
-    @property
-    def next(self) -> str | None:
-        return self.steps[self.number] if self.number < len(self.steps) else None
-
-    @property
-    def previous(self) -> str | None:
-        """The step before; the introduction before the first one."""
-        return None if not self.at else self.steps[self.number - 2] if self.number > 1 else INTRO
+        self.tell("order")
+        return True
 
     @property
     def not_seen(self) -> list[str]:

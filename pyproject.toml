@@ -232,6 +232,17 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "What a sequence is knows none of its users: no guide, no review (D49)"
+type = "forbidden"
+source_modules = ["graphkit_core.sequence.model", "graphkit_core.sequence.track"]
+forbidden_modules = [
+    "graphkit_core.guide",
+    "graphkit_core.review",
+    "graphkit_core.talk",
+    "graphkit_core.exhibit",
+]
+
+[[tool.importlinter.contracts]]
 name = "An exhibit is data: it knows no graph view, no lens and no transport (D41)"
 type = "forbidden"
 source_modules = ["graphkit_core.exhibit"]

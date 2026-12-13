@@ -144,6 +144,7 @@ class Guide:
         self._pressing = ""  # the target the open question waits to see pressed
         # where the person is in a review that is open (None: none is): a host says
         self.review: Callable[[], Mapping[str, Any] | None] = lambda: None
+        self.watchers: list[Callable[[], None]] = []  # called when ``state`` has changed
 
     # ---- the person ------------------------------------------------------------------------
     def person_acted(self) -> None:
@@ -318,6 +319,22 @@ class Guide:
             self._end(IDLE, "The guide ended.")
         return {"state": self.state, "was": was}
 
+    @property
+    def asking(self) -> bool:
+        """A question is on the screen."""
+        return self._open
+
+    def take_back(self) -> None:
+        """Whoever leads goes elsewhere (a person moved a guide script to another step): the open
+        question and the movement end without an answer. No tool does this."""
+        if self._open and self.state != OFFERED:
+            self._close_question()
+            self._tell({"taken_back": True}, keep=False)
+        self._halt("The guide went to another step.")
+        self.talk.callout_gone()
+        if self.state in (DRIVING, PAUSED):
+            self.display.settle("")
+
     def describe(self, within: str = "", limit: int = 100) -> dict[str, Any]:
         found = self.display.targets(within, limit + 1)
         out: dict[str, Any] = {"state": self.state}
@@ -376,6 +393,8 @@ class Guide:
         elif state != OFFERED:
             self.display.marker(state, self.title)
         self._touch()
+        for changed in list(self.watchers):
+            changed()
 
     def _touch(self) -> None:
         """Someone is here: the idle time starts again."""
@@ -447,6 +466,7 @@ class Guide:
         move, self._move = self._move, None
         if move is not None:
             self.display.halt()
+            self.talk.not_coming()
             move.resolve(why, error=True)
 
     def _question(

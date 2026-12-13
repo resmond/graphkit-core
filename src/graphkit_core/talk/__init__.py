@@ -30,6 +30,7 @@ from graphkit_core.talk.controls import (
     SUMMARY,
     TALKING,
     WORKING,
+    Aloud,
     Ears,
     Recogniser,
     Row,
@@ -46,6 +47,7 @@ from graphkit_core.talk.voices import COMPUTER, VoiceConfig, read_order, read_vo
 __all__ = [
     "ACTIVITIES",
     "ALL",
+    "Aloud",
     "CHOICES",
     "COMPUTER",
     "DETAILS",
