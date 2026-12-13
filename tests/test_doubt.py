@@ -6,15 +6,19 @@ import os
 
 import pytest
 
+from graphkit_core.exhibit import Checkouts, ExhibitError
 from graphkit_core.lens import (
     Results,
     Steps,
+    beside,
     doubt_page,
     doubts,
     evidence_lines,
+    first_evidence,
     member_page,
     most_doubtful,
     opinions,
+    result_exhibit,
 )
 from graphkit_core.lens.doubt import STATIC, maker_of, model_name
 
@@ -195,3 +199,35 @@ def test_the_steps_open_the_doubt_after_the_code():
     assert s.step == "code"  # seen before, the doubt folded again
     s.choose(None)
     assert not s.may_doubt
+
+
+def test_the_collections_beside_the_picked_one(make, tmp_path):
+    picked = make("picked", rec())
+    make("m2", rec(model="m2"))
+    (tmp_path / "runs" / "broken").mkdir()
+    (tmp_path / "runs" / "broken" / "records.jsonl").write_text("{not json\n")
+    (tmp_path / "runs" / "no-run").mkdir()
+    found, left_out = opinions(picked, beside(picked))
+    assert [o.name for o in found] == ["m2"] and left_out == []
+
+
+def test_an_answer_as_an_exhibit(make, tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.cpp").write_text("".join(f"line {n}\n" for n in range(1, 41)))
+    lines = ["src/a.cpp:14", "src/a.cpp:12-13", "src/a.cpp:30", "src/a.cpp:99", "src/b.cpp:3"]
+    here = rec(evidence=[*lines, "src/a.cpp:14"]) | {"line": 10, "end": 20}
+    here["provenance"] |= {"revision": "", "project": "demo"}
+    res = make("picked", here, rec("nowhere") | {"file": ""})
+    files = Checkouts({"demo": tmp_path})
+    ex = result_exhibit(res, "f", files)
+    assert (ex.title, ex.origin.uid, str(ex.origin.lines)) == ("N::f", "f", "lines=10-20")
+    assert [(str(s.place), s.role, s.why) for s in ex.shades] == [
+        ("lines=14", "evidence", ""),
+        ("lines=12-13", "evidence", ""),
+        ("lines=30", "evidence", "outside the function"),
+    ]
+    assert str(first_evidence(ex)) == "lines=12-13"
+    with pytest.raises(ExhibitError, match="does not say where"):
+        result_exhibit(res, "nowhere", files)
+    with pytest.raises(ExhibitError, match="no checkout"):
+        result_exhibit(res, "f", Checkouts({}))

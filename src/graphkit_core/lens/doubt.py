@@ -22,7 +22,14 @@ from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import Any
 
-from graphkit_core.lens.results import RECORDS, Result, Results, same_revision
+from graphkit_core.lens.results import (
+    RECORDS,
+    Result,
+    Results,
+    ResultsError,
+    runs_in,
+    same_revision,
+)
 
 PROSE = ("summary", "evidence", "confidence")  # not compared: words, places, self-judgement
 STATIC = "static analysis"
@@ -119,6 +126,18 @@ def opinions(picked: Results, others: Iterable[Results]) -> tuple[list[Opinion],
         maker, best = max(same or several, key=lambda run: _age(run[1]))
         found.append(Opinion(maker, best))
     return sorted(found, key=lambda o: (o.key == STATIC, o.name.lower())), sorted(unknown)
+
+
+def beside(picked: Results) -> list[Results]:
+    """The results collections in the picked one's own folder; one that cannot be read is none."""
+    out = []
+    for run in runs_in([picked.run_dir.parent]):
+        if run.resolve() != picked.run_dir.resolve():
+            try:
+                out.append(Results(run))
+            except (ResultsError, OSError, ValueError):
+                continue
+    return out
 
 
 def _jobs(results: Results) -> set[str]:

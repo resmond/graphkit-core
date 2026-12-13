@@ -472,3 +472,23 @@ def test_lines_are_counted_as_git_counts_them(repo):
     (root / "src" / "odd.cpp").write_bytes(b"a\r\nb\x0cc\r\n\xe2\x80\xa8d\n")
     e = Checkouts({"demo": root}).open(Origin("src/odd.cpp", 3, 3, project="demo"))
     assert e.content == ["a", "b\x0cc", " d"] and e.code(Lines(3, 3)) == " d"
+
+
+def test_a_graph_node_as_an_origin_and_by_name():
+    from graphkit_core.exhibit.sources import node_named, node_origin
+    from graphkit_core.model import Node
+    from graphkit_core.node_text import SourceRange
+
+    a = Node("Function:u1", "Function", "run", {"uid": "u1", "qname": "A::run"})
+    b = Node("Function:u2", "Function", "run", {"uid": "u2", "qname": "B::run"})
+    c = Node("c", "File", "c.cpp")
+    made = node_origin(a, SourceRange("demo", "a.cpp", 3, 9, "v1"))
+    assert (made.title, made.uid, made.revision, made.last) == ("A::run", "u1", "v1", 9)
+    assert node_origin(c, SourceRange("demo", "c.cpp", 1, 0, "")).uid == "c"
+    nodes = [a, b, c]
+    assert node_named(nodes, "Function:u2") is b and node_named(nodes, "u1") is a
+    assert node_named(nodes, "B::run") is b and node_named(nodes, "c.cpp") is c
+    with pytest.raises(ExhibitError, match="2 nodes are called 'run'"):
+        node_named(nodes, "run")
+    with pytest.raises(ExhibitError, match="not in the view"):
+        node_named(nodes, "elsewhere")

@@ -8,13 +8,14 @@ lines are in another version, ``standing`` puts that in words for the window's o
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from graphkit_core.exhibit.comments import CONTEXT, locate
 from graphkit_core.exhibit.model import Exhibit, ExhibitError, Origin, Shade, code_exhibit
-from graphkit_core.node_text import Git, commit_of
+from graphkit_core.model import Node
+from graphkit_core.node_text import Git, SourceRange, commit_of
 
 SAME, MOVED, CHANGED, MISSING = "same", "moved", "changed", "missing"
 
@@ -151,3 +152,37 @@ def editor_step(exhibit: Exhibit, n: int, checkouts: Checkouts, editor: str) -> 
     elif line != n:
         note = (note + f" Line {n} is line {line} in the working copy.").strip()
     return EditorStep((editor, "--goto", f"{path.resolve()}:{line}"), note)
+
+
+# ---- from the graph ---------------------------------------------------------------------------
+def node_origin(node: Node, where: SourceRange) -> Origin:
+    """A graph node's source text as an exhibit's origin. A codegraph node is known by its bare
+    ``uid``, as results records name it."""
+    uid = node.properties.get("uid")
+    return Origin(
+        where.file,
+        where.first,
+        where.last,
+        title=str(node.properties.get("qname") or node.label),
+        project=where.project,
+        revision=where.revision,
+        uid=uid if isinstance(uid, str) and uid else node.id,
+    )
+
+
+def node_named(nodes: Iterable[Node], name: str) -> Node:
+    """The node an agent or a person means by an id, a ``uid`` or a label; ExhibitError when
+    there is none, or more than one."""
+    nodes = list(nodes)
+    for same in (
+        lambda n: n.id == name,
+        lambda n: n.properties.get("uid") == name,
+        lambda n: name in (n.label, n.properties.get("qname")),
+    ):
+        found = [n for n in nodes if same(n)]
+        if len(found) == 1:
+            return found[0]
+        if found:
+            ids = ", ".join(n.id for n in found[:5])
+            raise ExhibitError(f"{len(found)} nodes are called {name!r}: {ids}")
+    raise ExhibitError(f"{name!r} is not in the view: show it in the graph first")
