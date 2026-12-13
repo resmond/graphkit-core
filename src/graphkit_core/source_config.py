@@ -17,6 +17,7 @@ its password)::
     # prints "user/password" or "NEO4J_AUTH=user/password" (or the password alone, with user=)
     auth_command = "ssh dbhost grep ^NEO4J_AUTH /srv/neo4j/.env"
     start = { query = "class_callers", name = "PartDesign::FeatureExtrude" }
+    # or a perspective, with its parameters: start = { perspective = "~/views/overview.toml" }
     # checkouts the graph was read from, by project, for the read-only text viewer
     # (a single checkout: checkout = "~/src/FreeCAD")
     checkouts = { freecad = "~/src/FreeCAD", openscad = "~/src/openscad" }
@@ -123,11 +124,13 @@ def demo_source() -> InMemorySource:
 
 @dataclass(frozen=True)
 class Start:
-    """What a source shows when opened: seeds, or a named query with its parameters."""
+    """What a source shows when opened: seeds, a named query with its parameters, or a
+    perspective (its file) with its parameters."""
 
     seeds: tuple[str, ...] = ()
     query: str | None = None
     params: Mapping[str, Any] = field(default_factory=dict)
+    perspective: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -297,7 +300,10 @@ def start_of(cfg: Mapping[str, Any], default: Start = Start()) -> Start:
     start = dict(cfg["start"])
     query = start.pop("query", None)
     seeds = tuple(start.pop("seeds", ()))
-    return Start(seeds, query, start)
+    perspective = start.pop("perspective", None)
+    if perspective and (query or seeds):
+        raise ConfigError("start: a perspective, a query or seeds, not two of them")
+    return Start(seeds, query, start, Path(perspective).expanduser() if perspective else None)
 
 
 KINDS: dict[str, Callable[[str, Mapping[str, Any]], SourceEntry]] = {
