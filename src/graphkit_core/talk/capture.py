@@ -2,8 +2,9 @@
 
 - ``Line``: words that are **settled** stay as they are; the ``tail`` may still change. A word is
   settled when two looks at the same sound in a row agree on it, or when its stretch has ended. The
-  last word of a look is never settled: it may be cut in half. What a person edits is settled, and
-  words heard later come after it.
+  last word of a look is held back, not even shown: it may be cut in half. So is what comes after a
+  word with asterisks, which is a recogniser's guess at half a word. What a person edits is
+  settled, and words heard later come after it.
 - ``Capture``: the line with its microphone, discard and Go. Nothing leaves the line without Go,
   which waits a moment for the words already said. Each Go is a line in ``HeardLog``.
 """
@@ -49,6 +50,7 @@ class Line:
     def __init__(self) -> None:
         self.text = ""  # settled, and the person's
         self.tail = ""  # may still change
+        self.held = ""  # the end of the last look, not shown yet
         self._taken: list[str] = []  # the words of the present stretch that are in ``text``
         self._look: list[str] = []  # the last look at it
 
@@ -61,22 +63,25 @@ class Line:
         words, before = heard.split(), self._look[after_taken(self._taken, self._look) :]
         new, agreed = words[after_taken(self._taken, words) :], 0
         for x, y in zip(new[:-1], before, strict=False):
-            if _bare(x) != _bare(y):
+            if "*" in x or _bare(x) != _bare(y):
                 break
             agreed += 1
         self._take(new[:agreed])
-        self.tail, self._look = " ".join(new[agreed:]), words
+        rest = new[agreed:]
+        shown = next((i for i, w in enumerate(rest[:-1]) if "*" in w), max(len(rest) - 1, 0))
+        self.tail, self.held = " ".join(rest[:shown]), " ".join(rest[shown:])
+        self._look = words
 
     def ended(self, heard: str) -> None:
         """The stretch is over; all its words."""
         words = heard.split()
         self._take(words[after_taken(self._taken, words) :])
-        self.tail, self._taken, self._look = "", [], []
+        self.tail, self.held, self._taken, self._look = "", "", [], []
 
     def keep(self) -> None:
-        """Nothing better comes: the tail is settled as it is."""
-        self._take(self.tail.split())
-        self.tail = ""
+        """Nothing better comes: what there is of the stretch is settled as it is."""
+        self._take([w for w in (*self.tail.split(), *self.held.split()) if "*" not in w])
+        self.tail = self.held = ""
 
     def edited(self, shown: str) -> None:
         """The person changed the line. Where they changed the tail too, it is theirs."""
@@ -160,8 +165,8 @@ class Capture:
 
     def _talk_changed(self) -> None:
         if not self.talk.words_may_come:
-            if self.line.tail:  # it broke off
-                self._heard.append(self.line.tail)
+            if self.line.tail or self.line.held:  # it broke off
+                self._heard.append(joined(self.line.tail, self.line.held))
                 self.line.keep()
             if self._going:
                 self._go_now()

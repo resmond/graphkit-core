@@ -116,7 +116,9 @@ class Stretches:
     """Sound cut at pauses. ``sound``: the stretch going on (empty between them)."""
 
     def __init__(self) -> None:
-        self.floor = 30.0  # how loud it is when nobody speaks: falls at once, rises slowly
+        # how loud it is when nobody speaks: at first what is heard first; falls at once, rises
+        # slowly
+        self.floor = 0.0
         self.sound = bytearray()
         self._lead: deque[bytes] = deque(maxlen=round(LEAD * 50))
         self._part = b""  # of a frame
@@ -135,7 +137,7 @@ class Stretches:
 
     def _frame(self, frame: bytes) -> bytes | None:
         level = loudness(frame)
-        self.floor = min(level, self.floor * 1.003 + 0.05)
+        self.floor = min(level, self.floor * 1.003 + 0.05 if self.floor else LOUDEST / 3)
         loud = level > min(max(3 * self.floor, QUIETEST), LOUDEST)
         self._loud, self._quiet = (self._loud + 1, 0) if loud else (0, self._quiet + 1)
         if not self.sound:

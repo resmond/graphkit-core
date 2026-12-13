@@ -27,15 +27,29 @@ def sound(seconds, frame=LOUD):
 def test_a_word_is_settled_when_two_looks_agree_and_it_is_not_the_last():
     line = Line()
     line.so_far("The pump")
-    assert (line.text, line.tail) == ("", "The pump")
+    assert (line.text, line.tail) == ("", "The")  # the last word is held back
     line.so_far("The pump stops")
-    assert (line.text, line.tail) == ("The pump", "stops")
-    line.so_far("The pump stopped when")
+    assert (line.text, line.tail) == ("The pump", "")
+    line.so_far("The pump stopped when it")
     assert (line.text, line.tail) == ("The pump", "stopped when")
     line.ended("The pump stopped when empty.")
     assert (line.text, line.tail) == ("The pump stopped when empty.", "")
-    line.so_far("And now")
+    line.so_far("And now then")
     assert line.shown == "The pump stopped when empty. And now"
+
+
+def test_half_a_word_is_never_shown():
+    line = Line()
+    line.so_far("which other f***")
+    assert line.shown == "which other"
+    line.so_far("which other f*** call")
+    assert line.shown == "which other"
+    line.keep()  # nothing better comes
+    assert line.text == "which other call"
+    line = Line()
+    line.so_far("which other fun")
+    line.so_far("which other functions call this")
+    assert (line.text, line.tail) == ("which other", "functions call")
 
 
 def test_a_settled_word_heard_otherwise_later_is_neither_changed_nor_doubled():
@@ -51,16 +65,16 @@ def test_a_settled_word_heard_otherwise_later_is_neither_changed_nor_doubled():
 def test_what_the_person_edits_is_kept_and_later_words_come_after_it():
     line = Line()
     line.so_far("show the second one")
-    line.so_far("show the second won again")
+    line.so_far("show the second won again please")
     assert (line.text, line.tail) == ("show the second", "won again")
     line.edited("Show the 2nd won again")  # only in the settled words
     assert (line.text, line.tail) == ("Show the 2nd", "won again")
     line.edited("Show the 2nd one again")  # in the faint ones too: all of it is theirs
     assert (line.text, line.tail) == ("Show the 2nd one again", "")
-    line.so_far("show the second won again please now")
+    line.so_far("show the second won again please now then")
     assert line.shown == "Show the 2nd one again please now"
     line.ended("Show the second one again please.")
-    assert line.text == "Show the 2nd one again please."
+    assert line.text == "Show the 2nd one again please"
     line.edited("")
     line.ended("More.")
     assert line.text == "More."
@@ -84,6 +98,13 @@ def test_a_click_is_no_speech_and_a_long_stretch_is_cut():
     s.forget()
     s.feed(sound(13))
     assert len(s.feed(sound(0.3, QUIET))) == 1  # a brief pause will do now
+
+
+def test_a_steady_noise_is_no_speech_and_speech_over_it_is():
+    noise = array("h", [300, -300] * (FRAME // 4)).tobytes()
+    s = Stretches()
+    assert s.feed(sound(3, noise)) == [] and not s.sound
+    assert len(s.feed(sound(2) + sound(2, noise))) == 1 and not s.sound
 
 
 # ---- with a recorder and a server -------------------------------------------------------------
