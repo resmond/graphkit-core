@@ -407,3 +407,25 @@ def test_a_question_can_wait_for_the_verdict_itself(guide, shown):
     guide.ask("More?", choices=["Yes"])
     guide.verdict_given({"verdict": "approved", "subject": "demo"})  # not what was asked
     assert guide.describe()["question_open"]
+
+
+def test_a_question_about_the_review_ends_when_the_person_goes_elsewhere_in_it(guide, shown):
+    at = {"order": "change first", "step": "Change", "next": "Reason"}
+    guide.review = lambda: at
+    shown.all["review.next"] = Target("review.next", "Next", safe=True)
+    later = guide.ask("Press Next.", "review.next", until_pressed=True)
+    guide.review_moved()  # the press itself moves the review first
+    shown.watched["review.next"]()
+    shown.fire(0)
+    assert result(later) == ({"pressed": "review.next", "review": at}, False)
+    later = guide.ask("Press Next.", "review.next", until_pressed=True)
+    at["step"] = "Doubt"
+    guide.review_moved()
+    assert not later.done
+    shown.fire(0)
+    assert later.done and guide.answer() == {"moved": at}
+    assert guide.state == DRIVING and not shown.watched
+    later = guide.ask("Press it.", "lenses.show", until_pressed=True)
+    guide.review_moved()  # not about the review
+    shown.fire(0)
+    assert not later.done and guide.describe()["review"]["step"] == "Doubt"

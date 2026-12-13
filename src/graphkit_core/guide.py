@@ -41,6 +41,8 @@ from graphkit_core.tools import Later, Picture, ToolSpec, grouped
 
 GROUP = "guide"
 IDLE, OFFERED, DRIVING, PAUSED, STOPPED = "idle", "offered", "driving", "paused", "stopped"
+REVIEW = "review."  # the targets of a review begin with it
+AWAY = {"order": None, "step": None, "note": "the review is not in view"}
 START, NOT_NOW, NEXT = "Start", "Not now", "Next"
 WAIT_SECONDS, MAX_WAIT_SECONDS = 25, 300  # unsaid: within a client's own 30 s limit
 IDLE_SECONDS = 600.0
@@ -139,6 +141,9 @@ class Guide:
         self._cancel_idle: Callable[[], None] | None = None
         self._unwatch: Callable[[], None] | None = None
         self._for_verdict = False  # the open question ends with a verdict
+        self._pressing = ""  # the target the open question waits to see pressed
+        # where the person is in a review that is open (None: none is): a host says
+        self.review: Callable[[], Mapping[str, Any] | None] = lambda: None
 
     # ---- the person ------------------------------------------------------------------------
     def person_acted(self) -> None:
@@ -151,6 +156,20 @@ class Guide:
         """The host tells that the person gave a verdict just now (it is written already)."""
         if self._for_verdict:
             self._answered("verdict", "", facts)
+
+    def review_moved(self) -> None:
+        """The host tells that the review is at another step or in another order. A question that
+        waits for a press in the review is over then, unless that press is what moved it (which
+        is known only when the press has done its work)."""
+        if not self._open or not self._pressing.startswith(REVIEW):
+            return
+        asked = self._unwatch
+
+        def over() -> None:
+            if self._open and self._unwatch is asked:
+                self._answered("moved", "", {"moved": dict(self.review() or AWAY)})
+
+        self.display.after(0, over)
 
     def carry_on(self) -> None:
         if self.state == PAUSED:
@@ -269,14 +288,20 @@ class Guide:
             self._question(words, target, offered, reply, aloud, asked)
             self._for_verdict = until_verdict
             if until_pressed:
-                self._unwatch = self.display.watch(
-                    target, lambda: self._answered("pressed", target)
-                )
+                self._pressing = target
+                self._unwatch = self.display.watch(target, lambda: self._pressed(target))
             self._wait(wait).then(out.resolve)
 
         moved = self._go(target, arrived)
         moved.then(lambda result, error: out.resolve(result, True) if error else None)
         return out
+
+    def _pressed(self, target: str) -> None:
+        """The person pressed what they were asked to; in a review, also where they are now."""
+        facts: dict[str, Any] = {"pressed": target}
+        if target.startswith(REVIEW) and (at := self.review()) is not None:
+            facts["review"] = dict(at)
+        self._answered("pressed", target, facts)
 
     def answer(self, wait: float = WAIT_SECONDS) -> Later | dict[str, Any]:
         """Wait (on) for the person: the open question's answer, or Carry on when paused."""
@@ -300,6 +325,8 @@ class Guide:
             out["title"] = self.title
         if self._open:
             out["question_open"] = True
+        if (at := self.review()) is not None:
+            out["review"] = dict(at)
         out["talk"] = self.talk.describe()
         out["targets"] = [t.describe() for t in found[:limit]]
         if len(found) > limit:
@@ -453,7 +480,7 @@ class Guide:
         self.display.clear()
 
     def _answered(self, kind: str, value: str, facts: Mapping[str, Any] | None = None) -> None:
-        """``kind``: choice, reply, pressed or verdict (``facts``: what it was)."""
+        """``kind``: choice, reply, pressed, moved or verdict (``facts``: the answer in full)."""
         if not self._open:
             return
         self._close_question()
@@ -468,15 +495,16 @@ class Guide:
                 self.state = self._before_offer
                 self._tell({"started": False, "answer": NOT_NOW})
             return
-        self.display.settle(value if kind != "pressed" else "")
+        self.display.settle(value if kind not in ("pressed", "moved") else "")
         self._touch()
-        if kind == "verdict":
-            self._tell(dict(facts or {}))
+        if facts is not None:
+            self._tell(dict(facts))
         else:
             self._tell({"answer": value} if kind == "choice" else {kind: value})
 
     def _close_question(self) -> None:
         self._open = self._for_verdict = False
+        self._pressing = ""
         if self._unwatch is not None:
             self._unwatch()
             self._unwatch = None
@@ -644,7 +672,10 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "wants that). Give one or both. choices become buttons "
                 f"(default one, {NEXT}), reply adds a text box, until_pressed ends when they "
                 "press the target themselves, and until_verdict when they have given a verdict in "
-                "a review (the answer says which: verdict, subject, note). With either, no button "
+                "a review (the answer says which: verdict, subject, note). until_pressed on a "
+                "button of a review (review.next) also ends when the person goes to another step "
+                "or order some other way: the answer is moved, with the order and the step. "
+                "With either, no button "
                 "is needed, and the callout goes away by itself. While it is open, the window is "
                 "theirs to use.",
                 guide.ask,

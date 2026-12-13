@@ -74,3 +74,7 @@ class Walk:
     def not_seen(self) -> list[str]:
         """The steps before the verdict that were never on the screen."""
         return [s for s in self.steps if s != VERDICT and s not in self.seen]
+
+    def describe(self) -> dict[str, str | None]:
+        """For an agent: the order, the step, and what Next leads to (None: this is the last)."""
+        return {"order": self.order, "step": self.at or "Introduction", "next": self.next}
