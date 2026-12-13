@@ -14,6 +14,9 @@
     text = "..."                         # beside it, in Markdown
     spoken = "..."                       # as in guide_ask: the summary for the ear
     spoken_more = "..."                  # and the rest
+    cues = [                             # nodes that light up at these words (``cues``, D53)
+        { say = "two others", show = ["node:a", "node:b"], links = true },
+    ]
     question = "..."                     # shown apart
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     test_press = "review.approve"        # what a test presses where a verdict is awaited
@@ -40,6 +43,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
+from graphkit_core.cues import Cue, CueError, read_cues
 from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE
 
 NEXT, PRESS, VERDICT = WAITS = ("next", "press", "verdict")
@@ -79,6 +83,7 @@ class ScriptStep:
     press: tuple[str, ...] = ()
     spoken: str = ""
     spoken_more: str = ""
+    cues: tuple[Cue, ...] = ()
     question: str = ""
     wait: str = NEXT
     key: bool = False
@@ -184,12 +189,17 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         raise ScriptError(f"{where}: spoken_more goes on from spoken: give both")
     if wait == PRESS and not said["target"]:
         raise ScriptError(f'{where}: wait = "press" needs the target the person presses')
+    try:
+        cues = read_cues(data.get("cues", []), said["spoken"], said["spoken_more"])
+    except CueError as exc:
+        raise ScriptError(f"{where}: {exc}") from None
     return ScriptStep(
         name,
         _text(data, "title", where, MAX_TITLE, needed=True),
         press=_names(data, "press", where),
         wait=wait,
         key=key,
+        cues=cues,
         expect=_expect(data.get("expect", {}), where),
         **said,
     )

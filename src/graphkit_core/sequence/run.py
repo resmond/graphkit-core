@@ -256,6 +256,7 @@ class ScriptRun(Track):
                 until_verdict=step.wait == VERDICT,
                 spoken=step.spoken,
                 spoken_more=step.spoken_more,
+                cues=step.cues,
                 question=step.question,
                 wait=MAX_WAIT_SECONDS,
             ),

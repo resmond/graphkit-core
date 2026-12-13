@@ -22,13 +22,13 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from graphkit_core.talk import making
 from graphkit_core.talk.players import Player
-from graphkit_core.talk.recordings import Recordings
+from graphkit_core.talk.recordings import Recording, Recordings
 from graphkit_core.talk.speech import PACES, Voice, rate_of
+from graphkit_core.talk.timing import moments, seconds_of
 from graphkit_core.talk.voices import COMPUTER, COMPUTER_TITLE, VoiceConfig
 
 TICK = 0.05  # s between looks at whether a recording is made
@@ -55,7 +55,7 @@ class _Making:
     """One recording being made."""
 
     ended: threading.Event = field(default_factory=threading.Event)
-    path: Path | None = None
+    got: Recording | None = None
     why: str = ""
     at: float = 0.0  # when it ended
 
@@ -85,6 +85,8 @@ class Speaker:
         self.after: Callable[[float, Callable[[], None]], Any] | None = None
         self.library: Recordings | None = None
         self.player: Player | None = None
+        # of the line that sounds: for a place in its text, the second it is said (D53)
+        self.moment: Callable[[int], float] = lambda place: 0.0
         self._job: _Job | None = None
         self._making: dict[tuple[str, str], _Making] = {}
         self._closing = threading.Event()
@@ -175,7 +177,7 @@ class Speaker:
                 doing, _why = self._request(voice, line)
             if doing is not None and not doing.ended.is_set():
                 return MAKING
-            if doing is not None and doing.path is not None:
+            if doing is not None and doing.got is not None:
                 return READY
             failed.add(key)
         return OWN
@@ -264,14 +266,15 @@ class Speaker:
             return why
         if hasattr(self.own, "rate"):
             self.own.rate = rate_of(self.pace)
+        self.moment = moments(job.line.text, pace=self.pace)
         self._sounds(job, COMPUTER, self.own.name, self.own.settings)
         self.own.speak(job.line.text, lambda problem="": self._ended(job, COMPUTER, problem))
         return ""
 
     # ---- a voice of the settings -----------------------------------------------------------------
     def _made(self, job: _Job, voice: VoiceConfig) -> str:
-        if self._can_play() and (path := self._recorded(voice, job.line)) is not None:
-            self._play(job, voice, path)
+        if self._can_play() and (got := self._recorded(voice, job.line)) is not None:
+            self._play(job, voice, got)
             return ""
         if why := voice.missing():
             return why
@@ -291,10 +294,10 @@ class Speaker:
                 return
             if doing.ended.is_set():
                 self._making.pop((voice.name, job.line.text), None)  # chosen anew, it is asked anew
-                if doing.path is None:
+                if doing.got is None:
                     self._next(job, doing.why, voice.name)
                 else:
-                    self._play(job, voice, doing.path)
+                    self._play(job, voice, doing.got)
             elif time.monotonic() >= limit:
                 self._next(job, f"took longer than {voice.slow_after:g} s", voice.name)
             else:
@@ -303,19 +306,19 @@ class Speaker:
         self.after(TICK, look)
         return ""
 
-    def _play(self, job: _Job, voice: VoiceConfig, path: Path) -> None:
-        self._sounds(job, voice.name, voice.name, voice.settings)
+    def _play(self, job: _Job, voice: VoiceConfig, got: Recording) -> None:
         low, high = PACES
         pace = min(max(self.pace, low), high)
+        self.moment = moments(job.line.text, got.words, seconds_of(got.path), pace)
+        self._sounds(job, voice.name, voice.name, voice.settings)
         if note := self.player.note(pace):
             self.because = ", ".join(x for x in (self.because, note) if x)
-        self.player.play(path, pace, lambda problem="": self._ended(job, voice.name, problem))
+        self.player.play(got.path, pace, lambda problem="": self._ended(job, voice.name, problem))
 
-    def _recorded(self, voice: VoiceConfig, line: Line) -> Path | None:
+    def _recorded(self, voice: VoiceConfig, line: Line) -> Recording | None:
         if self.library is None:
             return None
-        found = self.library.find(line.text, voice)
-        return found.path if found is not None else None
+        return self.library.find(line.text, voice)
 
     def _refusal(self, voice: VoiceConfig, line: Line) -> str:
         """Why ``voice`` may not or cannot be asked for ``line``."""
@@ -335,7 +338,7 @@ class Speaker:
         key = (voice.name, line.text)
         now = time.monotonic()
         for old, m in list(self._making.items()):
-            if m.ended.is_set() and (m.path is not None or now - m.at > FRESH):
+            if m.ended.is_set() and (m.got is not None or now - m.at > FRESH):
                 del self._making[old]
         if key in self._making:
             return self._making[key], ""
@@ -352,9 +355,9 @@ class Speaker:
         def run() -> None:
             began = time.monotonic()
             try:
-                data, kind = making.make(voice, line.text, self._closing)
-                got = library.add(line.text, voice, data, kind, time.monotonic() - began)
-                doing.path = got.path
+                made = making.make(voice, line.text, self._closing)
+                took = time.monotonic() - began
+                doing.got = library.add(line.text, voice, made.data, made.kind, took, made.words)
             except making.MakingError as exc:
                 doing.why = f"failed: {exc}"
             except Exception as exc:  # noqa: BLE001 - the next voice speaks, and says why

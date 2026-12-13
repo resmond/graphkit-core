@@ -38,10 +38,11 @@ Every call here, and every report from them, is made on the one thread that draw
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from graphkit_core.cues import Cue, CueRun
 from graphkit_core.talk.log import Preferences, SpokenLog
 from graphkit_core.talk.speaker import MAKING, NO_VOICE, Line, Speaker
 from graphkit_core.talk.speech import PACES, Voice
@@ -219,6 +220,7 @@ class Talk:
         self._last_ears: Ears | None = None  # the microphone is closed, its last words come
         self._voice_problem = self._ears_problem = ""
         self._watchers: list[Callable[[], None]] = []
+        self.cues: CueRun | None = None  # what lights up while it is said (D53): the guide's
 
     @property
     def voice(self) -> Voice | None:
@@ -481,17 +483,26 @@ class Talk:
             self._changed()
 
     def callout(
-        self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
+        self,
+        shown: str,
+        spoken: str = "",
+        spoken_more: str = "",
+        question: str = "",
+        cues: Sequence[Cue] = (),
     ) -> None:
         """A callout opened. ``spoken``: what to say instead of what it shows; ``spoken_more``: the
-        rest of it; ``question``: shown apart."""
+        rest of it; ``question``: shown apart; ``cues``: what lights up at which words."""
         self._quiet()
         self._coming = None
         c = self._callout = self._said(shown, spoken, spoken_more, question)
         if c.allowed:
             c.due = self._parts(c)
             self._prepare(c)
+        if self.cues is not None:
+            self.cues.open(cues, (c.summary.text, c.more.text if c.more else ""))
         self._read()
+        if not c.allowed or self.speaker.available():
+            self._cues_unsaid()
         self._changed()
 
     def callout_gone(self) -> None:
@@ -499,6 +510,8 @@ class Talk:
         if self._callout is not None:
             self._quiet()
             self._callout = None
+            if self.cues is not None:
+                self.cues.over()
             self._changed()
 
     def stopped(self) -> None:
@@ -548,6 +561,8 @@ class Talk:
                 return
             if self.log is not None and not reading.resumed:
                 self.log.add(reading.shown, line.text, name, settings)
+            if self.cues is not None:
+                self.cues.begin(line.text, self.speaker.moment)
             before = self.last
             self.last = (line, voice, reading.shown)
             if not reading.again:
@@ -559,6 +574,8 @@ class Talk:
             if self._reading is not reading:  # it was stopped
                 return
             if not problem:
+                if self.cues is not None:
+                    self.cues.said()
                 self._next_line(reading)
                 return
             self._reading = None
@@ -569,6 +586,7 @@ class Talk:
                 self._voice_problem = problem
                 if self._callout is not None:
                     self._callout.read = False
+                    self._cues_unsaid()
                 self._once_over()
             self._changed()
 
@@ -584,7 +602,14 @@ class Talk:
         was, self._reading = self._reading, None
         if was is not None:
             self.speaker.stop()
+            if self.cues is not None:
+                self.cues.halt()
         return was is not None
+
+    def _cues_unsaid(self) -> None:
+        """Nobody speaks: the cues come at reading pace, those of the rest too (no More then)."""
+        if self.cues is not None:
+            self.cues.read(self.speaker.pace)
 
     def _once_over(self) -> None:
         if self._choice[SPEAKING] == ONCE:

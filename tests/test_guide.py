@@ -56,9 +56,12 @@ class FakeDisplay:
     def press(self, name):
         self.pressed.append(name)
 
-    def callout(self, text, at, choices, reply, answer, question=""):
+    def callout(self, text, at, choices, reply, answer, question="", keep=()):
         self.said.append((text, at, tuple(choices), reply))
-        self.answer, self.question = answer, question
+        self.answer, self.question, self.keep = answer, question, tuple(keep)
+
+    def show_cues(self, begun):
+        self.cued = [cue.say for cue in begun]
 
     def settle(self, said):
         pass

@@ -6,7 +6,7 @@ A folder of the host's, readable by this user only:
 - ``recordings/<key>.wav`` (or ``.mp3``): the key is a hash of the spoken text, the voice's name and
   the voice's own settings. The pace is not part of it: it is applied when the recording is played.
 - ``index.jsonl``: one line for each recording: text, voice, characters, when it was made, how long
-  that took.
+  that took, and when each word is said if the voice tells (``words``, D53).
 - ``sent.jsonl``: one line for each request, written *before* it goes out, so the count of
   characters per voice and month is never less than what was sent. A month is UTC's.
 
@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from graphkit_core.talk.log import append_line
+from graphkit_core.talk.timing import Word, read_words
 from graphkit_core.talk.voices import VoiceConfig, settings_text
 
 MAX_BYTES = 500_000_000
@@ -56,6 +57,7 @@ class Recording:
     paid: bool
     made: str
     seconds: float
+    words: tuple[Word, ...] = ()  # when each is said (``timing``); none: the voice did not tell
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,7 @@ class Recordings:
                         bool(e.get("paid")),
                         str(e.get("made", "")),
                         float(e.get("seconds", 0)),
+                        read_words(e.get("words")),
                     )
                 except (KeyError, TypeError, ValueError):
                     continue
@@ -204,12 +207,23 @@ class Recordings:
 
     # ---- changes ---------------------------------------------------------------------------
     def add(
-        self, text: str, voice: VoiceConfig, data: bytes, kind: str, seconds: float
+        self,
+        text: str,
+        voice: VoiceConfig,
+        data: bytes,
+        kind: str,
+        seconds: float,
+        words: Sequence[Word] = (),
     ) -> Recording:
         """Keep a recording. Past the library's size one that cost nothing is kept only until
         the app ends."""
         key, made = recording_key(text, voice.name, voice.settings), _now()
         name = f"{key}.{kind}"
+
+        def recording(path: Path) -> Recording:
+            paid, count = voice.paid, len(text)
+            return Recording(key, path, text, voice.name, count, paid, made, seconds, tuple(words))
+
         with self._lock:
             keep = voice.paid or self.size() + len(data) <= self.max_bytes
             if keep:
@@ -228,18 +242,17 @@ class Recordings:
                         "made": made,
                         "seconds": round(seconds, 2),
                     }
+                    if words:
+                        entry["words"] = [list(w) for w in words]
                     if append_line(self.folder / "index.jsonl", entry):
-                        return Recording(
-                            key, path, text, voice.name, len(text), voice.paid, made, seconds
-                        )
+                        return recording(path)
                 except OSError:
                     pass  # a full disk: it can still be played once
             if self._spare_folder is None:
                 self._spare_folder = tempfile.TemporaryDirectory(prefix="recordings-")
             path = Path(self._spare_folder.name) / name
             _write(path, data)
-            got = Recording(key, path, text, voice.name, len(text), voice.paid, made, seconds)
-            self._spare[key] = got
+            got = self._spare[key] = recording(path)
             return got
 
     def delete_free(self) -> int:

@@ -33,6 +33,8 @@ they send from the capture window. It works without a start, and allows nothing 
 is open, so it can be read aloud (``spoken``, the summary, then ``spoken_more``, the rest), and
 which comes next, so its recording can be made while the pointer is on its way. An agent reads the
 three rows with ``guide_targets``. Nothing here lets an agent change one: they are the person's.
+
+**Cues** (``graphkit_core.cues``, D53) light up nodes while the words that name them are said.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Protocol
 
+from graphkit_core.cues import CUES_SCHEMA, Cue, CueError, CueRun, read_cues
 from graphkit_core.heard import KEPT, Heard, sentence
 from graphkit_core.marks import AGENT, PERSON, Marks
 from graphkit_core.talk import Talk
@@ -74,8 +77,9 @@ The person may have callouts read aloud, so give \
 both tiers with every text: spoken is the summary, one sentence that is enough by itself; \
 spoken_more is the rest, two to four sentences that go on from it and do not repeat it. They hear \
 the summary, and the rest when they ask for it. Write both for the ear: whole words, no code, \
-symbols or file names. They may be sent to a speech service, so leave out anything private. In \
-guide_ask put the explanation in text and the question itself in question. If a call says the \
+symbols or file names. They may be sent to a speech service, so leave out anything private. Over \
+the graph, give cues too: each lights up nodes when the voice comes to the words that name them. \
+In guide_ask put the explanation in text and the question itself in question. If a call says the \
 guide is paused, the person is using the window: wait with guide_answer. If it says stopped, \
 stop, and talk to them in the chat. End with guide_stop."""
 
@@ -129,7 +133,9 @@ class Display(Protocol):
         reply: bool,
         answer: Callable[[str, str], None] | None,
         question: str = "",  # shown apart from the text, above the answers
+        keep: Sequence[str] = (),  # targets it should not cover: its cues'
     ) -> None: ...
+    def show_cues(self, begun: Sequence[Cue]) -> None: ...  # the last strong; none: as before
     def settle(self, said: str) -> None: ...  # the question has its answer ("": close it)
     def watch(self, name: str, pressed: Callable[[], None]) -> Callable[[], None]: ...
     def marker(self, state: str, title: str) -> None: ...  # with Stop, and Carry on if paused
@@ -144,6 +150,7 @@ class Guide:
         self.display = display
         self.marks = Marks()
         self.talk = Talk()  # a host gives it a voice
+        self.talk.cues = CueRun(display.after, lambda begun: self.display.show_cues(begun))
         self.heard = Heard(display.after, AN_AGENT)
         # what the window shows now, in a few facts: a host says
         self.view: Callable[[], Mapping[str, Any]] = dict
@@ -272,7 +279,12 @@ class Guide:
         return self._wait(wait)
 
     def point(
-        self, target: str = "", text: str = "", spoken: str = "", spoken_more: str = ""
+        self,
+        target: str = "",
+        text: str = "",
+        spoken: str = "",
+        spoken_more: str = "",
+        cues: Sequence[Cue | Mapping[str, Any]] = (),
     ) -> Later | dict[str, Any]:
         self._may_step()
         if not target and not text.strip():
@@ -281,8 +293,9 @@ class Guide:
         aloud = _spoken(spoken, spoken_more)
         if aloud[0] and not words:
             raise GuideError("spoken goes with a text: the person must be able to read it too")
+        tied = self._cues(cues, aloud)
         if not target:
-            self._say(words, None, (), False, None, aloud)
+            self._say(words, None, (), False, None, aloud, cues=tied)
             return {"said": True}
         self._visible(target)
         if words:
@@ -290,7 +303,7 @@ class Guide:
 
         def arrived() -> dict[str, Any]:
             if words:
-                self._say(words, target, (), False, None, aloud)
+                self._say(words, target, (), False, None, aloud, cues=tied)
             now = self.display.target(target)
             if now is not None and now.away:
                 return {"at": target, "in_view": False, "note": "the person scrolled elsewhere"}
@@ -327,6 +340,7 @@ class Guide:
         spoken_more: str = "",
         question: str = "",
         until_verdict: bool = False,
+        cues: Sequence[Cue | Mapping[str, Any]] = (),
     ) -> Later:
         self._may_step()
         asked = _text(question, MAX_QUESTION, "question") if question.strip() else ""
@@ -334,6 +348,7 @@ class Guide:
         aloud = _spoken(spoken, spoken_more)
         if aloud[0] and not words:
             raise GuideError("spoken goes with a text: the person must be able to read it too")
+        tied = self._cues(cues, aloud)
         offered = tuple(_text(c, MAX_CHOICE, "a choice") for c in choices)
         if len(offered) > MAX_CHOICES or len(set(offered)) != len(offered):
             raise GuideError(f"choices: at most {MAX_CHOICES}, each different")
@@ -342,7 +357,7 @@ class Guide:
         if not offered and not reply and not until_pressed and not until_verdict:
             offered = (NEXT,)
         if not target:
-            self._question(words, None, offered, reply, aloud, asked)
+            self._question(words, None, offered, reply, aloud, asked, tied)
             self._for_verdict = until_verdict
             return self._wait(wait)
         self._visible(target)
@@ -350,7 +365,7 @@ class Guide:
         out = Later(_NO_ANSWER)
 
         def arrived() -> None:
-            self._question(words, target, offered, reply, aloud, asked)
+            self._question(words, target, offered, reply, aloud, asked, tied)
             self._for_verdict = until_verdict
             if until_pressed:
                 self._pressing = target
@@ -504,6 +519,20 @@ class Guide:
             raise GuideError(f"{name} is not on the screen now{f' ({t.note})' if t.note else ''}")
         return t
 
+    def _cues(
+        self, cues: Sequence[Cue | Mapping[str, Any]], spoken: tuple[str, str]
+    ) -> tuple[Cue, ...]:
+        """Checked: each phrase is spoken, and what it shows is there."""
+        try:
+            made = read_cues(cues, *spoken)
+        except CueError as exc:
+            raise GuideError(str(exc)) from None
+        for cue in made:
+            for name in cue.show:
+                if self.display.target(name) is None:
+                    raise GuideError(f"cues: {cue.say!r}: no target {name!r} now")
+        return made
+
     def _pressable(self, name: str) -> Target:
         t = self._visible(name)
         if not t.safe:
@@ -549,9 +578,10 @@ class Guide:
         reply: bool,
         spoken: tuple[str, str],
         question: str = "",
+        cues: Sequence[Cue] = (),
     ) -> None:
         self._open, self.last_answer = True, None
-        self._say(text, at, choices, reply, self._answered, spoken, question)
+        self._say(text, at, choices, reply, self._answered, spoken, question, cues)
 
     def _say(
         self,
@@ -562,12 +592,14 @@ class Guide:
         answer: Callable[[str, str], None] | None,
         spoken: tuple[str, str],
         question: str = "",
+        cues: Sequence[Cue] = (),
     ) -> None:
         """Show a callout, and have it read aloud if the person wants that (not its choices)."""
         if not self.scripted:
             self.heard.answered()
-        self.display.callout(text, at, choices, reply, answer, question)
-        self.talk.callout(text, *spoken, question)
+        keep = tuple(dict.fromkeys(name for cue in cues for name in cue.show))
+        self.display.callout(text, at, choices, reply, answer, question, keep)
+        self.talk.callout(text, *spoken, question, cues)
 
     def _clear(self) -> None:
         self.talk.callout_gone()
@@ -756,6 +788,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                         "text": {"type": "string"},
                         "spoken": _SPOKEN,
                         "spoken_more": _SPOKEN_MORE,
+                        "cues": CUES_SCHEMA,
                     }
                 ),
                 effect="view",
@@ -797,6 +830,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                         "until_verdict": {"type": "boolean"},
                         "spoken": _SPOKEN,
                         "spoken_more": _SPOKEN_MORE,
+                        "cues": CUES_SCHEMA,
                         "wait": _WAIT,
                     },
                 ),

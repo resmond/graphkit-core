@@ -2,6 +2,7 @@
 sent, the two tiers, and comparing. No sound and no network: the player only notes what it would
 play, a command voice is a small script, and the server is on this computer."""
 
+import base64
 import io
 import json
 import os
@@ -422,6 +423,9 @@ def server():
         def do_POST(self):  # noqa: N802 - the base class's name
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.server.asked.append((self.path, body))
+            if self.path == "/dev/captioned_speech":
+                self.say_when(body)
+                return
             if body["input"].startswith("Broken"):
                 self.send_error(503, "no model loaded")
                 return
@@ -430,11 +434,20 @@ def server():
             self.end_headers()
             self.wfile.write(wav())
 
+        def say_when(self, body):
+            if self.server.words is None:
+                self.send_error(404)
+                return
+            audio = base64.b64encode(wav()).decode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"audio": audio, "timestamps": self.server.words}).encode())
+
         def log_message(self, *_):
             pass
 
     http = HTTPServer(("127.0.0.1", 0), Handler)
-    http.asked = []
+    http.asked, http.words = [], None  # words: it also says when each is said
     threading.Thread(target=http.serve_forever, daemon=True).start()
     yield http
     http.shutdown()
@@ -450,7 +463,8 @@ def test_a_server_is_asked_the_openai_way(studio, server):
     s.talk.callout("From the **screen**")
     s.until(lambda: s.player.played)
     body = {"model": "small", "input": "From the screen", "response_format": "wav", "voice": "one"}
-    assert server.asked == [("/v1/audio/speech", body)]
+    timed = ("/dev/captioned_speech", body | {"stream": False})  # unknown there: asked once
+    assert server.asked == [timed, ("/v1/audio/speech", body)]
     s.talk.callout("Broken")
     s.until(lambda: s.own.said)
     assert "Workshop failed: answered 503 no model loaded" in s.talk.row(SPEAKING).status
