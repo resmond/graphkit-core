@@ -7,7 +7,9 @@ evidence is marked at Evidence, the doubt at Doubt, both at the verdict.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from subprocess import SubprocessError
+from typing import Any
 
 from graphkit_core.exhibit.change import (
     Change,
@@ -32,6 +34,7 @@ class ReviewSession:
         self.subject, self.walk = subject, Walk(order)
         self.change: Change | None = None
         self.problem = ""  # why there is no diff
+        self.verdict: Mapping[str, Any] | None = None  # the last one given here
         git = checkouts.of(subject.project)
         if git is None:
             self.problem = f"no checkout is set for project {subject.project or '(none)'}"
@@ -42,6 +45,11 @@ class ReviewSession:
             self.problem = str(exc)
         except (OSError, SubprocessError) as exc:
             self.problem = f"git did not answer: {exc}"
+
+    def judged(self, record: Mapping[str, Any]) -> None:
+        """A person's verdict was written just now."""
+        self.verdict = dict(record)
+        self.walk.tell("verdict")
 
     def _points(self) -> list[tuple[str, str, str]]:
         s, at = self.subject, self.walk.at

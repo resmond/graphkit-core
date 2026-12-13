@@ -125,6 +125,19 @@ class Ears:
         self._talk = None
 
 
+COMING, MAKING_IT, SAYING, SAID, SILENT = "coming", "making", "saying", "said", "silent"
+
+
+@dataclass(frozen=True)
+class Aloud:
+    """The words for the ear, for someone who follows along (``Talk.aloud``). ``state``: coming (its
+    callout opens in a moment), being made, being said, said, or silent (Speaking is off)."""
+
+    state: str
+    text: str
+    rest: str = ""  # what More would go on with
+
+
 @dataclass
 class _Callout:
     """The open callout: as shown, and as said."""
@@ -171,6 +184,7 @@ class Talk:
         self._choice = dict.fromkeys(ROWS, OFF)
         self._hearing = IDLE  # Listening's activity
         self._callout: _Callout | None = None
+        self._coming: _Callout | None = None  # its pointer is on the way
         self._reading: _Reading | None = None  # the reading going on
         self.detail = SUMMARY
         self.questions = False  # whether a question asked apart is read too
@@ -225,6 +239,21 @@ class Talk:
                 says = "on, not ready"
             out.append((row.activity, f"{title} {says}"))
         return out
+
+    def aloud(self) -> Aloud | None:
+        """What is being said, or is about to be (None: no callout is open or coming)."""
+        c, reading = self._callout or self._coming, self._reading
+        if reading is not None:
+            line = reading.lines[len(reading.lines) - len(reading.left) - 1]
+            state = SAYING if self.row(SPEAKING).activity == TALKING else MAKING_IT
+            rest = c.more.text if c and c.more and c.more is not line else ""
+            return Aloud(state, line.text, rest)
+        if c is None:
+            return None
+        state = COMING if c is self._coming else SAID if c.read else SILENT
+        if not c.allowed:
+            state = SILENT
+        return Aloud(state, c.summary.text, c.more.text if c.more else "")
 
     def describe(self) -> dict[str, Any]:
         """For an agent, which can read this and change none of it."""
@@ -385,9 +414,16 @@ class Talk:
         self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
     ) -> None:
         """A callout will open when the pointer arrives: its recordings are made from now on."""
-        c = self._said(shown, spoken, spoken_more, question)
+        c = self._coming = self._said(shown, spoken, spoken_more, question)
         if c.allowed:
             self._prepare(c)
+        self._changed()
+
+    def not_coming(self) -> None:
+        """The pointer does not arrive there after all."""
+        if self._coming is not None:
+            self._coming = None
+            self._changed()
 
     def callout(
         self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
@@ -395,6 +431,7 @@ class Talk:
         """A callout opened. ``spoken``: what to say instead of what it shows; ``spoken_more``: the
         rest of it; ``question``: shown apart."""
         self._quiet()
+        self._coming = None
         c = self._callout = self._said(shown, spoken, spoken_more, question)
         if c.allowed:
             c.due = self._parts(c)

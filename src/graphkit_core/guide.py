@@ -43,6 +43,7 @@ GROUP = "guide"
 IDLE, OFFERED, DRIVING, PAUSED, STOPPED = "idle", "offered", "driving", "paused", "stopped"
 REVIEW = "review."  # the targets of a review begin with it
 AWAY = {"order": None, "step": None, "note": "the review is not in view"}
+AN_AGENT = "An agent"
 START, NOT_NOW, NEXT = "Start", "Not now", "Next"
 WAIT_SECONDS, MAX_WAIT_SECONDS = 25, 300  # unsaid: within a client's own 30 s limit
 IDLE_SECONDS = 600.0
@@ -132,6 +133,7 @@ class Guide:
         self.talk = Talk()  # a host gives it a voice
         self.state = IDLE
         self.title = ""
+        self.by = AN_AGENT  # who leads, as the person reads it
         self.last_answer: dict[str, Any] | None = None  # kept until the next question
         self._before_offer = IDLE
         self._open = False  # a question is on the screen
@@ -144,6 +146,7 @@ class Guide:
         self._pressing = ""  # the target the open question waits to see pressed
         # where the person is in a review that is open (None: none is): a host says
         self.review: Callable[[], Mapping[str, Any] | None] = lambda: None
+        self.watchers: list[Callable[[], None]] = []  # called when ``state`` has changed
 
     # ---- the person ------------------------------------------------------------------------
     def person_acted(self) -> None:
@@ -191,6 +194,7 @@ class Guide:
         spoken: str = "",
         wait: float = WAIT_SECONDS,
         spoken_more: str = "",
+        by: str = "",
     ) -> Later:
         title = _text(title, MAX_TITLE, "title")
         aloud = _spoken(spoken, spoken_more)
@@ -198,9 +202,9 @@ class Guide:
             raise GuideError(f"already guiding ({self.title}): guide_stop ends it")
         if self.state == OFFERED:
             raise GuideError("already asked: guide_answer waits for the person")
-        self._before_offer, self.title = self.state, title
+        self._before_offer, self.title, self.by = self.state, title, by or AN_AGENT
         self._set(OFFERED)
-        text = f"An agent would like to show you: {title}"
+        text = f"{self.by} would like to show you: {title}"
         if why.strip():
             text += "\n\n" + _text(why, MAX_TEXT, "why")
         self._question(text, None, (START, NOT_NOW), False, aloud)
@@ -318,6 +322,22 @@ class Guide:
             self._end(IDLE, "The guide ended.")
         return {"state": self.state, "was": was}
 
+    @property
+    def asking(self) -> bool:
+        """A question is on the screen."""
+        return self._open
+
+    def take_back(self) -> None:
+        """Whoever leads goes elsewhere (a person moved a guide script to another step): the open
+        question and the movement end without an answer. No tool does this."""
+        if self._open and self.state != OFFERED:
+            self._close_question()
+            self._tell({"taken_back": True}, keep=False)
+        self._halt("The guide went to another step.")
+        self.talk.callout_gone()
+        if self.state in (DRIVING, PAUSED):
+            self.display.settle("")
+
     def describe(self, within: str = "", limit: int = 100) -> dict[str, Any]:
         found = self.display.targets(within, limit + 1)
         out: dict[str, Any] = {"state": self.state}
@@ -376,6 +396,8 @@ class Guide:
         elif state != OFFERED:
             self.display.marker(state, self.title)
         self._touch()
+        for changed in list(self.watchers):
+            changed()
 
     def _touch(self) -> None:
         """Someone is here: the idle time starts again."""
@@ -447,6 +469,7 @@ class Guide:
         move, self._move = self._move, None
         if move is not None:
             self.display.halt()
+            self.talk.not_coming()
             move.resolve(why, error=True)
 
     def _question(
