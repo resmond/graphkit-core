@@ -357,6 +357,8 @@ def git_source_lines(checkouts: Mapping[str, Path], project: str = "") -> Source
         return None
 
     def lines(file: str, revision: str) -> list[str] | None:
+        if revision.startswith("-"):  # git would take it for an option
+            return None
         out = subprocess.run(
             ["git", "-C", str(checkout), "show", f"{commit_of(revision)}:{file}"],
             capture_output=True,

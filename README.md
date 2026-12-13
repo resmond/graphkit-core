@@ -24,6 +24,7 @@ A rule lives here once, rather than once per host. Background:
 | `chat`, `claude_chat`, `local_llm` | The chat backend protocol, echo, and the model backends: Claude (extra `[claude]`) and OpenAI-compatible local servers |
 | `settings`, `source_config` | Per-user choices and keyring keys; the user's sources and model servers (`sources.toml`); plug-ins add source kinds with `register_kind` |
 | `model`, `sources` | The graph model, and the `GraphSource` protocol with its adapters (in-memory, Neo4j through a mapping file; extra `[neo4j]`) |
+| `exhibit` | Exhibits: code shown to look at, point at and comment on, never changed. Places (`lines=12-15`), the page, shades, versions compared, comments kept apart, and the `exhibit_*` tools |
 | `rpc` | The editor link (D18): the JSON-RPC dispatcher, discovery files, a client, the editor focus, and `qt-graphkit-mcp` (the MCP server for Claude Code; `--read-only` offers only the tools that read or change the view) |
 
 Moved from qt-graphkit-app and qt-graphkit in five increments (D20). Users: qt-graphkit and
