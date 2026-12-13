@@ -185,7 +185,7 @@ def distances(graph: Graph, interest: Interest, focus: Iterable[str]) -> dict[st
     return dist
 
 
-def _tier(interest: Interest, has_focus: bool, d: int | None) -> str:
+def tier_of(interest: Interest, has_focus: bool, d: int | None) -> str:
     if not has_focus:
         return "context"
     if d == 0:
@@ -274,7 +274,7 @@ def resolve(
         tier = None
         if interest is not None:
             d = dist.get(node.id)
-            tier = _tier(interest, bool(focus), d)
+            tier = tier_of(interest, bool(focus), d)
             look = replace(look, tier=tier, distance=d, depth=TIER_DEPTH[tier])
         fields: list[str] | None = None
         extra = overlay.get(node.id)

@@ -103,6 +103,19 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Live nodes and their rules know the model and perspectives, not where facts come from"
+type = "forbidden"
+source_modules = ["graphkit_core.live"]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.backstage",
+    "graphkit_core.tools",
+    "graphkit_core.work_items",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
 name = "Sources know the model, not the stores, tools or the link"
 type = "forbidden"
 source_modules = ["graphkit_core.sources"]
