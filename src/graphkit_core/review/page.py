@@ -250,8 +250,7 @@ class ReviewPage:
 
     def _verdict(self) -> str:
         out = [self._head()]
-        size = f"<br/>{self._quiet(self._size())}"
-        out.append(self._card(f"<b>{_e(self.s.title)}</b>{size}"))
+        out.append(f'<p style="margin-bottom:8px">{self._quiet(self._size())}</p>')
         if missed := self.walk.not_seen:
             links = ", ".join(self._link("step", s, f"<b>{s}</b>") for s in missed)
             out.append(f'<p style="margin-bottom:8px">You have not seen: {links}</p>')

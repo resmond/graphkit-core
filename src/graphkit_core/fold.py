@@ -20,13 +20,11 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Title:
     """One line for a level: ``what`` it is, the ``name`` picked and ``facts``, which are never
-    left out. A name that is too long loses its front, where a qualified name says least;
-    ``sentence``: its end."""
+    left out. A name that is too long loses its front, where a qualified name says least."""
 
     what: str
     name: str = ""
     facts: tuple[str, ...] = ()
-    sentence: bool = False
 
     @property
     def words(self) -> str:
@@ -102,7 +100,9 @@ def member_title(
     return Title("Member", name, (*((state,) if state else ()), f"{row + 1} of {listed}", *filters))
 
 
-def change_title(name: str, listed: int) -> Title:
-    if not name:
+def change_title(row: int, listed: int) -> Title:
+    """``row`` from 0 (-1: none picked). Which one it is, and not its name: that stands in the
+    line of stages, and once is enough."""
+    if row < 0:
         return Title("Change", "none picked", (_of(listed, "change"),))
-    return Title("Change", name, (f"{listed} listed",) if listed > 1 else (), True)
+    return Title("Change", f"{row + 1} of {listed}")

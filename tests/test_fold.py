@@ -58,6 +58,5 @@ def test_titles_hide_neither_filter_nor_number_nor_state():
     assert member_title("", "", -1, 3, "rejected").words == (
         "Member  none picked  3 listed  only rejected"
     )
-    assert change_title("", 1).words == "Change  none picked  1 change"
-    assert change_title("Say more", 2).words == "Change  Say more  2 listed"
-    assert change_title("Say more", 2).sentence and not member_title("f", "", 0, 1).sentence
+    assert change_title(-1, 1).words == "Change  none picked  1 change"
+    assert change_title(1, 2).words == "Change  2 of 2"
