@@ -6,6 +6,11 @@ to press. It is a ``Track``: a window shows its strip, and the person may go to 
 earlier step did is not undone by going back; a step says in ``press`` how to get to where it
 points, so it can be entered from anywhere.
 
+**Left and taken up again.** The person may leave it at any step (``leave``, or the guide's Stop);
+then they, or an agent they accept, go on from there. ``resume`` takes it up again at the step in
+view. **The review moved by hand:** the script follows to its step for that place. If it has none
+it says so, and waits until it is let go on or left.
+
 **As a test** it is given a ``Person``: the test's own stand-in, which answers and presses. An app
 never gives one. Then each step's ``expect`` is checked after it, and the strip says passed, failed
 or not checked. A step that fails does not end the test.
@@ -26,7 +31,9 @@ from graphkit_core.guide import (
     STOPPED,
     Guide,
     GuideError,
+    offer_text,
 )
+from graphkit_core.guide import NEXT as NEXT_STEP
 from graphkit_core.sequence.model import (
     AHEAD,
     DONE,
@@ -44,6 +51,10 @@ from graphkit_core.tools import Later
 GUIDE, PERSON = "guide", "person"  # the lanes
 LANES = ((GUIDE, "Guide"), (PERSON, "Person"))
 SETTLE = 0.1  # seconds for the window to follow a press, and between two looks at what is expected
+BY = "A script"  # would like to show you...
+FINISHED, LEFT, HALTED = "Finished", "Left", "Stopped"
+MAX_WHY = 300
+BACK, LEAVE = "Back to the script", "Leave the script"
 TRIES = 20  # looks, before what is expected has failed
 
 
@@ -95,7 +106,10 @@ class ScriptRun(Track):
         self.running = False  # from the question whether to start, until the end
         self._turn = 0  # what was asked before the last move does not count any more
         self._to = START  # the step to begin at
+        self._astray = False  # the review is where the script has no step, and it said so
         guide.watchers.append(self._guide_changed)
+        guide.movers.append(self._review_moved)
+        guide.script = self.describe
 
     # ---- the person's moves --------------------------------------------------------------------
     def go(self, step: str) -> None:
@@ -104,6 +118,8 @@ class ScriptRun(Track):
                 self._fresh()
                 self.cursor.go(START)
                 self.cursor.tell("start")
+            elif self.resumable:
+                self.resume(step)
             else:
                 self._begin(step)
         elif self.guide.state == OFFERED:  # not accepted yet: it will begin there
@@ -112,20 +128,48 @@ class ScriptRun(Track):
             self._enter(step)
 
     def next(self) -> None:
+        if self.resumable:
+            self.resume()
+            return
         if self.ended:
             return
         if not self.running:
             self.go(self.cursor.next or self.cursor.steps[0])
         elif self.guide.state != OFFERED:
             at = self.cursor.at
-            if at and self.guide.asking and self.script.step(at).wait == NEXT:
+            if at and not self.problem and self.guide.asking and self.script.step(at).wait == NEXT:
                 self.done.add(at)  # it was shown, and this is the Next it waits for
             if self.cursor.next is None:
                 self.finish()
             else:
                 self.go(self.cursor.next)
 
-    def finish(self, how: str = "Finished") -> None:
+    def leave(self) -> None:
+        """The person, or an agent they accept, goes on from here without it."""
+        self.finish(LEFT)
+
+    @property
+    def resumable(self) -> bool:
+        return self.ended in (LEFT, HALTED)
+
+    @property
+    def here(self) -> str:
+        """The step for what is in view now; where the script was, if it has none for that."""
+        return self._step_in_view() or self.cursor.at or self.cursor.steps[0]
+
+    def resume(self, step: str = "") -> None:
+        """The person takes it up again, at the step in view."""
+        step = step or self.here
+        try:
+            self.guide.take_up(self.script.title, BY)
+        except GuideError as exc:
+            self.problem = f"It cannot go on: {exc}"
+            self.cursor.tell("step")
+            return
+        self.running, self.ended = True, ""
+        self._enter(step)
+
+    def finish(self, how: str = FINISHED) -> None:
         self._turn += 1
         if self.running:
             self.running, self.ended = False, how
@@ -138,6 +182,9 @@ class ScriptRun(Track):
         self.finish("Closed")
         if self._guide_changed in self.guide.watchers:
             self.guide.watchers.remove(self._guide_changed)
+            self.guide.movers.remove(self._review_moved)
+            if self.guide.script == self.describe:
+                self.guide.script = lambda: None
 
     # ---- from step to step ---------------------------------------------------------------------
     def _fresh(self) -> None:
@@ -150,9 +197,13 @@ class ScriptRun(Track):
         at_start = not self.cursor.at
         self._fresh()
         self._to = step
-        s = self.script
+        s, leads = self.script, self.guide
+        if leads.state in (DRIVING, PAUSED, OFFERED):
+            self.problem = f"It cannot start: {leads.by} is guiding now ({leads.title})."
+            self.cursor.tell("step")
+            return
         try:
-            later = self.guide.start(s.title, s.about, s.spoken, MAX_WAIT_SECONDS, by="A script")
+            later = self.guide.start(s.title, s.about, s.spoken, MAX_WAIT_SECONDS, by=BY)
         except GuideError as exc:
             self.problem = f"It cannot start: {exc}"
             self.cursor.tell("step")
@@ -173,7 +224,7 @@ class ScriptRun(Track):
 
     def _enter(self, name: str) -> None:
         self._turn += 1
-        self.problem = ""
+        self.problem, self._astray = "", False
         if self.guide.state == PAUSED:  # only a person's move comes here while it is paused
             self.guide.carry_on()
         self.guide.take_back()
@@ -224,6 +275,9 @@ class ScriptRun(Track):
             self._stuck(str(exc) or type(exc).__name__)
 
     def _answered(self, step: ScriptStep, answer: Mapping[str, Any]) -> None:
+        if self.person is None and "moved" in answer:  # it waited for a press in the review
+            self._follow(again=True)
+            return
         self.done.add(step.name)
         if self.person is None:
             self._on()
@@ -256,6 +310,15 @@ class ScriptRun(Track):
         if self.person is not None:
             self._result(Result(FAILED, why))
             return
+        self.guide.take_back()
+        self._turn += 1
+        if self.guide.state == DRIVING:  # said where the person looks, and they go on from there
+            later = self.guide.ask(
+                f"This step cannot be shown now.\n\n{why[:MAX_WHY]}",
+                choices=(NEXT_STEP, LEAVE),
+                wait=MAX_WAIT_SECONDS,
+            )
+            self._hear(later, lambda a: self.leave() if a.get("answer") == LEAVE else self._on())
         self.problem = why
         self.cursor.tell("step")
 
@@ -299,11 +362,58 @@ class ScriptRun(Track):
         elif self.guide.state == DRIVING:
             self._enter(self.cursor.at)
 
+    # ---- the review, moved by hand ---------------------------------------------------------------
+    def _step_in_view(self) -> str | None:
+        at = self.guide.review()
+        if at is None:
+            return None
+        return self.script.at(at.get("change", ""), at.get("step", ""), self.cursor.at)
+
+    def _review_moved(self) -> None:
+        """By the person, if a question is open or the guide is paused; else the script did it."""
+        theirs = self.guide.asking or self.guide.state == PAUSED
+        if self.person is None and self.running and self.guide.state != OFFERED and theirs:
+            turn = self._turn  # if it was the press a step waits for, the script has moved by then
+            self.guide.display.after(0, lambda: self._follow() if turn == self._turn else None)
+
+    def _follow(self, again: bool = False) -> None:
+        """To the step for where the review is. ``again``: the question is gone, so also if that
+        is the present one."""
+        step, at = self._step_in_view(), self.guide.review()
+        now = self.script.step(self.cursor.at).place if self.cursor.at else None
+        if step is not None:
+            if again or self._astray or step != self.cursor.at:
+                self._enter(step)
+        elif at is None and now is None and not again:
+            return  # the review was put away at a step that is not about it
+        elif again or not self._astray:
+            self._say_astray(at)
+
+    def _say_astray(self, at: Mapping[str, Any] | None) -> None:
+        self._turn += 1
+        self._astray = True
+        where = "The review is closed" if at is None else f"You are at **{at.get('step')}**"
+        title = self.script.step(self.cursor.at).title if self.cursor.at else self.script.title
+        if self.guide.state == PAUSED:
+            self.guide.carry_on()
+        self.guide.take_back()
+        self.problem = f"{where.replace('*', '')} in the main window: no step of this script."
+        self._call(
+            lambda: self.guide.ask(
+                f"{where}, and this script has no step for that. It waits at **{title}**. "
+                "Look around as long as you like.",
+                choices=(BACK, LEAVE),
+                wait=MAX_WAIT_SECONDS,
+            ),
+            lambda a: self.leave() if a.get("answer") == LEAVE else self._enter(self.cursor.at),
+        )
+        self.cursor.tell("step")
+
     def _guide_changed(self) -> None:
         state = self.guide.state
         if self.running and state in (STOPPED, IDLE):
             self._turn += 1
-            self.running, self.ended = False, "Stopped"
+            self.running, self.ended = False, HALTED
             self.cursor.tell("end")
         elif self.running:
             self.cursor.tell("state")
@@ -336,8 +446,14 @@ class ScriptRun(Track):
             about="Test of a script" if self.person is not None else "Script",
             lanes=LANES,
             can_previous=bool(self.cursor.at) and not self.ended,
-            can_next=not self.ended and self.guide.state != OFFERED,
-            next_says="Finish" if last else "Next" if self.running or self.ended else "Begin",
+            can_next=self.resumable or (not self.ended and self.guide.state != OFFERED),
+            next_says="Go on"
+            if self.resumable
+            else "Finish"
+            if last
+            else "Next"
+            if self.running or self.ended
+            else "Begin",
         )
 
     def notes(self) -> Notes:
@@ -383,6 +499,24 @@ class ScriptRun(Track):
             if s.name in self.results and self.results[s.name].state == FAILED
         ]
         return failed or [Piece("Each step that was checked did what the script expects of it.")]
+
+    def describe(self) -> dict[str, Any] | None:
+        """For an agent: the script and where it is, so that it can go on there if the person
+        leaves the script and accepts it."""
+        out: dict[str, Any] = {"title": self.script.title, "leads": self.running}
+        if at := self.cursor.at:
+            out["step"] = self.script.step(at).title
+        if self.ended:
+            out["ended"] = self.ended
+        return out
+
+    @staticmethod
+    def words_of(s: Script) -> list[tuple[str, str, str, str]]:
+        """Everything it will say: what is shown, its two tiers for the ear, and the question."""
+        return [
+            (offer_text(BY, s.title, s.about), s.spoken, "", ""),
+            *((x.text, x.spoken, x.spoken_more, x.question) for x in s.steps),
+        ]
 
     def report(self) -> list[str]:
         """A test's results, a line each."""

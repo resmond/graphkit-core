@@ -15,6 +15,9 @@ The rules:
   it said was about the step before it.
 - **Stop** is always on the marker. After it, the agent's calls that change the view are refused
   (``refuse``), in this module's tools and the others, until the person accepts a new start.
+- The person accepts **who** leads. While a guide script leads (D49), an agent may read where it is
+  (``guide_targets``) and look, but takes no step, answers nothing and cannot end it; once the
+  person has left the script, it may ask with ``guide_start``.
 - A guide nobody has driven for ``IDLE_SECONDS`` ends by itself.
 
 A call that waits (for the pointer to arrive, for an answer) returns a ``tools.Later``. An answer
@@ -33,6 +36,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import wraps
 from typing import Any, Protocol
 
 from graphkit_core.marks import AGENT, Marks
@@ -45,6 +49,10 @@ REVIEW = "review."  # the targets of a review begin with it
 AWAY = {"order": None, "step": None, "note": "the review is not in view"}
 AN_AGENT = "An agent"
 START, NOT_NOW, NEXT = "Start", "Not now", "Next"
+SCRIPT_LEADS = (
+    "The person started a guide script ({title}) and it leads, not you. guide_targets says where "
+    "it is. Only they can leave it; then guide_start asks whether you may go on from there."
+)
 WAIT_SECONDS, MAX_WAIT_SECONDS = 25, 300  # unsaid: within a client's own 30 s limit
 IDLE_SECONDS = 600.0
 MAX_TEXT, MAX_TITLE = 600, 80
@@ -147,6 +155,9 @@ class Guide:
         # where the person is in a review that is open (None: none is): a host says
         self.review: Callable[[], Mapping[str, Any] | None] = lambda: None
         self.watchers: list[Callable[[], None]] = []  # called when ``state`` has changed
+        self.movers: list[Callable[[], None]] = []  # called when the review has moved
+        # the guide script that is open and where it is (None: none is): whoever runs it says
+        self.script: Callable[[], Mapping[str, Any] | None] = lambda: None
 
     # ---- the person ------------------------------------------------------------------------
     def person_acted(self) -> None:
@@ -164,6 +175,11 @@ class Guide:
         """The host tells that the review is at another step or in another order. A question that
         waits for a press in the review is over then, unless that press is what moved it (which
         is known only when the press has done its work)."""
+        self._moved_away()
+        for moved in list(self.movers):
+            moved()
+
+    def _moved_away(self) -> None:
         if not self._open or not self._pressing.startswith(REVIEW):
             return
         asked = self._unwatch
@@ -186,6 +202,31 @@ class Guide:
         self._end(STOPPED, "The person stopped the guide. Talk to them in the chat.")
         self.talk.stopped()
 
+    def take_up(self, title: str, by: str) -> None:
+        """The person lets a guide script go on that they had accepted and left: their own press is
+        the consent, so nothing is asked. No tool does this."""
+        if self.state in (OFFERED, DRIVING, PAUSED):
+            raise GuideError(f"{self.by} is guiding now ({self.title}): Stop ends that")
+        self.title, self.by, self.last_answer = _text(title, MAX_TITLE, "title"), by, None
+        self._set(DRIVING)
+
+    @property
+    def scripted(self) -> bool:
+        """A guide script leads (or asks whether it may), and not an agent."""
+        return self.by != AN_AGENT and self.state in (OFFERED, DRIVING, PAUSED)
+
+    def agents(self, call: Callable[..., Any]) -> Callable[..., Any]:
+        """``call`` for the tools. What the person accepted was the script, so an agent takes no
+        step in it and does not answer, stop or replace it."""
+
+        @wraps(call)
+        def checked(*args: Any, **kw: Any) -> Any:
+            if self.scripted:
+                raise GuideError(SCRIPT_LEADS.format(title=self.title))
+            return call(*args, **kw)
+
+        return checked
+
     # ---- the agent -------------------------------------------------------------------------
     def start(
         self,
@@ -204,9 +245,9 @@ class Guide:
             raise GuideError("already asked: guide_answer waits for the person")
         self._before_offer, self.title, self.by = self.state, title, by or AN_AGENT
         self._set(OFFERED)
-        text = f"{self.by} would like to show you: {title}"
         if why.strip():
-            text += "\n\n" + _text(why, MAX_TEXT, "why")
+            _text(why, MAX_TEXT, "why")
+        text = offer_text(self.by, title, why)
         self._question(text, None, (START, NOT_NOW), False, aloud)
         return self._wait(wait)
 
@@ -347,6 +388,8 @@ class Guide:
             out["question_open"] = True
         if (at := self.review()) is not None:
             out["review"] = dict(at)
+        if (script := self.script()) is not None:
+            out["script"] = dict(script)
         out["talk"] = self.talk.describe()
         out["targets"] = [t.describe() for t in found[:limit]]
         if len(found) > limit:
@@ -378,6 +421,8 @@ class Guide:
         calls (initiator ``user``) always may."""
         if initiator == "user" or spec.side_effect != "view" or spec.group == GROUP:
             return ""
+        if self.scripted:
+            return SCRIPT_LEADS.format(title=self.title)
         if self.state == PAUSED:
             return "Paused: the person is using the window. Wait with guide_answer."
         if self.state == STOPPED:
@@ -564,6 +609,12 @@ class Guide:
         self._tell({state: True, "note": why})
 
 
+def offer_text(by: str, title: str, why: str = "") -> str:
+    """The question whether ``by`` may start."""
+    text = f"{by} would like to show you: {title}"
+    return f"{text}\n\n{why.strip()}" if why.strip() else text
+
+
 _NO_ANSWER = "No answer yet: guide_answer waits for it."
 
 
@@ -635,7 +686,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "guide_start",
                 "Ask the person, in their window, whether you may show them something there: "
                 "title (a few words) and why. Nothing else works until they press Start.",
-                guide.start,
+                guide.agents(guide.start),
                 _obj(
                     {
                         "title": {"type": "string"},
@@ -665,7 +716,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "Move your pointer to a target, which lights up, and explain it in a callout "
                 f"beside it (text, at most {MAX_TEXT} characters). Text alone says something "
                 "without pointing. The callout stays until the next step.",
-                guide.point,
+                guide.agents(guide.point),
                 _obj(
                     {
                         "target": _TARGET,
@@ -681,7 +732,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "Move your pointer to a target and press it: its real action runs. Refused for "
                 "person_only targets. want: for a target with a checked state, press only if it "
                 "is not already so.",
-                guide.press,
+                guide.agents(guide.press),
                 _obj(
                     {"target": _TARGET, "want": {"type": "string", "enum": ["on", "off"]}},
                     ["target"],
@@ -701,7 +752,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "With either, no button "
                 "is needed, and the callout goes away by itself. While it is open, the window is "
                 "theirs to use.",
-                guide.ask,
+                guide.agents(guide.ask),
                 _obj(
                     {
                         "text": {"type": "string"},
@@ -722,7 +773,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "guide_answer",
                 "Wait (on) for the person: the answer to the open question, or that they let you "
                 "carry on after a pause. Gives the last answer again if nothing is open.",
-                guide.answer,
+                guide.agents(guide.answer),
                 _obj({"wait": _WAIT}),
                 effect="read",
             ),
@@ -739,7 +790,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "guide_mark",
                 'Put a number on a target yourself, so you can ask about it ("do you mean #2 or '
                 "#3?\"). Your marks go when the guide ends; the person's stay.",
-                guide.mark,
+                guide.agents(guide.mark),
                 _obj({"target": _TARGET, "title": {"type": "string"}}, ["target"]),
                 effect="view",
             ),
@@ -754,7 +805,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
             ToolSpec(
                 "guide_stop",
                 "You are done: the pointer, the callout and the marker go away.",
-                guide.finish,
+                guide.agents(guide.finish),
                 _obj({}),
                 effect="view",
             ),

@@ -398,6 +398,14 @@ class Talk:
         c.allowed = self._choice[SPEAKING] != OFF
         return c
 
+    def lines(
+        self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
+    ) -> list[Line]:
+        """All that may be said of a callout, the rest included, as it would be said."""
+        c = self._said(shown, spoken, spoken_more, question)
+        some = (c.summary, c.more, c.question if self.questions else None)
+        return [x for x in some if x is not None and x.text]
+
     def _parts(self, c: _Callout) -> tuple[Line, ...]:
         """What is read of a callout without being asked for."""
         more = c.more if self.detail == ALL else None

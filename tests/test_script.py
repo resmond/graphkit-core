@@ -1,12 +1,16 @@
 """A guide script: its file, a guide that follows it for a person, and the same as a test."""
 
-import pytest
-from test_guide import FakeDisplay
+import json
 
-from graphkit_core.guide import DRIVING, IDLE, NEXT, PAUSED, STOPPED, Guide, Target
+import pytest
+from test_guide import FakeDisplay, call
+
+from graphkit_core.guide import DRIVING, IDLE, NEXT, PAUSED, STOPPED, Guide, Target, guide_tools
+from graphkit_core.rpc.protocol import Dispatcher, Session
 from graphkit_core.sequence import AHEAD, DONE, FAILED, NOT_CHECKED, NOW, PASSED
-from graphkit_core.sequence.run import SETTLE, TRIES, ScriptRun
-from graphkit_core.sequence.script import ScriptError, load_script, read_script
+from graphkit_core.sequence.run import BACK, LEAVE, SETTLE, TRIES, ScriptRun
+from graphkit_core.sequence.script import ScriptError, load_script, read_script, script_files
+from graphkit_core.tools import ToolSpec
 
 SCRIPT = """
 kind = "guide script"
@@ -182,8 +186,10 @@ def test_it_can_do_no_more_than_a_guide(window, guide, name):
     run = ScriptRun(read_script(text), guide)
     run.next()
     window.answer("choice", "Start")
-    assert name in run.notes().problem and not window.pressed and not guide.asking
+    assert name in run.notes().problem and not window.pressed
+    assert "cannot be shown" in window.said[-1][0] and window.said[-1][2] == (NEXT, LEAVE)
     run.next()
+    assert not run.done  # it was not shown
     assert run.cursor.at == "try" and not run.problem
 
 
@@ -251,3 +257,235 @@ def test_a_file_that_cannot_be_read(tmp_path):
         load_script(tmp_path / "none.toml")
     (tmp_path / "a.toml").write_text(SCRIPT)
     assert len(load_script(tmp_path / "a.toml").steps) == 4
+    (tmp_path / "b.txt").write_text("")
+    assert script_files(tmp_path) == [tmp_path / "a.toml"] and script_files(None) == []
+
+
+# ---- in the app: left, taken up again, and the review moved by hand ----
+REVIEW = """
+kind = "guide script"
+title = "A review"
+
+[[step]]
+name = "hello"
+title = "Hello"
+text = "Hello."
+
+[[step]]
+name = "intro"
+title = "What it is"
+press = ["review.list:Pump"]
+text = "This."
+
+[[step]]
+name = "change"
+title = "The change"
+press = ["review.list:Pump", "review.step:Change"]
+text = "Here."
+
+[[step]]
+name = "line"
+title = "One line of it"
+press = ["review.list:Pump", "review.step:Change"]
+text = "And here."
+
+[[step]]
+name = "why"
+title = "Go to why"
+press = ["review.list:Pump", "review.step:Change"]
+target = "review.next"
+text = "Press Next."
+wait = "press"
+
+[[step]]
+name = "reason"
+title = "The reason"
+press = ["review.list:Pump", "review.step:Reason"]
+text = "Because."
+"""
+
+
+class Review:
+    """A review in the window: its targets move it, for the guide and for the person."""
+
+    def __init__(self, window):
+        self.window, self.at = window, None
+        for name in ("list:Pump", "step:Change", "step:Reason", "step:Doubt", "next"):
+            window.all[f"review.{name}"] = Target(f"review.{name}", name, safe=True)
+        self.guide = Guide(window)
+        self.guide.review = lambda: self.at
+        press = window.press
+
+        def pressed(name):
+            press(name)
+            if name == "review.list:Pump":
+                if self.at is None:
+                    self.go("Introduction")
+            elif name.startswith("review.step:"):
+                self.go(name.partition(":")[2])
+
+        window.press = pressed
+
+    def go(self, step, change="Pump"):
+        self.at = {"change": change, "step": step, "order": "change first"} if step else None
+        self.guide.review_moved()
+        self.window.fire(0)
+
+
+@pytest.fixture
+def review(window):
+    return Review(window)
+
+
+def begun(review, step=""):
+    run = ScriptRun(read_script(REVIEW), review.guide)
+    run.go(step) if step else run.next()
+    review.window.answer("choice", "Start")
+    review.window.wait(4)
+    assert review.guide.asking
+    return run
+
+
+def test_where_a_step_is_in_a_review():
+    s = read_script(REVIEW)
+    assert [x.place for x in s.steps] == [
+        None,
+        ("Pump", "Introduction"),
+        *[("Pump", "Change")] * 3,
+        ("Pump", "Reason"),
+    ]
+    assert s.at("Pump", "Change") == "change" and s.at("Pump", "Change", "line") == "line"
+    assert s.at("Pump", "Doubt") is None and s.at("Valve", "Change") is None
+
+
+def test_the_script_follows_the_person_through_the_review(review):
+    run = begun(review)
+    review.go("Change")  # by hand, while its question is open
+    review.window.wait(4)
+    assert run.cursor.at == "change" and review.guide.asking
+    run.go("reason")
+    review.window.wait(4)
+    assert run.cursor.at == "reason" and review.at["step"] == "Reason"  # its own press: no echo
+    review.go("Change")
+    assert run.cursor.at == "change"
+    run.go("line")
+    review.window.wait(4)
+    review.go("Change")  # it is there already
+    assert run.cursor.at == "line" and review.guide.asking
+
+
+def test_a_place_without_a_step_is_said(review):
+    run = begun(review, "change")
+    review.go("Doubt")
+    said = review.window.said[-1]
+    assert "**Doubt**" in said[0] and "no step" in said[0] and said[2] == (BACK, LEAVE)
+    assert run.cursor.at == "change" and "Doubt" in run.notes().problem
+    count = len(review.window.said)
+    review.go("Evidence")  # it was said
+    assert len(review.window.said) == count
+    review.go("Change")
+    review.window.wait(4)
+    assert review.window.said[-1][0] == "Here." and not run.problem
+    review.go("Change", change="Valve")
+    review.window.answer("choice", BACK)
+    review.window.wait(4)
+    assert run.cursor.at == "change" and review.guide.asking
+    review.go("")
+    assert "closed" in review.window.said[-1][0]
+    review.window.answer("choice", LEAVE)
+    assert run.ended == "Left" and review.guide.state == IDLE
+
+
+def test_the_press_a_step_waits_for_and_another_way_to_move(review):
+    run = begun(review, "why")
+    review.at = review.at | {"step": "Reason"}
+    review.guide.review_moved()  # the press moves the review, and then is known as the press
+    review.window.watched["review.next"]()
+    review.window.fire(0)
+    review.window.wait(4)
+    assert run.cursor.at == "reason" and "why" in run.done
+    run.go("why")
+    review.window.wait(4)
+    review.go("Doubt")  # some other way
+    assert run.cursor.at == "why" and "why" in run.done and "no step" in review.window.said[-1][0]
+    review.go("Reason")
+    assert run.cursor.at == "reason"
+
+
+def test_moved_while_the_pointer_was_on_its_way(review):
+    run = begun(review)
+    review.window.slow = True
+    run.go("reason")
+    review.guide.person_acted()
+    assert review.guide.state == PAUSED
+    review.window.slow = False
+    review.go("Change")
+    review.window.wait(4)
+    assert run.cursor.at == "change" and review.guide.state == DRIVING and review.guide.asking
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_left_and_taken_up_again_from_the_step_in_view(review, stop):
+    run = begun(review, "change")
+    review.guide.stop() if stop else run.leave()
+    assert run.resumable and run.strip().next_says == "Go on" and not review.guide.asking
+    assert review.guide.state == (STOPPED if stop else IDLE)
+    review.go("Reason")  # the person goes on alone
+    assert run.cursor.at == "change" and run.here == "reason"
+    run.next()
+    review.window.wait(4)
+    assert run.running and run.cursor.at == "reason" and review.guide.asking
+    run.leave()
+    review.go("Doubt")
+    assert run.here == "reason"  # none for that: where it was
+    review.guide.start("An agent's own")
+    run.resume()
+    assert not run.running and "An agent is guiding" in run.problem
+
+
+# ---- an agent beside it ----
+def test_an_agent_takes_no_step_in_a_script_the_person_accepted(review):
+    run = begun(review, "change")
+    guide, window = review.guide, review.window
+    empty = {"type": "object", "properties": {}}
+    graph = ToolSpec("show", "", lambda: {}, empty, effect="view")
+    offered = [*guide_tools(guide), graph]
+    tools = Dispatcher("t", lambda: offered, lambda s, i: True, refuse=guide.refuse)
+
+    def asks(name, args):
+        return json.loads(call(tools, Session(authenticated=True), name, args, 1))["result"]
+
+    before = (len(window.said), list(window.pressed), run.cursor.at)
+    for name, args in (
+        ("guide_start", {"title": "Mine"}),
+        ("guide_point", {"target": "review.next"}),
+        ("guide_press", {"target": "review.step:Reason"}),
+        ("guide_ask", {"text": "Well?"}),
+        ("guide_answer", {"wait": 1}),
+        ("guide_mark", {"target": "review.next"}),
+        ("guide_stop", {}),
+        ("show", {}),
+    ):
+        out = asks(name, args)
+        assert out["is_error"] and "A review" in out["content"], name
+    assert before == (len(window.said), window.pressed, run.cursor.at) and guide.asking
+    seen = asks("guide_targets", {})
+    assert not seen["is_error"]
+    assert json.loads(seen["content"])["script"] == {
+        "title": "A review",
+        "leads": True,
+        "step": "The change",
+    }
+    run.leave()
+    assert guide.describe()["script"] == {
+        "title": "A review",
+        "leads": False,
+        "step": "The change",
+        "ended": "Left",
+    }
+    guide.start("On from here")  # it asks, as ever
+    assert guide.state == "offered" and not guide.scripted
+    window.answer("choice", "Start")
+    assert guide.point(text="Mine now") == {"said": True} and not run.running
+    run.close()
+    assert guide.script() is None and not guide.movers

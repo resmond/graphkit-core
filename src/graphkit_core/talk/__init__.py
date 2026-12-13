@@ -7,9 +7,11 @@ it hears, and whether a click marks something.
 - ``voices``: the voices of the settings, a command or a server each (D42); ``making`` asks one for
   a recording, ``recordings`` keeps it, ``players`` plays it.
 - ``speaker``: which of them says a line, and what may be sent to whom.
+- ``ahead``: the recordings of many lines, made before they are wanted (D49).
 - ``log``: what was said, kept on this computer.
 """
 
+from graphkit_core.talk.ahead import Ahead
 from graphkit_core.talk.controls import (
     ACTIVITIES,
     ALL,
@@ -47,6 +49,7 @@ from graphkit_core.talk.voices import COMPUTER, VoiceConfig, read_order, read_vo
 __all__ = [
     "ACTIVITIES",
     "ALL",
+    "Ahead",
     "Aloud",
     "CHOICES",
     "COMPUTER",

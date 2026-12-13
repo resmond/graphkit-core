@@ -44,6 +44,8 @@ from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE
 
 NEXT, PRESS, VERDICT = WAITS = ("next", "press", "verdict")
 KIND = "guide script"
+ROW, PAGE = "review.list:", "review.step:"  # targets that say where in a review one is then
+INTRODUCTION = "Introduction"
 MAX_FILE, MAX_STEPS = 200_000, 40
 
 
@@ -82,6 +84,20 @@ class ScriptStep:
     test_press: str = ""  # only a test reads it
     expect: Expect = Expect()
 
+    @property
+    def place(self) -> tuple[str, str] | None:
+        """Where in a review this step is (the change, "": not said; the step), from what it
+        presses to get there, or else from what it expects. None: it is not about a review."""
+        change = where = ""
+        for name in self.press:
+            if name.startswith(ROW):
+                change, where = name[len(ROW) :], INTRODUCTION
+            elif name.startswith(PAGE):
+                where = name[len(PAGE) :]
+        if self.wait != PRESS:  # after a press one is somewhere else
+            where = where or self.expect.step
+        return (change, where) if where else None
+
 
 @dataclass(frozen=True)
 class Script:
@@ -92,6 +108,16 @@ class Script:
 
     def step(self, name: str) -> ScriptStep:
         return next(s for s in self.steps if s.name == name)
+
+    def at(self, change: str, step: str, now: str = "") -> str | None:
+        """The name of the step for this place in a review: ``now``, the step one is at, if it is
+        one, else the first that is. None: there is none."""
+        here = [
+            s.name
+            for s in self.steps
+            if s.place is not None and s.place[1] == step and s.place[0] in ("", change)
+        ]
+        return now if now in here else here[0] if here else None
 
 
 def _known(data: Mapping[str, Any], known: set[str], where: str) -> None:
@@ -190,6 +216,13 @@ def read_script(text: str) -> Script:
         _text(data, "about", "the script", MAX_TEXT),
         _text(data, "spoken", "the script", MAX_TEXT),
     )
+
+
+def script_files(folder: Path | None) -> list[Path]:
+    """The scripts in ``folder``, by name."""
+    if folder is None or not folder.is_dir():
+        return []
+    return sorted(p for p in folder.glob("*.toml") if p.is_file())
 
 
 def load_script(path: Path) -> Script:

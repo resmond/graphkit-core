@@ -125,3 +125,10 @@ def test_lenient_lists_kinds_it_cannot_open(tmp_path):
     assert entry.describe is None
     with pytest.raises(sc.ConfigError, match="unknown kind"):
         entry.factory()
+
+
+def test_a_source_names_its_guide_scripts(tmp_path):
+    entry = load_config(write(tmp_path, CONFIG + 'scripts = "~/scripts"\n'))["codegraph"]
+    assert entry.scripts == Path("~/scripts").expanduser() and entry.changes is None
+    with pytest.raises(ConfigError, match="scripts is a folder"):
+        load_config(write(tmp_path, CONFIG + "scripts = 3\n"))

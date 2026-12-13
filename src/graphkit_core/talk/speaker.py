@@ -36,6 +36,7 @@ FRESH = 10  # s a failure counts for the line it was made ahead for, so it is no
 AT_ONCE = 3  # recordings one voice makes at the same time
 NO_VOICE = "no voice yet"
 QUIET, MAKING, SOUNDING = "quiet", "making", "sounding"
+READY, BUSY, OWN = "ready", "busy", "own"  # of a recording made ahead, with MAKING
 
 Began = Callable[[str, str, Mapping[str, Any]], None]  # its id, its name in the log, settings
 
@@ -151,6 +152,33 @@ class Speaker:
             voice = self.voices[name]
             if self._recorded(voice, line) is not None or not self._request(voice, line)[1]:
                 return
+
+    def make_ahead(self, line: Line, failed: set[tuple[str, str]]) -> str:
+        """Ask for the recording of ``line`` if it is missing, and say how it stands: READY, MAKING,
+        BUSY (ask again later), or OWN (this computer's voice will say it, without a recording).
+        Call it until it is ready. ``failed``: the caller's, so that no voice is asked twice."""
+        for name in self.chain():
+            if name == COMPUTER:
+                break
+            voice, key = self.voices[name], (name, line.text)
+            if self._recorded(voice, line) is not None:
+                return READY
+            if key in failed:
+                continue
+            if (doing := self._making.get(key)) is None:
+                if self._refusal(voice, line):
+                    continue
+                if sum(k[0] == name and not m.ended.is_set() for k, m in self._making.items()) >= (
+                    AT_ONCE - 1
+                ):
+                    return BUSY  # one is kept free for a line that is to be said now
+                doing, _why = self._request(voice, line)
+            if doing is not None and not doing.ended.is_set():
+                return MAKING
+            if doing is not None and doing.path is not None:
+                return READY
+            failed.add(key)
+        return OWN
 
     def costs(self, line: Line) -> bool:
         """Whether a voice that costs money would be asked for the line first."""

@@ -23,7 +23,7 @@ from graphkit_core.review import (
 )
 from graphkit_core.review.page import PROVISIONAL, ReviewPage
 from graphkit_core.review.subject import read_subject
-from graphkit_core.source_config import ConfigError, changes_of
+from graphkit_core.source_config import ConfigError, folder_of
 
 FILE = """
 kind = "change"
@@ -87,10 +87,10 @@ def test_a_file_with_a_mistake_says_which(tmp_path, text, why):
 
 
 def test_the_folder_is_named_in_the_sources_file(tmp_path):
-    assert changes_of("x", {}) is None
-    assert changes_of("x", {"changes": str(tmp_path)}) == tmp_path
+    assert folder_of("x", {}, "changes") is None
+    assert folder_of("x", {"changes": str(tmp_path)}, "changes") == tmp_path
     with pytest.raises(ConfigError, match="changes is a folder"):
-        changes_of("x", {"changes": 3})
+        folder_of("x", {"changes": 3}, "changes")
 
 
 # ---- the steps -------------------------------------------------------------------------------

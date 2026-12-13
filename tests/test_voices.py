@@ -31,7 +31,9 @@ from graphkit_core.talk import (
     STOP_READING,
     TALKING,
     WORKING,
+    Ahead,
     FoundPlayer,
+    Line,
     Preferences,
     Recordings,
     SpokenLog,
@@ -708,3 +710,48 @@ def test_voices_in_the_settings_file_are_kept_as_written_with_what_is_not_known(
     assert "from_the_future" in text and "sparkle" in text and "mood" in text and "nobody" in text
     assert Settings(author="Ada").with_hand_written().voices == s.voices
     assert Settings(voices=s.voices).voices_in_order() == ("narrator", "odd")
+
+
+# ---- many lines made ahead (D49) --------------------
+def test_the_lines_of_a_script_are_prepared_once_and_then_wait_for_nothing(studio):
+    s = studio
+    s.voices(narrator=s.narrator(remote=True, paid=True))
+    shown = [(f"Shown {n}", f"Said {n}.", f"The rest {n}.", "Why?") for n in range(4)]
+    lines = [x for words in shown for x in s.talk.lines(*words)]
+    told = []
+    ahead = Ahead(
+        s.speaker, lines, lambda _s, call: s.timers.append(call), lambda a: told.append(a.says)
+    )
+    assert ahead.paid() == sum(len(x.text) for x in lines) and not s.asked()  # only on request
+    ahead.start()
+    assert sum(not m.ended.is_set() for m in s.speaker._making.values()) <= 2  # one stays free
+    s.until(lambda: ahead.done)
+    assert sorted(s.asked()) == sorted(x.text for x in lines) and len(lines) == 8
+    assert (
+        told[0] == "Preparing the voice: 0 of 8 lines" and "8 of 8 lines are recorded" in told[-1]
+    )
+    again = Ahead(s.speaker, lines, None)
+    again.start()
+    assert again.done and not again.paid() and len(s.asked()) == 8
+    s.talk.choose(SPEAKING, ON)
+    s.talk.callout(*shown[2])
+    assert s.player.played and not s.own.said  # at once
+
+
+def test_what_a_voice_may_not_have_or_cannot_say_is_left_to_the_own_voice(studio):
+    s = studio
+    s.voices(narrator=s.narrator(remote=True))
+    lines = [
+        *s.talk.lines("Only **shown**"),
+        *s.talk.lines("x", "Broken line."),
+        Line("Fine.", True),
+    ]
+    ahead = Ahead(s.speaker, lines, lambda _s, call: s.timers.append(call))
+    ahead.start()
+    s.until(lambda: ahead.done)
+    assert sorted(s.asked()) == ["Broken line.", "Fine."]  # each once, and no text not for the ear
+    assert "1 of 3" in ahead.says and "own voice says the other 2" in ahead.says
+    s.voices()
+    alone = Ahead(s.speaker, lines, None)
+    alone.start()
+    assert alone.done and "nothing has to be prepared" in alone.says

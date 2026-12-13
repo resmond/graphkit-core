@@ -27,6 +27,8 @@ its password)::
     # proposed changes to judge, one file each (``graphkit_core.review``, D45); the verdicts go
     # into ``reviews/`` in the same folder
     changes = "~/work/changes"        # optional
+    # guide scripts to start in the app, one file each (``graphkit_core.sequence.script``, D49)
+    scripts = "~/work/scripts"        # optional
 
     [sources.mill]
     kind = "hal"                      # a LinuxCNC HAL configuration, read from its files
@@ -138,6 +140,7 @@ class SourceEntry:
     results: tuple[Path, ...] = ()  # folders of results collections about this graph (lenses)
     reviews: Path | None = None  # where verdicts on them are written (None: in each run)
     changes: Path | None = None  # a folder of proposed changes to judge (D45)
+    scripts: Path | None = None  # a folder of guide scripts to start in the app (D49)
     checkouts: Mapping[str, Path] = field(default_factory=dict)  # by project ("*": any)
     # the text a node stands for (the text viewer), from the opened source; None: no text
     text: Callable[[GraphSource], TextProvider] | None = None
@@ -243,7 +246,8 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
         text=text,
         results=results,
         reviews=reviews,
-        changes=changes_of(name, cfg),
+        changes=folder_of(name, cfg, "changes"),
+        scripts=folder_of(name, cfg, "scripts"),
         checkouts=checkouts,
     )
 
@@ -263,11 +267,11 @@ def results_of(name: str, cfg: Mapping[str, Any]) -> tuple[tuple[Path, ...], Pat
     )
 
 
-def changes_of(name: str, cfg: Mapping[str, Any]) -> Path | None:
-    """``changes``: the folder of proposed changes (D45)."""
-    folder = cfg.get("changes")
+def folder_of(name: str, cfg: Mapping[str, Any], key: str) -> Path | None:
+    """``changes`` (proposed changes, D45) or ``scripts`` (guide scripts, D49)."""
+    folder = cfg.get(key)
     if folder is not None and not (isinstance(folder, str) and folder):
-        raise ConfigError(f"[sources.{name}]: changes is a folder")
+        raise ConfigError(f"[sources.{name}]: {key} is a folder")
     return Path(folder).expanduser() if folder else None
 
 
