@@ -298,17 +298,21 @@ def clear_place(
     return home
 
 
-def review_plan(strips: Mapping[str, Size], code: Mapping[str, Size], lenses: Size) -> Plan:
+def review_plan(
+    strips: Mapping[str, Size], code: Mapping[str, Size], lenses: Size, graph: bool = True
+) -> Plan:
     """The plan of a graph with the Lenses panel and the code window over it, from left to right.
 
     ``strips``: the open panels of these two, with the size of each one's strip. ``code``: the sizes
     that show 60 characters by 12 lines (``part``), 100 by 25 (``full``) and as much as is of use
-    (``wish``). ``lenses``: the least size in which the Lenses panel works."""
+    (``wish``). ``lenses``: the least size in which the Lenses panel works. Without the ``graph`` (it is off
+    stage, D47) the two share the whole window, and what is left over is the code's."""
     panels: dict[str, Sequence[Form]] = {}
     if "lenses" in strips:
         size = strips["lenses"]
         wish = max(lenses[0], 760), max(lenses[1], 1000)
-        panels["lenses"] = Form("full", lenses, wish, 1), Form("strip", size, size, 0.15, True)
+        strip = Form("strip", size, size, 0.15, True)
+        panels["lenses"] = Form("full", lenses, wish, 1), strip
     if "code" in strips:
         size = strips["code"]
         panels["code"] = (
@@ -316,6 +320,18 @@ def review_plan(strips: Mapping[str, Size], code: Mapping[str, Size], lenses: Si
             Form("part", code["part"], code["full"], 0.6),
             Form("strip", size, size, 0.15, True),
         )
+    if not graph:
+        if "lenses" in strips:  # one width, whichever of the two has the focus
+            wide = Form("wide", (wish[0], lenses[1]), wish, 1)
+            panels["lenses"] = wide, Form("full", lenses, wish, 0.95), strip
+        if "code" in strips:  # all that is free
+            panels["code"] = tuple(
+                f if f.shelf else Form(f.name, f.least, (9999, 9999), f.worth)
+                for f in panels["code"]
+            )
+        panels["graph"] = (Form("ground", (1, 1), (1 if "code" in strips else 9999, 1), 0),)
+        ties = {"code": ("lenses",), "lenses": ("code",), "graph": ("lenses", "code")}
+        return Plan(panels, Split(ROW, tuple(panels)), ties)
     panels["graph"] = (
         Form("full", (800, 480), (9999, 9999), 1),
         Form("map", (320, 240), (600, 9999), 0.5),

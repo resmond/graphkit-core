@@ -162,6 +162,19 @@ def test_the_plan_of_a_review_serves_code_and_graph(size):
     assert "code" not in review_plan({"lenses": (30, 120)}, {}, (480, 520)).names()
 
 
+def test_with_the_graph_off_stage_the_code_has_all_that_is_free():
+    strips, size = {"lenses": (30, 120), "code": (30, 200)}, (2540, 1300)
+    code = {"part": (620, 330), "full": (960, 560), "wish": (1300, 1250)}
+    plan = review_plan(strips, code, (480, 520), graph=False)
+    for focus in ("code", "graph", "lenses"):  # it stands still, whatever is clicked
+        got = decide(plan, size, focus)
+        assert got.places["lenses"].width == 760
+        assert got.places["code"].width > 2540 - 760 - 40
+        assert got.places["code"].height == 1300
+    alone = decide(review_plan({"lenses": (30, 120)}, {}, (480, 520), False), size, "lenses")
+    assert alone.places["lenses"].width == 760  # a line of text is no longer for that
+
+
 def test_interest_follows_the_focus_and_its_ties():
     care = interest(PLAN, "code")
     assert care["code"] > care["lenses"] > care["graph"] == care["talk"]
