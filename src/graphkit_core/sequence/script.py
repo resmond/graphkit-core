@@ -9,7 +9,9 @@
     name = "change"                      # small letters, digits and "-"
     title = "The change itself"
     key = true                           # drawn larger
-    press = ["review.step:Change"]       # the guide presses these first, to get there
+    press = ["review.step:Change"]       # the guide presses these first, to get there; one that
+                                         # stays down is pressed only if it is up, and with "off"
+                                         # behind it ("panel.lenses off") only if it is down
     target = "change:src/a.h;new=49"     # what it then points at
     text = "..."                         # beside it, in Markdown
     spoken = "..."                       # as in guide_ask: the summary for the ear
@@ -46,6 +48,7 @@ from typing import Any
 from graphkit_core.cues import Cue, CueError, read_cues
 from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE
 
+OFF = " off"  # behind a target in ``press``: it should be up
 NEXT, PRESS, VERDICT = WAITS = ("next", "press", "verdict")
 KIND = "guide script"
 # targets that say where in a review one is then, of a proposed change or of a finding

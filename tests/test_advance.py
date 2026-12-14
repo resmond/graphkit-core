@@ -15,6 +15,7 @@ from graphkit_core.guide import (
     PAUSED,
     STOPPED,
     Guide,
+    Target,
     guide_tools,
 )
 from graphkit_core.rpc.protocol import Dispatcher, Session
@@ -337,3 +338,22 @@ def test_the_same_script_as_a_test(window, guide):
 def test_where_a_sentence_begins():
     assert sentence_at(ONE, 3) == 0 and sentence_at(ONE, 25) == 19
     assert sentence_at("No 3.5 here.", 8) == 0
+
+
+def test_a_panel_closed_and_a_target_waited_for(window, guide):
+    text = WALK.replace('title = "Two"', 'title = "Two"\npress = ["panel.lenses off"]')
+    text = text.replace('text = "The second."', 'text = "The second."\ntarget = "late"')
+    run = ScriptRun(read_script(text), guide)
+    window.all["panel.lenses"] = Target("panel.lenses", "Lenses", safe=True, checked=False)
+    window.all["late"] = Target("late", "Late", visible=False)
+    run.go("two")
+    window.answer("choice", "Start")
+    assert not window.pressed  # it is closed already
+    window.wait(3)
+    assert not run.problem and window.said[-1][1] != "late"
+    window.all["late"] = Target("late", "Late")  # the picture stands still
+    window.wait()
+    assert window.said[-1][1] == "late"
+    window.all["panel.lenses"] = Target("panel.lenses", "Lenses", safe=True, checked=True)
+    run.go("two")
+    assert window.pressed == ["panel.lenses"]

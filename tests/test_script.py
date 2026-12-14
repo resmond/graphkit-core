@@ -186,6 +186,7 @@ def test_it_can_do_no_more_than_a_guide(window, guide, name):
     run = ScriptRun(read_script(text), guide)
     run.next()
     window.answer("choice", "Start")
+    window.wait(TRIES)  # it might still come
     assert name in run.notes().problem and not window.pressed
     assert "cannot be shown" in window.said[-1][0] and window.said[-1][2] == (NEXT, LEAVE)
     run.next()
@@ -224,7 +225,7 @@ def test_a_step_that_cannot_be_shown_fails(window, guide):
         StandIn(window, guide),
     )
     run.next()
-    window.wait(10)
+    window.wait(10 + TRIES)
     assert run.results["open"].state == FAILED and "panel closed" in run.results["open"].why
     assert run.results["judge"].state == PASSED
 

@@ -58,7 +58,7 @@ from graphkit_core.sequence.model import (
     Mark,
     Strip,
 )
-from graphkit_core.sequence.script import NEXT, PRESS, VERDICT, Expect, Script, ScriptStep
+from graphkit_core.sequence.script import NEXT, OFF, PRESS, VERDICT, Expect, Script, ScriptStep
 from graphkit_core.sequence.track import START, Cursor, Notes, Piece, Track
 from graphkit_core.talk import SAID, Place
 from graphkit_core.tools import Later
@@ -308,16 +308,34 @@ class ScriptRun(Track):
 
     def _press(self, step: ScriptStep, left: tuple[str, ...]) -> None:
         """Get to where the step points: what the guide may press, and is not on already."""
-        while left and (t := self.guide.display.target(left[0])) is not None and t.checked:
+        while left:
+            name, want = left[0].removesuffix(OFF), not left[0].endswith(OFF)
+            t = self.guide.display.target(name)
+            if t is None or t.checked is None or t.checked != want:
+                break
             left = left[1:]
         if not left:
-            self._ask(step)
+            self._when_there(step.target, lambda: self._ask(step))
             return
 
         def rest() -> None:
             self._press(step, left[1:])
 
-        self._call(lambda: self.guide.press(left[0], "on"), lambda _r: self._soon(rest))
+        def press() -> None:
+            self._call(
+                lambda: self.guide.press(name, "on" if want else "off"), lambda _r: self._soon(rest)
+            )
+
+        self._when_there(name, press)
+
+    def _when_there(self, name: str, then: Callable[[], None], looks: int = TRIES) -> None:
+        """``then()`` once ``name`` is on the screen: after a press the picture may still be moving.
+        Also when that takes too long: then the guide says what is wrong."""
+        t = self.guide.display.target(name) if name else None
+        if not name or not looks or (t is not None and t.visible):
+            then()
+        else:
+            self._soon(lambda: self._when_there(name, then, looks - 1))
 
     def _ask(self, step: ScriptStep) -> None:
         self.guide.talk.go_on_at(self._place)
