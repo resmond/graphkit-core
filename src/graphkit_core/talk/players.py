@@ -31,7 +31,8 @@ class Player(Protocol):
     def available(self) -> str: ...  # "" when it can play, else why not
     def note(self, pace: float) -> str: ...  # what it cannot do for this pace
     def play(self, path: Path, pace: float, done: Callable[[str], None]) -> None:
-        """Start, and return at once. ``done(problem)`` when it has ended; not after ``stop``."""
+        """Start, and return at once. ``done(problem)`` when it has ended; not after ``stop``. One
+        that ``can_skip`` also takes ``since``, the second of the recording to begin at."""
 
     def stop(self) -> None: ...  # at once, and only what this player plays
 
@@ -53,13 +54,18 @@ class FoundPlayer:
             return ""
         return "at its own pace: ffplay is not installed"
 
-    def steps(self, path: Path, pace: float, spare: Path) -> list[list[str]]:
+    @property
+    def can_skip(self) -> bool:
+        return bool(shutil.which("ffplay"))
+
+    def steps(self, path: Path, pace: float, spare: Path, since: float = 0.0) -> list[list[str]]:
         """The programs to run, one after the other. ``spare``: a file one may make."""
         source = f"file:{path.absolute()}"
         tempo = [] if abs(pace - 1) < 0.01 else ["-af", f"atempo={pace:.3f}"]
         if shutil.which("ffplay"):
             quiet = ["-nodisp", "-autoexit", "-hide_banner", "-loglevel", "error"]
-            return [["ffplay", *quiet, *tempo, "-i", source]]
+            skip = ["-ss", f"{since:.3f}"] if since > 0 else []
+            return [["ffplay", *quiet, *tempo, *skip, "-i", source]]
         plain = self._plain()
         if shutil.which("ffmpeg") and (tempo or path.suffix != ".wav"):
             quiet = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
@@ -70,9 +76,11 @@ class FoundPlayer:
             ]
         return [[plain, str(path.absolute())]]
 
-    def play(self, path: Path, pace: float, done: Callable[[str], None]) -> None:
+    def play(
+        self, path: Path, pace: float, done: Callable[[str], None], since: float = 0.0
+    ) -> None:
         self.stop()
-        playing = self._playing = _Playing(lambda spare: self.steps(path, pace, spare))
+        playing = self._playing = _Playing(lambda spare: self.steps(path, pace, spare, since))
         playing.start()
 
         def look() -> None:

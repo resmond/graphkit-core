@@ -32,12 +32,17 @@ nothing.
 **Comparing voices.** ``say_again`` says the last line in another voice, and ``prefer`` writes down
 that the person liked this one better than the one before.
 
+**Held** (D59). Who pauses a walkthrough stops the voice with ``hold``, which gives the sentence it
+was in; ``go_on_at`` has the next callout, the same one again, begin there. ``over`` says when a
+callout has been said, or that nobody says it.
+
 Which voice speaks is ``speaker.Speaker``'s. A recogniser is replaceable too (``Recogniser``).
 Every call here, and every report from them, is made on the one thread that draws the window.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -161,6 +166,21 @@ class Aloud:
     rest: str = ""  # what More would go on with
 
 
+@dataclass(frozen=True)
+class Place:
+    """Where a callout's words were held: which of its lines, and the character where the sentence
+    begins. Beyond the last line: all was said."""
+
+    line: int
+    since: int = 0
+
+
+def sentence_at(text: str, at: int) -> int:
+    """Where the sentence begins that the character ``at`` is in."""
+    starts = [m.end() for m in re.finditer(r"[.!?…][\"')\]”’»]*\s+", text)]
+    return max((s for s in starts if s <= at), default=0)
+
+
 @dataclass
 class _Callout:
     """The open callout: as shown, and as said."""
@@ -173,6 +193,7 @@ class _Callout:
     read: bool = False  # at least in part
     allowed: bool = False  # the person wants to hear it, so its rest is offered
     resumed: bool = False  # it was cut off while the person spoke: not logged twice
+    since: int = 0  # the character the first due line begins at
 
 
 @dataclass
@@ -184,6 +205,7 @@ class _Reading:
     shown: str = ""
     resumed: bool = False
     again: str = ""  # in this voice only, to compare
+    since: int = 0  # the character its first line begins at
 
     def holds(self, line: Line) -> bool:
         """Whether ``line`` is being read or comes later."""
@@ -210,6 +232,7 @@ class Talk:
         self._hearing = IDLE  # Listening's activity
         self._callout: _Callout | None = None
         self._coming: _Callout | None = None  # its pointer is on the way
+        self._place: Place | None = None  # where the next callout's words go on
         self._reading: _Reading | None = None  # the reading going on
         self.detail = SUMMARY
         self.triggers = Triggers()  # words that act when said alone (D52)
@@ -235,6 +258,10 @@ class Talk:
     def watch(self, changed: Callable[[], None]) -> None:
         """``changed()`` after anything here changed."""
         self._watchers.append(changed)
+
+    def unwatch(self, changed: Callable[[], None]) -> None:
+        if changed in self._watchers:
+            self._watchers.remove(changed)
 
     def row(self, name: str) -> Row:
         choice = self._choice[name]
@@ -500,10 +527,60 @@ class Talk:
             self._prepare(c)
         if self.cues is not None:
             self.cues.open(cues, (c.summary.text, c.more.text if c.more else ""))
+        self._go_to_place(c)
         self._read()
         if not c.allowed or self.speaker.available():
             self._cues_unsaid()
         self._changed()
+
+    def _go_to_place(self, c: _Callout) -> None:
+        place, self._place = self._place, None
+        if place is None or not c.due:
+            return
+        before, c.due = c.due[: place.line], c.due[place.line :]
+        if self.cues is not None:
+            for line in before:
+                self.cues.skip(line.text)
+        c.resumed = True
+        if c.due:
+            c.since = min(place.since, len(c.due[0].text))
+        else:
+            c.read = True
+
+    def hold(self) -> Place | None:
+        """The voice stops at once; the callout and what is lit stay. Where it was: None if nothing
+        of it was begun, or nobody says it."""
+        c, was = self._callout, self._reading
+        if c is None or not c.allowed or (was is not None and was.again):
+            self._cut()
+            return None
+        if was is None:
+            c.due = ()
+            if self.cues is not None:
+                self.cues.halt()
+            return Place(len(self._parts(c))) if c.read else None
+        line = was.lines[len(was.lines) - len(was.left) - 1]
+        at = sentence_at(line.text, self.speaker.place()) if self.sounds else 0
+        self._cut()
+        c.due = ()
+        self._changed()
+        parts = self._parts(c)
+        return next((Place(i, at) for i, x in enumerate(parts) if x is line), Place(len(parts)))
+
+    def go_on_at(self, place: Place | None) -> None:
+        """The next callout is the one that was held: its words begin at ``place``."""
+        self._place = place
+
+    @property
+    def over(self) -> str:
+        """``said``: the open callout has been read; ``silent``: nobody reads it. Empty while it is
+        being read or will be, while the person speaks, and when none is open."""
+        c = self._callout
+        if c is None or self._reading is not None or self._hearing == HEARING:
+            return ""
+        if c.allowed and c.read and not c.due:
+            return SAID
+        return SILENT
 
     def callout_gone(self) -> None:
         """It was answered, or it went."""
@@ -539,8 +616,8 @@ class Talk:
         if self.speaker.available():
             return
         lines, c.due, c.read = list(c.due), (), True
-        reading = _Reading(lines, list(lines), c.shown, c.resumed)
-        c.resumed = False
+        reading = _Reading(lines, list(lines), c.shown, c.resumed, since=c.since)
+        c.resumed, c.since = False, 0
         self._start(reading)
 
     def _start(self, reading: _Reading) -> None:
@@ -555,6 +632,7 @@ class Talk:
             self._changed()
             return
         line = reading.left.pop(0)
+        since, reading.since = reading.since, 0
 
         def began(voice: str, name: str, settings: Mapping[str, Any]) -> None:
             if self._reading is not reading:
@@ -590,7 +668,7 @@ class Talk:
                 self._once_over()
             self._changed()
 
-        self.speaker.speak(line, done, began, reading.again)
+        self.speaker.speak(line, done, began, reading.again, since)
 
     def _quiet(self) -> None:
         """End the reading; a *once* is used up."""
@@ -698,5 +776,5 @@ class Talk:
         self._changed()
 
     def _changed(self) -> None:
-        for changed in self._watchers:
+        for changed in list(self._watchers):
             changed()

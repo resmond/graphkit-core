@@ -70,6 +70,12 @@ class _Job:
     began: Began
     skipped: list[tuple[str, str]] = field(default_factory=list)  # title, why
     by: str = ""  # the voice that sounds
+    since: int = 0  # the character of the line to begin at
+
+
+def _from(moment: Callable[[int], float], since: int) -> Callable[[int], float]:
+    """The same moments for who begins at the character ``since``; what is before it is past."""
+    return (lambda place: moment(place) - moment(since)) if since else moment
 
 
 class Speaker:
@@ -87,6 +93,8 @@ class Speaker:
         self.player: Player | None = None
         # of the line that sounds: for a place in its text, the second it is said (D53)
         self.moment: Callable[[int], float] = lambda place: 0.0
+        self.clock: Callable[[], float] = time.monotonic
+        self._sounded = 0.0  # when it began
         self._job: _Job | None = None
         self._making: dict[tuple[str, str], _Making] = {}
         self._closing = threading.Event()
@@ -196,14 +204,27 @@ class Speaker:
 
     # ---- saying it -----------------------------------------------------------------------------
     def speak(
-        self, line: Line, done: Callable[[str], None], began: Began | None = None, only: str = ""
+        self,
+        line: Line,
+        done: Callable[[str], None],
+        began: Began | None = None,
+        only: str = "",
+        since: int = 0,
     ) -> None:
         """Say ``line``, and return at once. ``began`` when a voice begins; ``done(problem)`` when
-        it has ended by itself, not after ``stop``. ``only``: this voice and no other."""
+        it has ended by itself, not after ``stop``. ``only``: this voice and no other. ``since``:
+        the character to begin at; what cannot begin there begins at the start."""
         self.stop()
         chain = [only] if only else self.chain()
-        self._job = _Job(line, chain, done, began or (lambda *_: None))
+        self._job = _Job(line, chain, done, began or (lambda *_: None), since=since)
         self._next(self._job)
+
+    def place(self) -> int:
+        """The character of the line that sounds which is being said now; 0 before it sounds."""
+        if self._job is None or not self._job.by:
+            return 0
+        gone, text = self.clock() - self._sounded, self._job.line.text
+        return next((p for p in range(len(text), 0, -1) if self.moment(p) <= gone), 0)
 
     def stop(self) -> None:
         """At once, and only what we say. A recording being made is still kept."""
@@ -252,7 +273,7 @@ class Speaker:
         job.done("")
 
     def _sounds(self, job: _Job, name: str, log_name: str, settings: Mapping[str, Any]) -> None:
-        job.by, self.state = name, SOUNDING
+        job.by, self.state, self._sounded = name, SOUNDING, self.clock()
         self.note = self.title(name) if self.voices else ""
         self.because = ", ".join(f"{title} {why}" for title, why in job.skipped)
         job.began(name, log_name, settings)
@@ -266,9 +287,11 @@ class Speaker:
             return why
         if hasattr(self.own, "rate"):
             self.own.rate = rate_of(self.pace)
-        self.moment = moments(job.line.text, pace=self.pace)
+        self.moment = _from(moments(job.line.text, pace=self.pace), job.since)
         self._sounds(job, COMPUTER, self.own.name, self.own.settings)
-        self.own.speak(job.line.text, lambda problem="": self._ended(job, COMPUTER, problem))
+        self.own.speak(
+            job.line.text[job.since :], lambda problem="": self._ended(job, COMPUTER, problem)
+        )
         return ""
 
     # ---- a voice of the settings -----------------------------------------------------------------
@@ -309,11 +332,16 @@ class Speaker:
     def _play(self, job: _Job, voice: VoiceConfig, got: Recording) -> None:
         low, high = PACES
         pace = min(max(self.pace, low), high)
-        self.moment = moments(job.line.text, got.words, seconds_of(got.path), pace)
+        moment = moments(job.line.text, got.words, seconds_of(got.path), pace)
+        since = job.since if getattr(self.player, "can_skip", False) else 0
+        skip = {"since": moment(since) * pace} if since else {}  # seconds of the recording
+        self.moment = _from(moment, since)
         self._sounds(job, voice.name, voice.name, voice.settings)
         if note := self.player.note(pace):
             self.because = ", ".join(x for x in (self.because, note) if x)
-        self.player.play(got.path, pace, lambda problem="": self._ended(job, voice.name, problem))
+        self.player.play(
+            got.path, pace, lambda problem="": self._ended(job, voice.name, problem), **skip
+        )
 
     def _recorded(self, voice: VoiceConfig, line: Line) -> Recording | None:
         if self.library is None:

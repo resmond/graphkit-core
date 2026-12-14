@@ -18,6 +18,9 @@ The rules:
 - The person accepts **who** leads. While a guide script leads (D49), an agent may read where it is
   (``guide_targets``) and look, but takes no step, answers nothing and cannot end it; once the
   person has left the script, it may ask with ``guide_start``.
+- **Asked during a script** (D59). What the person asks while a script leads pauses it, and then the
+  agent may answer in the window (``may_answer``): point, ask and mark, not press. That ends when
+  they carry on.
 - A guide nobody has driven for ``IDLE_SECONDS`` ends by itself.
 
 A call that waits (for the pointer to arrive, for an answer) returns a ``tools.Later``. An answer
@@ -59,8 +62,11 @@ AN_AGENT = "An agent"
 START, NOT_NOW, NEXT = "Start", "Not now", "Next"
 SCRIPT_LEADS = (
     "The person started a guide script ({title}) and it leads, not you. guide_targets says where "
-    "it is. Only they can leave it; then guide_start asks whether you may go on from there."
+    "it is. If they ask you something (guide_heard), it pauses, and you may answer with "
+    "guide_point or guide_ask until they carry on. Only they can leave it; then guide_start asks "
+    "whether you may go on from there."
 )
+CARRY_ON, ASK_MORE = "Carry on", "Ask again"  # under an agent's answer during a script
 WAIT_SECONDS, MAX_WAIT_SECONDS = 25, 300  # unsaid: within a client's own 30 s limit
 IDLE_SECONDS = 600.0
 MAX_TEXT, MAX_TITLE = 600, 80
@@ -169,6 +175,13 @@ class Guide:
         self._unwatch: Callable[[], None] | None = None
         self._for_verdict = False  # the open question ends with a verdict
         self._pressing = ""  # the target the open question waits to see pressed
+        # the person asked something while a script leads, and has not carried on
+        self.may_answer = False
+        self.meanwhile: dict[str, Any] = {}  # the verdict they gave while it was paused
+        self._aside: Callable[[str, str], None] | None = None  # who gets the open question's answer
+        # of the script that leads: what a press under an agent's answer does (a script says)
+        self.on_aside: Callable[[str, str], None] | None = None
+        self.askers: list[Callable[[str, bool], None]] = []  # told what they asked, and if it went
         # where the person is in a review that is open (None: none is): a host says
         self.review: Callable[[], Mapping[str, Any] | None] = lambda: None
         self.watchers: list[Callable[[], None]] = []  # called when ``state`` has changed
@@ -183,6 +196,41 @@ class Guide:
             self._set(PAUSED)
             self._halt("Paused: the person is using the window. Wait with guide_answer.")
 
+    @property
+    def can_pause(self) -> bool:
+        """The marker offers Pause: a script leads, and the person has let it."""
+        return self.scripted and self.state == DRIVING
+
+    def pause(self) -> None:
+        """The person's Pause, also while a script's question is open: it is taken back."""
+        if self.state != DRIVING:
+            return
+        if asked := self._open:
+            self._close_question()
+        self._set(PAUSED)
+        self._halt("Paused by the person. Wait with guide_answer.")
+        if asked:
+            self._tell({"taken_back": True}, keep=False)
+
+    def aside(
+        self,
+        text: str,
+        at: str | None,
+        choices: Sequence[str],
+        answer: Callable[[str, str], None],
+        question: str = "",
+        reply: bool = False,
+        keep: Sequence[str] = (),
+    ) -> None:
+        """While it is paused, whoever leads shows a callout that is not read aloud; ``answer(kind,
+        value)`` gets what the person chose or wrote. No tool does this."""
+        if self.state != PAUSED:
+            raise GuideError("not paused")
+        self._close_question()
+        self._open, self.choices, self._aside = True, tuple(choices), answer
+        self.said += 1
+        self.display.callout(text, at, choices, reply, self._answered, question, keep)
+
     def tell(self, text: str) -> bool:
         """The person says something that answers no question: whether an agent listens."""
         marks = [
@@ -193,12 +241,22 @@ class Guide:
         view = dict(self.view())
         if (at := self.review()) is not None:
             view["review"] = dict(at)
-        return self.heard.send(sentence(text, marks, view))
+        if during := self.scripted and self.state != OFFERED:
+            view["script"] = dict(self.script() or {})
+            self.pause()
+        sent = self.heard.send(sentence(text, marks, view))
+        if during:
+            self.may_answer = sent
+            for asked in list(self.askers):
+                asked(text, sent)
+        return sent
 
     def verdict_given(self, facts: Mapping[str, Any]) -> None:
         """The host tells that the person gave a verdict just now (it is written already)."""
         if self._for_verdict:
             self._answered("verdict", "", facts)
+        elif self.state == PAUSED:
+            self.meanwhile = dict(facts)
 
     def review_moved(self) -> None:
         """The host tells that the review is at another step or in another order. A question that
@@ -232,8 +290,10 @@ class Guide:
 
     def carry_on(self) -> None:
         if self.state == PAUSED:
+            self._close_question()  # an agent's answer to what they asked, or the script's own
+            self._halt("The person carried on.")
+            self._tell({"carry_on": True})  # before whoever leads goes on, and asks anew
             self._set(DRIVING)
-            self._tell({"carry_on": True})
 
     def stop(self) -> None:
         """The person's Stop: everything goes, and the agent stays out of the view."""
@@ -255,13 +315,14 @@ class Guide:
         """A guide script leads (or asks whether it may), and not an agent."""
         return self.by != AN_AGENT and self.state in (OFFERED, DRIVING, PAUSED)
 
-    def agents(self, call: Callable[..., Any]) -> Callable[..., Any]:
+    def agents(self, call: Callable[..., Any], answers: bool = False) -> Callable[..., Any]:
         """``call`` for the tools. What the person accepted was the script, so an agent takes no
-        step in it and does not answer, stop or replace it."""
+        step in it and does not answer, stop or replace it. ``answers``: it may be called to answer
+        what the person asked while the script is paused."""
 
         @wraps(call)
         def checked(*args: Any, **kw: Any) -> Any:
-            if self.scripted:
+            if self.scripted and not (answers and self.may_answer and self.state == PAUSED):
                 raise GuideError(SCRIPT_LEADS.format(title=self.title))
             return call(*args, **kw)
 
@@ -308,7 +369,7 @@ class Guide:
             raise GuideError("spoken goes with a text: the person must be able to read it too")
         tied = self._cues(cues, aloud)
         if not target:
-            self._say(words, None, (), False, None, aloud, cues=tied)
+            self._told(words, None, aloud, tied)
             return {"said": True}
         self._visible(target)
         if words:
@@ -316,13 +377,24 @@ class Guide:
 
         def arrived() -> dict[str, Any]:
             if words:
-                self._say(words, target, (), False, None, aloud, cues=tied)
+                self._told(words, target, aloud, tied)
             now = self.display.target(target)
             if now is not None and now.away:
                 return {"at": target, "in_view": False, "note": "the person scrolled elsewhere"}
             return {"at": target}
 
         return self._go(target, arrived)
+
+    def _told(
+        self, words: str, at: str | None, aloud: tuple[str, str], cues: Sequence[Cue]
+    ) -> None:
+        """Say something that is no question. An agent's answer during a script has the person's
+        ways on below it."""
+        if self.may_answer and self.state == PAUSED and self.on_aside is not None:
+            self._question(words, at, (CARRY_ON, ASK_MORE), False, aloud, cues=cues)
+            self._aside = self.on_aside
+        else:
+            self._say(words, at, (), False, None, aloud, cues=cues)
 
     def press(self, target: str, want: str = "") -> Later:
         self._may_step()
@@ -432,8 +504,10 @@ class Guide:
         out: dict[str, Any] = {"state": self.state}
         if self.title and self.state != IDLE:
             out["title"] = self.title
-        if self._open:
+        if self._open and self._aside is None:
             out["question_open"] = True
+        if self.may_answer:
+            out["may_answer"] = True
         if (at := self.review()) is not None:
             out["review"] = dict(at)
         if (script := self.script()) is not None:
@@ -487,6 +561,9 @@ class Guide:
     # ---- the parts -------------------------------------------------------------------------
     def _set(self, state: str) -> None:
         self.state = state
+        self.may_answer = False
+        if state == PAUSED:
+            self.meanwhile = {}
         if state in (IDLE, STOPPED):
             self.marks.clear_by(AGENT)  # the person's stay: they may still write about them
             self._clear()
@@ -512,13 +589,14 @@ class Guide:
             self._end(IDLE, "The guide ended: nothing happened for a while.")
 
     def _may_step(self) -> None:
-        if self.state == PAUSED:
+        answers = self.may_answer and self.state == PAUSED
+        if self.state == PAUSED and not answers:
             raise GuideError("Paused: the person is using the window. Wait with guide_answer.")
         if self.state == STOPPED:
             raise GuideError("The person stopped the guide. Talk to them in the chat.")
-        if self.state != DRIVING:
+        if self.state != DRIVING and not answers:
             raise GuideError("not started: guide_start asks the person first")
-        if self._open:
+        if self._open and self._aside is None:  # an aside makes room for the answer
             raise GuideError("a question is open, so it is the person's turn: guide_answer waits")
         if self._move is not None:
             raise GuideError("the pointer is still moving for another call")
@@ -559,6 +637,8 @@ class Guide:
 
     def _go(self, target: str, then: Callable[[], Any]) -> Later:
         """Move to ``target``, then ``then()``: its result is the call's."""
+        if self._aside is not None:
+            self._close_question()
         out = self._move = Later("The pointer is moving.")
         self.talk.callout_gone()  # the display takes it away: it was about the last target
 
@@ -594,6 +674,7 @@ class Guide:
         cues: Sequence[Cue] = (),
     ) -> None:
         self._open, self.last_answer, self.choices = True, None, tuple(choices)
+        self._aside = None
         self._say(text, at, choices, reply, self._answered, spoken, question, cues)
 
     def _say(
@@ -609,7 +690,7 @@ class Guide:
     ) -> None:
         """Show a callout, and have it read aloud if the person wants that (not its choices)."""
         self.said += 1
-        if not self.scripted:
+        if not self.scripted or self.may_answer:
             self.heard.answered()
         keep = tuple(dict.fromkeys(name for cue in cues for name in cue.show))
         self.display.callout(text, at, choices, reply, answer, question, keep)
@@ -623,7 +704,11 @@ class Guide:
         """``kind``: choice, reply, pressed, moved or verdict (``facts``: the answer in full)."""
         if not self._open:
             return
+        aside = self._aside
         self._close_question()
+        if aside is not None:
+            aside(kind, value)
+            return
         self.talk.callout_gone()  # they have read it
         if self.state == OFFERED:
             if value == START:
@@ -644,7 +729,7 @@ class Guide:
 
     def _close_question(self) -> None:
         self._open, self._for_verdict, self.choices = False, False, ()
-        self._pressing = ""
+        self._pressing, self._aside = "", None
         if self._unwatch is not None:
             self._unwatch()
             self._unwatch = None
@@ -795,7 +880,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "Move your pointer to a target, which lights up, and explain it in a callout "
                 f"beside it (text, at most {MAX_TEXT} characters). Text alone says something "
                 "without pointing. The callout stays until the next step.",
-                guide.agents(guide.point),
+                guide.agents(guide.point, answers=True),
                 _obj(
                     {
                         "target": _TARGET,
@@ -832,7 +917,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "With either, no button "
                 "is needed, and the callout goes away by itself. While it is open, the window is "
                 "theirs to use.",
-                guide.agents(guide.ask),
+                guide.agents(guide.ask, answers=True),
                 _obj(
                     {
                         "text": {"type": "string"},
@@ -854,7 +939,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "guide_answer",
                 "Wait (on) for the person: the answer to the open question, or that they let you "
                 "carry on after a pause. Gives the last answer again if nothing is open.",
-                guide.agents(guide.answer),
+                guide.agents(guide.answer, answers=True),
                 _obj({"wait": _WAIT}),
                 effect="read",
             ),
@@ -865,7 +950,9 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "(what they have numbered: number, target, title) and view (what is shown). Works "
                 "without guide_start, and allows nothing more: to show them something, ask with "
                 "guide_start. The window tells them that you listen, while this waits and for a "
-                f"minute after; then call it again, or they are told that nobody listens. Up to "
+                "minute after; then call it again, or they are told that nobody listens. If view "
+                "has a script, that waits for your answer: give it with guide_point or guide_ask, "
+                "without guide_start. Up to "
                 f"{KEPT} sentences are kept meanwhile (more: how many are left).",
                 guide.hear,
                 _obj({"wait": _HEAR_WAIT}),
@@ -884,7 +971,7 @@ def guide_tools(guide: Guide) -> list[ToolSpec]:
                 "guide_mark",
                 'Put a number on a target yourself, so you can ask about it ("do you mean #2 or '
                 "#3?\"). Your marks go when the guide ends; the person's stay.",
-                guide.agents(guide.mark),
+                guide.agents(guide.mark, answers=True),
                 _obj({"target": _TARGET, "title": {"type": "string"}}, ["target"]),
                 effect="view",
             ),

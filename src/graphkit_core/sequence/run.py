@@ -11,6 +11,10 @@ then they, or an agent they accept, go on from there. ``resume`` takes it up aga
 view. **The review moved by hand:** the script follows to its step for that place. If it has none
 it says so, and waits until it is let go on or left.
 
+**Paused** (D59), by the marker's Pause, a click in the window or a question they ask: the callout
+stays, with the ways on below it: carry on, back, ask, the other way to advance, stop. Carrying on
+begins at the sentence that was being said. How it goes from step to step is ``advance``'s.
+
 **As a test** it is given a ``Person``: the test's own stand-in, which answers and presses. An app
 never gives one. Then each step's ``expect`` is checked after it, and the strip says passed, failed
 or not checked. A step that fails does not end the test.
@@ -23,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from graphkit_core.guide import (
+    CARRY_ON,
     DRIVING,
     IDLE,
     MAX_WAIT_SECONDS,
@@ -34,6 +39,15 @@ from graphkit_core.guide import (
     offer_text,
 )
 from graphkit_core.guide import NEXT as NEXT_STEP
+from graphkit_core.sequence.advance import (
+    ADVANCES,
+    BETWEEN,
+    CONTINUOUS,
+    STEP_BY_STEP,
+    other,
+    reading_time,
+    runs_on,
+)
 from graphkit_core.sequence.model import (
     AHEAD,
     DONE,
@@ -46,6 +60,7 @@ from graphkit_core.sequence.model import (
 )
 from graphkit_core.sequence.script import NEXT, PRESS, VERDICT, Expect, Script, ScriptStep
 from graphkit_core.sequence.track import START, Cursor, Notes, Piece, Track
+from graphkit_core.talk import SAID, Place
 from graphkit_core.tools import Later
 
 GUIDE, PERSON = "guide", "person"  # the lanes
@@ -55,6 +70,9 @@ BY = "A script"  # would like to show you...
 FINISHED, LEFT, HALTED = "Finished", "Left", "Stopped"
 MAX_WHY = 300
 BACK, LEAVE = "Back to the script", "Leave the script"
+EARLIER, ASK, STOP = "Back", "Ask", "Stop"  # when it is paused
+SENT = "Sent. The answer comes here."
+NOT_SENT = "Nobody is listening now. Ask in the chat instead."
 TRIES = 20  # looks, before what is expected has failed
 
 
@@ -107,6 +125,17 @@ class ScriptRun(Track):
         self._turn = 0  # what was asked before the last move does not count any more
         self._to = START  # the step to begin at
         self._astray = False  # the review is where the script has no step, and it said so
+        self.advance = STEP_BY_STEP
+        self.hurry = 1.0  # a test's share of the time that reading and rests take
+        self._playing = False  # the present step goes on by itself
+        self._before = -1  # how many callouts there were before its own; -1: it is not asked for
+        self._planned: tuple[str, Callable[[], None]] | None = None  # why it goes on soon; cancel
+        self._held = False  # paused, and the ways on are there
+        self._there = False  # the pointer was at its target then
+        self._place: Place | None = None  # where the voice was then
+        guide.talk.watch(self._talk_changed)
+        guide.askers.append(self._asked)
+        guide.on_aside = self._chosen
         guide.watchers.append(self._guide_changed)
         guide.movers.append(self._review_moved)
         guide.script = self.describe
@@ -137,12 +166,38 @@ class ScriptRun(Track):
             self.go(self.cursor.next or self.cursor.steps[0])
         elif self.guide.state != OFFERED:
             at = self.cursor.at
-            if at and not self.problem and self.guide.asking and self.script.step(at).wait == NEXT:
+            shown = self._playing or (self.guide.asking and not self._held)
+            if at and not self.problem and shown and self.script.step(at).wait == NEXT:
                 self.done.add(at)  # it was shown, and this is the Next it waits for
             if self.cursor.next is None:
                 self.finish()
             else:
                 self.go(self.cursor.next)
+
+    def set_advance(self, name: str) -> None:
+        """How it goes on from here: the person's choice. The present step follows it at once, from
+        the sentence it is in."""
+        if name not in ADVANCES:
+            raise ValueError(f"an advance is one of {', '.join(ADVANCES)}, not {name!r}")
+        if name == self.advance:
+            return
+        self.advance = name
+        self.cursor.tell("advance")
+        at = self.cursor.at
+        if self._held and not self.guide.may_answer:
+            self._offer_ways()  # which names the other one
+        if (
+            self.running
+            and at
+            and self.guide.state == DRIVING
+            and self._shown()
+            and not self._astray
+        ):
+            if self._playing != self._runs_on(self.script.step(at)):
+                self._enter(at, self.guide.talk.hold())
+
+    def _runs_on(self, step: ScriptStep) -> bool:
+        return runs_on(self.advance, step, last=step is self.script.steps[-1])
 
     def leave(self) -> None:
         """The person, or an agent they accept, goes on from here without it."""
@@ -170,7 +225,7 @@ class ScriptRun(Track):
         self._enter(step)
 
     def finish(self, how: str = FINISHED) -> None:
-        self._turn += 1
+        self._rest()
         if self.running:
             self.running, self.ended = False, how
             self.guide.take_back()
@@ -183,12 +238,27 @@ class ScriptRun(Track):
         if self._guide_changed in self.guide.watchers:
             self.guide.watchers.remove(self._guide_changed)
             self.guide.movers.remove(self._review_moved)
+            self.guide.askers.remove(self._asked)
+            self.guide.talk.unwatch(self._talk_changed)
+            if self.guide.on_aside == self._chosen:
+                self.guide.on_aside = None
             if self.guide.script == self.describe:
                 self.guide.script = lambda: None
 
     # ---- from step to step ---------------------------------------------------------------------
-    def _fresh(self) -> None:
+    def _shown(self) -> bool:
+        """The present step's callout has opened."""
+        return 0 <= self._before < self.guide.said
+
+    def _rest(self) -> None:
+        """What was going on for the present step does not count any more."""
         self._turn += 1
+        self._playing = self._held = False
+        self._before = -1
+        self._unplan()
+
+    def _fresh(self) -> None:
+        self._rest()
         self.ended = self.problem = ""
         self.done, self.results = set(), {}
 
@@ -222,8 +292,10 @@ class ScriptRun(Track):
             self.running, self.problem = False, "It was not accepted in the main window."
             self.cursor.tell("start")
 
-    def _enter(self, name: str) -> None:
-        self._turn += 1
+    def _enter(self, name: str, place: Place | None = None) -> None:
+        """``place``: where its words go on, if it was paused in them."""
+        self._rest()
+        self._place = place
         self.problem, self._astray = "", False
         if self.guide.state == PAUSED:  # only a person's move comes here while it is paused
             self.guide.carry_on()
@@ -248,6 +320,16 @@ class ScriptRun(Track):
         self._call(lambda: self.guide.press(left[0], "on"), lambda _r: self._soon(rest))
 
     def _ask(self, step: ScriptStep) -> None:
+        self.guide.talk.go_on_at(self._place)
+        self._before = self.guide.said
+        if self._runs_on(step):
+            self._call(
+                lambda: self.guide.point(
+                    step.target, step.text, step.spoken, step.spoken_more, step.cues
+                ),
+                lambda _at: self._play(step),
+            )
+            return
         self._call(
             lambda: self.guide.ask(
                 step.text,
@@ -264,6 +346,36 @@ class ScriptRun(Track):
         )
         if self.person is not None and self.running:
             self._soon(lambda: self._act(step))
+
+    def _play(self, step: ScriptStep) -> None:
+        """Its callout is open and waits for nobody: on, when its words are over."""
+        self._playing = True
+        self._talk_changed()
+
+    def _talk_changed(self) -> None:
+        if not self._playing:
+            return
+        talk = self.guide.talk
+        why = talk.over
+        if self._planned is not None and self._planned[0] != why:
+            self._unplan()
+        if not why or self._planned is not None:
+            return
+        step, turn = self.script.step(self.cursor.at), self._turn
+        wait = BETWEEN + (0 if why == SAID else reading_time(step, talk.speaker.pace))
+
+        def over() -> None:
+            self._planned = None
+            if turn == self._turn and self._playing and self.guide.state == DRIVING:
+                self._playing = False
+                self._answered(step, {})
+
+        self._planned = why, self.guide.display.after(wait * self.hurry, over)
+
+    def _unplan(self) -> None:
+        planned, self._planned = self._planned, None
+        if planned is not None:
+            planned[1]()
 
     def _act(self, step: ScriptStep) -> None:
         """A test's person, once the question is there."""
@@ -312,7 +424,7 @@ class ScriptRun(Track):
             self._result(Result(FAILED, why))
             return
         self.guide.take_back()
-        self._turn += 1
+        self._rest()
         if self.guide.state == DRIVING:  # said where the person looks, and they go on from there
             later = self.guide.ask(
                 f"This step cannot be shown now.\n\n{why[:MAX_WHY]}",
@@ -344,24 +456,81 @@ class ScriptRun(Track):
         def heard(result: Any, error: bool) -> None:
             if turn != self._turn:
                 return
-            if error and self.guide.state == PAUSED:
-                self._soon(self._carry_on)
-            elif error:
+            if error:
                 self._stuck(str(result))
             elif result.get("waiting"):  # the time limit, or another caller waits: ask on
                 self._soon(lambda: self._hear(self.guide.answer(MAX_WAIT_SECONDS), then))
             elif not (result.get(STOPPED) or result.get(IDLE)):  # else ``_guide_changed`` knows
                 then(result)
 
-        later.then(heard)
+        if isinstance(later, Later):
+            later.then(heard)
+        else:
+            heard(later, False)
 
-    def _carry_on(self) -> None:
-        """The person used the window: wait until they let it go on, then this step again."""
-        if self.guide.state == PAUSED:
-            later = self.guide.answer(MAX_WAIT_SECONDS)
-            self._hear(later, lambda _answer: self._enter(self.cursor.at))
-        elif self.guide.state == DRIVING:
-            self._enter(self.cursor.at)
+    # ---- paused ----------------------------------------------------------------------------------
+    def _hold(self) -> None:
+        """Paused just now: the voice stops, and the ways on are offered."""
+        self._there = self._shown()
+        self._rest()
+        self._held = True
+        if self._there:  # else its words go on where they would have
+            self._place = self.guide.talk.hold()
+        self._offer_ways()
+
+    def _offer_ways(self) -> None:
+        step = self.script.step(self.cursor.at)
+        ways = [CARRY_ON, EARLIER, ASK, ADVANCES[other(self.advance)].title, STOP]
+        if not self.cursor.previous:
+            ways.remove(EARLIER)
+        self.guide.aside(
+            step.text or step.question,
+            self._at(step),
+            ways,
+            self._chosen,
+            f"Paused, step {self.cursor.number} of {len(self.cursor.steps)}",
+            keep=tuple(dict.fromkeys(name for cue in step.cues for name in cue.show)),
+        )
+
+    def _at(self, step: ScriptStep) -> str | None:
+        """Where the pause is shown: at the step's target while that is there."""
+        there = self.guide.display.target(step.target) if step.target and self._there else None
+        return step.target if there is not None and there.visible else None
+
+    def _chosen(self, kind: str, value: str) -> None:
+        """What the person chose while it is paused."""
+        if kind == "reply":
+            self.guide.tell(value)
+        elif value == CARRY_ON:
+            self.guide.carry_on()
+        elif value == EARLIER:
+            self._enter(self.cursor.previous)
+        elif value == STOP:
+            self.guide.stop()
+        elif value == ADVANCES[other(self.advance)].title:
+            self.set_advance(other(self.advance))
+            self.guide.carry_on()
+        else:  # Ask, and Ask again
+            step = self.script.step(self.cursor.at)
+            words = step.text or step.question
+            question = "What would you like to ask?"
+            self.guide.aside(words, self._at(step), (CARRY_ON,), self._chosen, question, reply=True)
+
+    def _asked(self, text: str, sent: bool) -> None:
+        """They asked an agent something, here or with the capture window's Go."""
+        if self._held:
+            at = self._at(self.script.step(self.cursor.at))
+            said = f"You asked: {text[:MAX_WHY]}"
+            self.guide.aside(said, at, (CARRY_ON,), self._chosen, SENT if sent else NOT_SENT)
+
+    def _go_on(self) -> None:
+        """The person carries on."""
+        step, given = self.script.step(self.cursor.at), self.guide.meanwhile
+        if step.wait == VERDICT and given:
+            self._rest()
+            self._answered(step, given)
+        else:
+            self._enter(step.name, self._place)
 
     # ---- the review, moved by hand ---------------------------------------------------------------
     def _step_in_view(self) -> str | None:
@@ -384,7 +553,12 @@ class ScriptRun(Track):
         step, at = self._step_in_view(), self.guide.review()
         now = self.script.step(self.cursor.at).place if self.cursor.at else None
         if step is not None:
-            if again or self._astray or step != self.cursor.at:
+            if self._held and self.advance == CONTINUOUS:  # they look around: it waits there
+                if step != self.cursor.at:
+                    self._there, self._place = False, None
+                    self.cursor.go(step)
+                    self._offer_ways()
+            elif again or self._astray or step != self.cursor.at:
                 self._enter(step)
         elif at is None and now is None and not again:
             return  # the review was put away at a step that is not about it
@@ -392,7 +566,7 @@ class ScriptRun(Track):
             self._say_astray(at)
 
     def _say_astray(self, at: Mapping[str, Any] | None) -> None:
-        self._turn += 1
+        self._rest()
         self._astray = True
         where = "The review is closed" if at is None else f"You are at **{at.get('step')}**"
         title = self.script.step(self.cursor.at).title if self.cursor.at else self.script.title
@@ -413,8 +587,12 @@ class ScriptRun(Track):
 
     def _guide_changed(self) -> None:
         state = self.guide.state
+        if self.running and state == PAUSED and self.cursor.at and not self._held:
+            self._hold()
+        elif self._held and state == DRIVING:
+            self._go_on()
         if self.running and state in (STOPPED, IDLE):
-            self._turn += 1
+            self._rest()
             self.running, self.ended = False, HALTED
             self.cursor.tell("end")
         elif self.running:
@@ -480,7 +658,7 @@ class ScriptRun(Track):
             t = self.guide.display.target(step.target)
             waits = f"A press on: {t.title if t else step.target}"
         if self.guide.state == PAUSED:
-            waits = "Paused: the main window was used. Carry on there, or go to a step here."
+            waits = "Paused. Carry on in the main window, or go to a step here."
         after = self.script.step(self.cursor.next) if self.cursor.next else None
         return Notes(
             step.title,
@@ -508,6 +686,8 @@ class ScriptRun(Track):
         out: dict[str, Any] = {"title": self.script.title, "leads": self.running}
         if at := self.cursor.at:
             out["step"] = self.script.step(at).title
+        if self._held:
+            out["paused"] = True
         if self.ended:
             out["ended"] = self.ended
         return out

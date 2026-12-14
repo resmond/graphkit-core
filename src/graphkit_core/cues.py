@@ -170,6 +170,14 @@ class CueRun:
             self.begun = (*(c for c in self.begun if c not in late), *late)
             self.show(self.begun)
 
+    def skip(self, text: str) -> None:
+        """``text`` was said before: its cues are lit."""
+        if text in self._texts:
+            some = [cue for _, cue in self._placed[self._texts.index(text)]]
+            if some:
+                self.begun = (*(c for c in self.begun if c not in some), *some)
+                self.show(self.begun)
+
     def halt(self) -> None:
         """The speech stopped: what is lit stays as it is."""
         waiting, self._waiting = self._waiting, []
