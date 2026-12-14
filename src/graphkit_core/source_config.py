@@ -17,6 +17,7 @@ its password)::
     # prints "user/password" or "NEO4J_AUTH=user/password" (or the password alone, with user=)
     auth_command = "ssh dbhost grep ^NEO4J_AUTH /srv/neo4j/.env"
     start = { query = "class_callers", name = "PartDesign::FeatureExtrude" }
+    # or a perspective, with its parameters: start = { perspective = "~/views/overview.toml" }
     # checkouts the graph was read from, by project, for the read-only text viewer
     # (a single checkout: checkout = "~/src/FreeCAD")
     checkouts = { freecad = "~/src/FreeCAD", openscad = "~/src/openscad" }
@@ -24,6 +25,11 @@ its password)::
     # and where the person's verdicts on them are written (default: inside each run)
     results = "~/.cache/codegraph/llm-runs"          # or a list of folders
     reviews = "~/src/codegraph/annotations/reviews"  # optional
+    # proposed changes to judge, one file each (``graphkit_core.review``, D45); the verdicts go
+    # into ``reviews/`` in the same folder
+    changes = "~/work/changes"        # optional
+    # guide scripts to start in the app, one file each (``graphkit_core.sequence.script``, D49)
+    scripts = "~/work/scripts"        # optional
 
     [sources.mill]
     kind = "hal"                      # a LinuxCNC HAL configuration, read from its files
@@ -118,11 +124,13 @@ def demo_source() -> InMemorySource:
 
 @dataclass(frozen=True)
 class Start:
-    """What a source shows when opened: seeds, or a named query with its parameters."""
+    """What a source shows when opened: seeds, a named query with its parameters, or a
+    perspective (its file) with its parameters."""
 
     seeds: tuple[str, ...] = ()
     query: str | None = None
     params: Mapping[str, Any] = field(default_factory=dict)
+    perspective: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +142,8 @@ class SourceEntry:
     describe: Callable[[], SourceDescription] | None = None
     results: tuple[Path, ...] = ()  # folders of results collections about this graph (lenses)
     reviews: Path | None = None  # where verdicts on them are written (None: in each run)
+    changes: Path | None = None  # a folder of proposed changes to judge (D45)
+    scripts: Path | None = None  # a folder of guide scripts to start in the app (D49)
     checkouts: Mapping[str, Path] = field(default_factory=dict)  # by project ("*": any)
     # the text a node stands for (the text viewer), from the opened source; None: no text
     text: Callable[[GraphSource], TextProvider] | None = None
@@ -239,6 +249,8 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
         text=text,
         results=results,
         reviews=reviews,
+        changes=folder_of(name, cfg, "changes"),
+        scripts=folder_of(name, cfg, "scripts"),
         checkouts=checkouts,
     )
 
@@ -256,6 +268,14 @@ def results_of(name: str, cfg: Mapping[str, Any]) -> tuple[tuple[Path, ...], Pat
         tuple(Path(f).expanduser() for f in folders),
         Path(reviews).expanduser() if reviews else None,
     )
+
+
+def folder_of(name: str, cfg: Mapping[str, Any], key: str) -> Path | None:
+    """``changes`` (proposed changes, D45) or ``scripts`` (guide scripts, D49)."""
+    folder = cfg.get(key)
+    if folder is not None and not (isinstance(folder, str) and folder):
+        raise ConfigError(f"[sources.{name}]: {key} is a folder")
+    return Path(folder).expanduser() if folder else None
 
 
 def checkouts_of(name: str, cfg: Mapping[str, Any]) -> dict[str, Path]:
@@ -280,7 +300,10 @@ def start_of(cfg: Mapping[str, Any], default: Start = Start()) -> Start:
     start = dict(cfg["start"])
     query = start.pop("query", None)
     seeds = tuple(start.pop("seeds", ()))
-    return Start(seeds, query, start)
+    perspective = start.pop("perspective", None)
+    if perspective and (query or seeds):
+        raise ConfigError("start: a perspective, a query or seeds, not two of them")
+    return Start(seeds, query, start, Path(perspective).expanduser() if perspective else None)
 
 
 KINDS: dict[str, Callable[[str, Mapping[str, Any]], SourceEntry]] = {

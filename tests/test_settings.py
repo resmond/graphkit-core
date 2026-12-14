@@ -48,6 +48,20 @@ def test_graph_overlay_settings_round_trip():
     assert load_settings().properties_opacity == 1.0
 
 
+def test_rule_folders_are_a_list_written_by_hand_and_kept():
+    assert Settings().rule_folders == () and "rule_folders" not in Settings().to_mapping()
+    settings_path().write_text('rule_folders = ["~/prompts"]')
+    s = load_settings()
+    assert s.rule_folders == ("~/prompts",) and not s.extra
+    assert Settings(theme="dark").with_hand_written().rule_folders == ("~/prompts",)
+    save_settings(s)
+    assert load_settings() == s
+    for wrong in ('"~/prompts"', "[1]", '[""]'):
+        settings_path().write_text(f"rule_folders = {wrong}")
+        with pytest.raises(SettingsError, match="rule_folders is a list"):
+            load_settings()
+
+
 def test_local_llm_config_to_mapping_round_trips():
     full = LocalLLMConfig.from_mapping(
         "x",
@@ -74,7 +88,7 @@ def test_local_llm_config_to_mapping_round_trips():
     "text, message",
     [
         ('[claude]\neffort = "huge"', "effort"),
-        ("colour = 1", "unknown settings"),
+        ('voice_order = "narrator"', "voice_order"),
         ('[llm.x]\nurl = "ftp://h"', "url"),
         ('[llm.x]\nurl = "http://h/v1"\napi_key = "k"', "no keys"),
         ("not toml [", "settings.toml"),
@@ -123,3 +137,36 @@ def test_unknown_theme_is_refused():
     settings_path().write_text('theme = "purple"')
     with pytest.raises(SettingsError, match="theme"):
         load_settings()
+
+
+def test_panel_text_is_a_percentage():
+    assert Settings.from_mapping({}).panel_text == 140
+    assert Settings.from_mapping({"panel_text": 180}).to_mapping()["panel_text"] == 180
+    for bad in (20, 400, 1.4, True, "big"):
+        with pytest.raises(SettingsError):
+            Settings.from_mapping({"panel_text": bad})
+
+
+def test_speech_rate_is_written_only_when_it_is_not_the_voices_own():
+    assert "speech_rate" not in Settings().to_mapping()  # an older app refuses unknown keys
+    assert Settings.from_mapping({"speech_rate": 40}).to_mapping()["speech_rate"] == 40
+    for bad in (-101, 101, 1.5, "fast", True):
+        with pytest.raises(SettingsError, match="speech_rate"):
+            Settings.from_mapping({"speech_rate": bad})
+
+
+def test_making_room_is_written_only_when_it_is_chosen():
+    assert not [k for k in Settings().to_mapping() if k.startswith("make_room")]
+    chosen = {"make_room": True, "make_room_movement": False}
+    assert chosen.items() <= Settings.from_mapping(chosen).to_mapping().items()
+    with pytest.raises(SettingsError, match="make_room"):
+        Settings.from_mapping({"make_room": "yes"})
+
+
+def test_change_colours_and_play_pen_are_written_only_when_chosen():
+    assert not {"change_colours", "play_pen"} & set(Settings().to_mapping())
+    chosen = {"change_colours": "colour-blind", "play_pen": True}
+    assert chosen.items() <= Settings.from_mapping(chosen).to_mapping().items()
+    for bad in ({"change_colours": "pink"}, {"play_pen": "yes"}):
+        with pytest.raises(SettingsError, match=next(iter(bad))):
+            Settings.from_mapping(bad)

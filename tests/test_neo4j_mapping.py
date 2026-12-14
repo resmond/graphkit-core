@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from graphkit_core.model import MAX_CHARS, brief
 from graphkit_core.sources.neo4j import (
-    MAX_PROPERTY_CHARS,
     LabelMap,
     Neo4jMapping,
+    facts_of,
     neighbourhood_cypher,
     node_from_neo4j,
 )
@@ -42,12 +43,30 @@ def test_fallbacks_for_missing_text_key_and_unmapped_labels():
     assert (n.id, n.type, n.label) == ("Weird:e2", "Weird", "w")
 
 
-def test_properties_hidden_and_shortened():
+def test_a_node_keeps_whole_values_all_labels_and_names_what_is_left_out():
     props = {"usr": "u", "secret": 1, "calls": list(range(20)), "doc": "x" * 500}
-    shown = node_from_neo4j(M, ["Function"], props, "e").properties
-    assert "secret" not in shown
-    assert shown["calls"][-1] == "... 12 more" and len(shown["calls"]) == 9
-    assert len(shown["doc"]) == MAX_PROPERTY_CHARS + 3
+    n = node_from_neo4j(M, ["Symbol", "Function"], props, "e")
+    assert dict(n.properties) == {"usr": "u", "calls": list(range(20)), "doc": "x" * 500}
+    assert list(n.properties) == ["calls", "doc", "usr"]  # a card shows the first few
+    assert n.labels == ("Function", "Symbol")
+    assert n.missing == {"secret"} and not n.complete and not n.computed
+    assert node_from_neo4j(M, ["Function"], {"usr": "u"}, "e").complete
+
+
+def test_values_are_cut_only_when_shown():
+    assert brief(list(range(20))) == [*range(8), "... 12 more"]
+    assert len(brief("x" * 500)) == MAX_CHARS + 3
+    assert brief(7) == 7 and brief("short") == "short" and brief([1, 2]) == [1, 2]
+
+
+def test_facts_come_as_plain_data_or_as_the_drivers_own_node():
+    class DriverNode(dict):
+        element_id, labels = "4:x:1", frozenset({"Function"})
+
+    plain = {"id": "4:x:1", "labels": ["Function"], "properties": {"usr": "u"}}
+    for n in (plain, DriverNode(usr="u")):
+        eid, labels, props = facts_of(n)
+        assert (eid, set(labels), dict(props)) == ("4:x:1", {"Function"}, {"usr": "u"})
 
 
 def test_types_registry_keeps_first_colour_per_type():

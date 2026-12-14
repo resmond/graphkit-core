@@ -19,6 +19,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from graphkit_core.model import brief
+
 MAX_VALUE = 40  # characters of a property's value on a card line
 
 
@@ -44,7 +46,7 @@ def detail_lines(properties: Mapping[str, Any], fields: int) -> tuple[str, ...]:
     """A card's lines: the first ``fields`` properties, ``name: value``, long values cut."""
     out = []
     for key, value in list(properties.items())[:fields]:
-        text = str(value)
+        text = str(brief(value))
         if len(text) > MAX_VALUE:
             text = text[: MAX_VALUE - 1] + "…"
         out.append(f"{key}: {text}")

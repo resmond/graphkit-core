@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 
 import graphkit_core
-from graphkit_core.source_config import ConfigError, Start, command_auth, load_config, registry
+from graphkit_core.source_config import (
+    ConfigError,
+    Start,
+    command_auth,
+    load_config,
+    registry,
+    start_of,
+)
 
 CONFIG = """
 [sources.codegraph]
@@ -33,6 +40,13 @@ def test_neo4j_entry_and_start(tmp_path):
         (), "class_callers", {"name": "PartDesign::FeatureExtrude"}
     )
     assert list(registry(write(tmp_path, CONFIG))) == ["demo", "codegraph"]
+
+
+def test_a_source_can_start_with_a_perspective():
+    start = start_of({"start": {"perspective": "~/views/top.toml", "split_qt": True}})
+    assert start == Start((), None, {"split_qt": True}, Path.home() / "views/top.toml")
+    with pytest.raises(ConfigError, match="not two"):
+        start_of({"start": {"perspective": "a.toml", "query": "overview"}})
 
 
 @pytest.mark.parametrize(
@@ -125,3 +139,10 @@ def test_lenient_lists_kinds_it_cannot_open(tmp_path):
     assert entry.describe is None
     with pytest.raises(sc.ConfigError, match="unknown kind"):
         entry.factory()
+
+
+def test_a_source_names_its_guide_scripts(tmp_path):
+    entry = load_config(write(tmp_path, CONFIG + 'scripts = "~/scripts"\n'))["codegraph"]
+    assert entry.scripts == Path("~/scripts").expanduser() and entry.changes is None
+    with pytest.raises(ConfigError, match="scripts is a folder"):
+        load_config(write(tmp_path, CONFIG + "scripts = 3\n"))

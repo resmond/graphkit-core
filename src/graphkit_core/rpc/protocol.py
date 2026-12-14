@@ -21,6 +21,10 @@ The app sends notifications (no ``id``): ``workItems.changed``, ``selection.chan
 
 The ``Dispatcher`` turns one line into one reply line; the transport (``rpc.server``, Qt)
 reads lines, writes replies and keeps a ``Session`` per connection.
+
+A tool may answer later (``tools.Later``: it waits for the person, or for a movement to end). A
+transport that passes ``later`` to ``handle`` gets that reply when it comes; meanwhile other
+requests are answered, so replies may come out of order (match them by ``id``).
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from graphkit_core.tools import ToolOutcome, ToolSpec, run_handler
+from graphkit_core.tools import Later, ToolOutcome, ToolSpec, start_handler
 
 PROTOCOL = 1
 INITIATORS = ("user", "agent", "host-agent")
@@ -66,6 +70,7 @@ class Session:
 
     authenticated: bool = False
     client: str = ""
+    agent: str = ""  # the program behind a bridge, by its own name
 
 
 def notification(method: str, params: Mapping[str, Any] | None = None) -> str:
@@ -99,6 +104,7 @@ class Dispatcher:
         info: Callable[[], Mapping[str, Any]] | None = None,
         called: Called | None = None,
         calling: Callable[[str, str], None] | None = None,
+        refuse: Callable[[ToolSpec, str], str] | None = None,
     ) -> None:
         self.token = token
         self.specs = specs
@@ -107,6 +113,7 @@ class Dispatcher:
         self.info = info or (lambda: {})
         self.called = called
         self.calling = calling  # (name, initiator), just before a tool runs
+        self.refuse = refuse  # (spec, initiator) -> why this call may not run now ("": it may)
         self.methods: dict[str, Method] = {}
 
     def add_method(self, name: str, method: Method) -> None:
@@ -116,8 +123,14 @@ class Dispatcher:
         self.methods[name] = method
 
     # ---- one line in, one line out ---------------------------------------------------------
-    def handle(self, session: Session, line: str | bytes) -> str | None:
-        """The reply line for a request line; None for a notification from the client."""
+    def handle(
+        self,
+        session: Session,
+        line: str | bytes,
+        later: Callable[[str], None] | None = None,
+    ) -> str | None:
+        """The reply line for a request line; None for a notification from the client, and for
+        a reply that comes later (through ``later``, when the transport gives it)."""
         try:
             msg = json.loads(line)
         except (ValueError, UnicodeDecodeError) as exc:
@@ -128,7 +141,7 @@ class Dispatcher:
         if not isinstance(params, dict):
             return _error(rid, RpcError(INVALID_PARAMS, "params must be an object"))
         try:
-            result = self._dispatch(session, str(method), params)
+            result = self._dispatch(session, str(method), params, later is not None)
         except RpcError as exc:
             return None if "id" not in msg else _error(rid, exc)
         except Exception as exc:  # noqa: BLE001 - reported to the client, the app goes on
@@ -139,11 +152,15 @@ class Dispatcher:
             )
         if "id" not in msg:
             return None
-        return json.dumps(
-            {"jsonrpc": "2.0", "id": rid, "result": result}, default=str, ensure_ascii=False
-        )
+        if isinstance(result, Later):
+            assert later is not None
+            result.then(lambda outcome, _error: later(_reply(rid, _described(outcome))))
+            return None
+        return _reply(rid, result)
 
-    def _dispatch(self, session: Session, method: str, params: Mapping[str, Any]) -> Any:
+    def _dispatch(
+        self, session: Session, method: str, params: Mapping[str, Any], can_wait: bool = False
+    ) -> Any:
         if method == "rpc.hello":
             return self._hello(session, params)
         if not session.authenticated:
@@ -152,7 +169,7 @@ class Dispatcher:
             initiator = _initiator(params)
             return [describe(s) for s in self.specs() if self.offered(s, initiator)]
         if method == "tools.call":
-            return self._call(params)
+            return self._call(params, can_wait)
         if method in self.methods:
             return self.methods[method](params)
         raise RpcError(METHOD_NOT_FOUND, f"no method {method!r}")
@@ -168,16 +185,20 @@ class Dispatcher:
             )
         session.authenticated = True
         session.client = str(params.get("client", ""))
+        session.agent = str(params.get("agent", ""))
         return {"protocol": PROTOCOL, **self.info(), "methods": sorted(self.methods)}
 
-    def _call(self, params: Mapping[str, Any]) -> dict[str, Any]:
+    def _call(self, params: Mapping[str, Any], can_wait: bool = False) -> dict[str, Any] | Later:
         name, args = params.get("name"), params.get("args", {})
         if not isinstance(name, str) or not isinstance(args, dict):
             raise RpcError(INVALID_PARAMS, "tools.call takes {name: str, args: object}")
         initiator = _initiator(params)
         spec = next((s for s in self.specs() if s.name == name), None)
+        waiting: Later | None = None
         if spec is None or not self.offered(spec, initiator):
             outcome = ToolOutcome(f"{name} is not offered to this {initiator}", is_error=True)
+        elif self.refuse is not None and (why := self.refuse(spec, initiator)):
+            outcome = ToolOutcome(why, is_error=True)
         elif (
             initiator == "agent"
             and spec.needs_approval
@@ -187,13 +208,29 @@ class Dispatcher:
         else:
             if self.calling:
                 self.calling(name, initiator)
-            outcome = run_handler(spec, args)
+            out = start_handler(spec, args)
+            if isinstance(out, Later):  # ``called`` hears how it stands now: the call itself
+                waiting, outcome = out, ToolOutcome(out.now)  # is over, only its reply waits
+            else:
+                outcome = out
         if self.called:
             self.called(name, args, outcome, initiator)
-        out = {"content": outcome.content, "is_error": outcome.is_error}
-        if outcome.images:
-            out["images"] = [{"media_type": m, "data": d} for m, d in outcome.images]
-        return out
+        if waiting is not None and can_wait:
+            return waiting
+        return _described(outcome)
+
+
+def _described(outcome: ToolOutcome) -> dict[str, Any]:
+    out: dict[str, Any] = {"content": outcome.content, "is_error": outcome.is_error}
+    if outcome.images:
+        out["images"] = [{"media_type": m, "data": d} for m, d in outcome.images]
+    return out
+
+
+def _reply(rid: Any, result: Any) -> str:
+    return json.dumps(
+        {"jsonrpc": "2.0", "id": rid, "result": result}, default=str, ensure_ascii=False
+    )
 
 
 def _initiator(params: Mapping[str, Any]) -> str:

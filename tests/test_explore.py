@@ -94,10 +94,38 @@ def test_a_replacing_load_keeps_what_both_show():
     assert "c2" in change.removed_nodes and change.added_nodes == []
 
 
-def test_a_kept_node_keeps_properties_the_new_result_leaves_out():
+def test_a_kept_node_keeps_properties_a_computed_or_partial_one_leaves_out():
     g = Graph()
-    g.add_node(Node("gui", "Component", "Gui", {"kind": "module", "layer": "3 Core"}))
+    full = Node("gui", "Component", "Gui", {"kind": "module", "layer": "3 Core"}, computed=True)
+    g.add_node(full)
     ex = Explorer(InMemorySource(g))
     ex.load(["gui"], depth=0)
-    ex.apply_load(Subgraph((Node("gui", "Component", "Gui", {"calls": 5}),)))
-    assert ex.graph.node("gui").properties == {"kind": "module", "layer": "3 Core", "calls": 5}
+    ex.apply_load(Subgraph((Node("gui", "Component", "Gui", {"calls": 5}, computed=True),)))
+    kept = ex.graph.node("gui")
+    assert kept.properties == {"kind": "module", "layer": "3 Core", "calls": 5}
+    assert kept.computed and kept.complete
+
+    ex.apply_load(Subgraph((Node("f", "Function", "f", {"line": 3, "doc": "d"}),)))
+    ex.apply_load(Subgraph((Node("f", "Function", "f", {"n": 1}, missing=None),)))
+    assert ex.graph.node("f").properties == {"line": 3, "doc": "d", "n": 1}
+    assert ex.graph.node("f").complete  # the two together have everything
+    ex.apply_load(Subgraph((Node("f", "Function", "f", {"line": 4}),)))
+    assert ex.graph.node("f").properties == {"line": 4}  # complete: the rest is gone there too
+
+
+def test_a_node_knows_how_many_neighbours_are_left_out():
+    ex = Explorer(hub_source(), limit=3)
+    ex.load(["hub"], depth=0)
+    g = ex.graph
+    assert g.left_out("hub") is None  # nobody has asked yet
+    ex.expand("hub")
+    assert g.left_out("hub") == 5  # 8 neighbours, 3 shown
+    ex.hide([g.neighbors("hub")[0]])
+    assert g.left_out("hub") == 6  # right without asking again
+    ex.expand("hub", limit=50)
+    assert g.left_out("hub") == 0
+    assert g.left_out("hub", "in", ["CALLS"]) is None  # another question
+    ex.expand("hub", "in", ["CALLS"])
+    assert g.left_out("hub", "in", ["CALLS"]) == 0
+    ex.load(["hub"], depth=0)
+    assert g.left_out("hub") is None  # read anew: the source may have changed

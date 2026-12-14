@@ -246,7 +246,10 @@ def walk_cypher(
         f"WITH {reached} AS reached, {pairs} AS pairs",
         "UNWIND pairs AS pair",
         "WITH pair[0] AS n, min(pair[1]) AS ring, reached",
-        "RETURN n, ring, reached ORDER BY ring LIMIT $limit",
+        "WITH n, ring, reached ORDER BY ring LIMIT $limit",
+        # plain data, as sources.neo4j.FACTS: the driver makes no node objects
+        "RETURN {id: elementId(n), labels: labels(n), properties: properties(n)} AS n,"
+        " ring, reached ORDER BY ring",
     ]
     return "\n".join(lines), params
 

@@ -73,6 +73,29 @@ def test_batch_merges_events_and_replacing_a_node_is_an_update():
     assert [e.id for e in ch.added_edges] == ["ab"]
 
 
+def test_what_comes_and_goes_in_one_batch_is_not_reported_as_added():
+    g, events = small(), []
+    g.subscribe(events.append)
+    with g.batch():
+        g.add_node(Node("x", "Class"))
+        g.add_edge(Edge("px", "CALLS", "pad", "x"))
+        g.remove_node("x")
+    assert all(not ch.added_nodes and not ch.added_edges for ch in events)
+
+
+def test_facts_are_not_copied_on_their_way():
+    n = Node("a", "Class", properties={"x": 1})
+    assert Node("b", "Class", properties=n.properties).properties is n.properties
+
+
+def test_two_partial_nodes_know_what_both_lack():
+    a = Node("a", "Class", "a", {"x": 1}, missing=frozenset({"y", "z"}))
+    b = Node("a", "Class", "a", {"y": 2}, missing=None)
+    both = b.joined(a)
+    assert both.properties == {"x": 1, "y": 2} and both.missing == {"z"} and not both.complete
+    assert b.joined(Node("a", "Class", "a", {}, missing=None)).missing is None
+
+
 def test_merge_query_result_skips_dangling_edges_and_unchanged_nodes():
     g, events = small(), []
     g.subscribe(events.append)

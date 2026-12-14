@@ -28,15 +28,22 @@ class ClientError(RuntimeError):
 
 class Client:
     def __init__(
-        self, socket_path: str, token: str, client: str = "python", timeout: float = 30.0
+        self,
+        socket_path: str,
+        token: str,
+        client: str = "python",
+        timeout: float = 30.0,
+        agent: str = "",
     ) -> None:
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock.settimeout(timeout)
+        self.timeout = timeout
         self._sock.connect(socket_path)
         self._file = self._sock.makefile("rwb")
         self._ids = itertools.count(1)
         self.notifications: list[dict[str, Any]] = []
-        self.hello = self.call("rpc.hello", token=token, client=client, protocol=PROTOCOL)
+        more = {"agent": agent} if agent else {}
+        self.hello = self.call("rpc.hello", token=token, client=client, protocol=PROTOCOL, **more)
 
     @classmethod
     def for_directory(cls, path: Path, **kw: Any) -> Client:
@@ -47,6 +54,10 @@ class Client:
 
     def call(self, method: str, **params: Any) -> Any:
         rid = next(self._ids)
+        # a tool that waits for the person says how long (``wait``, seconds): wait longer
+        wait = (params.get("args") or {}).get("wait") if method == "tools.call" else None
+        longer = float(wait) if isinstance(wait, int | float) and wait > 0 else 0.0
+        self._sock.settimeout(self.timeout + longer)
         msg = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
         self._file.write(json.dumps(msg).encode("utf-8") + b"\n")
         self._file.flush()

@@ -25,7 +25,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
-from graphkit_core.model import Graph, Node
+from graphkit_core.model import Graph, Node, brief
 from graphkit_core.node_text import NodeText, TextState, TextUnavailable
 from graphkit_core.perspective import (
     VIEWPOINTS,
@@ -135,7 +135,8 @@ def graph_tools(view: View) -> list[ToolSpec]:
 
     def node(node_id: str) -> dict[str, Any]:
         n = view.node(node_id)
-        out = {"id": n.id, "type": n.type, "label": n.label, "properties": dict(n.properties)}
+        props = {k: brief(v) for k, v in n.properties.items()}  # a prompt has no room for all
+        out = {"id": n.id, "type": n.type, "label": n.label, "properties": props}
         overlay_of = getattr(view, "overlay_of", None)  # a view showing results (D26)
         extra = overlay_of(node_id) if overlay_of is not None else {}
         if extra:

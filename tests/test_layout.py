@@ -115,3 +115,20 @@ def test_a_long_layer_wraps_to_fill_a_wide_room():
 def test_a_short_layer_does_not_wrap():
     pos = layered_layout(["a", "b", "c"], [("a", "b"), ("a", "c")], aspect=16 / 9)
     assert pos["b"][0] == pos["c"][0]
+
+
+def test_nodes_without_edges_wrap_into_a_block_shaped_like_the_room():
+    nodes = [f"n{i}" for i in range(46)] + ["a", "b"]
+    pos = layered_layout(nodes, [("a", "b")], size, aspect=16 / 9)
+    assert set(pos) == set(nodes) and not overlaps(pos)
+    alone = [pos[n] for n in nodes[:46]]
+    assert len({x for x, _ in alone}) > 2  # several columns, not one
+    assert pos["a"][1] < min(y for _, y in alone)  # what is connected comes first
+    width = max(x for x, _ in alone) + W
+    height = max(y for _, y in alone) + H - min(y for _, y in alone)
+    assert 0.8 < width / height < 4
+
+
+def test_nodes_without_edges_stay_a_column_when_the_room_is_unknown():
+    pos = layered_layout(["a", "b", "c"], [], size)
+    assert len({x for x, _ in pos.values()}) == 1

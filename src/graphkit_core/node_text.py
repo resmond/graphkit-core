@@ -18,6 +18,7 @@ Only when no revision is known is the working copy read, and the text says so.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -174,6 +175,13 @@ def table_markdown(
     return md, len(md.splitlines())
 
 
+def file_lines(data: bytes) -> list[str]:
+    """A file's lines as editors and git count them: at line ends only (``str.splitlines`` also
+    breaks at a form feed and other marks, which would shift every number after it)."""
+    lines = [line.removesuffix("\r") for line in data.decode("utf-8", "replace").split("\n")]
+    return lines[:-1] if lines[-1] == "" else lines
+
+
 class Git:
     """Reads files from a git checkout at a revision, remembering what it read."""
 
@@ -193,10 +201,10 @@ class Git:
 
     def _read(self, revision: str, file: str) -> list[str] | None:
         if not revision:
-            path = self.root / file
-            if not path.is_file():
-                return None
-            return path.read_text(encoding="utf-8", errors="replace").splitlines()
+            path = self.path(file)
+            return None if path is None else file_lines(path.read_bytes())
+        if revision.startswith("-"):  # git would take it for an option
+            return None
         out = self._run(
             ["git", "-C", str(self.root), "show", f"{commit_of(revision)}:{file}"],
             capture_output=True,
@@ -204,7 +212,28 @@ class Git:
         )
         if out.returncode:
             return None
-        return out.stdout.decode("utf-8", errors="replace").splitlines()
+        return file_lines(out.stdout)
+
+    def ask(self, *args: str) -> bytes | None:
+        """What git says to a question (None: it refused). Nothing is fetched or locked."""
+        out = self._run(
+            ["git", "-C", str(self.root), *args],
+            capture_output=True,
+            timeout=60,
+            env=os.environ | {"GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"},
+        )
+        return None if out.returncode else out.stdout
+
+    def path(self, file: str) -> Path | None:
+        """The file in the working copy; None if it is not there, or not inside the checkout."""
+        path = self.root / file
+        if not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
+            return None
+        return path
+
+    def working(self, file: str) -> list[str] | None:
+        """The working copy's lines as they are now (never remembered: it is being edited)."""
+        return self._read("", file)
 
 
 WHOLE_LINES = 2000  # a whole file's text is cut here (generated files run to tens of thousands)
@@ -221,6 +250,18 @@ class SourceFields:
     project: str = "project"
     # node type -> the property naming a file whose whole text is the node's (a file, a module)
     whole: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class SourceRange:
+    """Where a node's source text is: a file's lines at a revision (empty: the working copy).
+    ``last`` 0: to the end of the file."""
+
+    project: str
+    file: str
+    first: int
+    last: int
+    revision: str
 
 
 class SourceText:
@@ -270,6 +311,15 @@ class SourceText:
             except Exception:  # a database that cannot say: read the working copy
                 self._revisions[project] = ""
         return self._revisions[project]
+
+    def source(self, node: Node) -> SourceRange | None:
+        """Where the node's text is, for a host that shows the file around it; None when it has
+        none here."""
+        where = self._where(node)
+        if where is None:
+            return None
+        project, _ = self._git(node)
+        return SourceRange(project, *where, self.revision(project))
 
     def state(self, node: Node) -> TextState:
         where = self._where(node)
@@ -391,3 +441,11 @@ class Texts:
             if p.state(node).available:
                 return p.text(node)
         raise TextUnavailable(f"{node.label}: no text")
+
+    def source(self, node: Node) -> SourceRange | None:
+        """The source range of the first provider that knows one (``SourceText``)."""
+        for p in self.providers:
+            found = getattr(p, "source", lambda _node: None)(node)
+            if found is not None:
+                return found
+        return None

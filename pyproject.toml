@@ -13,6 +13,8 @@ dependencies = [
     # settings: choices in a TOML file, keys in the user's keyring
     "tomli-w>=1.0",
     "keyring>=25",
+    # syntax colours of a code exhibit's page (exhibit.page)
+    "pygments>=2.18",
 ]
 
 [project.optional-dependencies]
@@ -93,6 +95,19 @@ source_modules = ["graphkit_core.schema"]
 forbidden_modules = [
     "graphkit_core.sources",
     "graphkit_core.perspective",
+    "graphkit_core.backstage",
+    "graphkit_core.tools",
+    "graphkit_core.work_items",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
+name = "Live nodes and their rules know the model and perspectives, not where facts come from"
+type = "forbidden"
+source_modules = ["graphkit_core.live"]
+forbidden_modules = [
+    "graphkit_core.sources",
     "graphkit_core.backstage",
     "graphkit_core.tools",
     "graphkit_core.work_items",
@@ -227,6 +242,31 @@ forbidden_modules = [
     "graphkit_core.projection",
     "graphkit_core.sidecar",
     "graphkit_core.presenter",
+]
+
+[[tool.importlinter.contracts]]
+name = "What a sequence is knows none of its users: no guide, no review (D49)"
+type = "forbidden"
+source_modules = ["graphkit_core.sequence.model", "graphkit_core.sequence.track"]
+forbidden_modules = [
+    "graphkit_core.guide",
+    "graphkit_core.review",
+    "graphkit_core.talk",
+    "graphkit_core.exhibit",
+]
+
+[[tool.importlinter.contracts]]
+name = "An exhibit is data: it knows no graph view, no lens and no transport (D41)"
+type = "forbidden"
+source_modules = ["graphkit_core.exhibit"]
+forbidden_modules = [
+    "graphkit_core.graph_tools",
+    "graphkit_core.guide",
+    "graphkit_core.lens",
+    "graphkit_core.sources",
+    "graphkit_core.work_items",
+    "graphkit_core.rpc",
+    "graphkit_core.chat",
 ]
 
 [[tool.importlinter.contracts]]

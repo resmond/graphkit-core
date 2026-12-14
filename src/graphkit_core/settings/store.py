@@ -12,8 +12,18 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     editor_link = false               # open the editor link (VS Code, scripts) at start
     classic_panels = false            # show the Work items and Chat panels at start
     message_size = "compact"          # the graph's message box: compact, normal, large
+    panel_text = 140                  # the panels' text size, percent of the desktop's
+    speech_rate = 0                   # the first pace of Speaking, -100 to 100; the talk panel
+                                      # has a slider since D42, and remembers it
     properties_floating = true        # properties as a card over the graph (false: a panel)
+    make_room = false                 # panels give way to the one in focus (D43)
+    make_room_movement = true         # and are seen moving
+    change_colours = "standard"       # of a proposed change: or "colour-blind" (D45)
+    play_pen = false                  # only trying things out: a sign, and a tag on every verdict
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
+
+    rule_folders = ["~/prompts"]      # where else the rules of a model job's claims are looked
+                                      # for, after the results themselves (D44); by hand
 
     [claude]
     model = "claude-opus-5-5"
@@ -24,6 +34,23 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     url = "http://127.0.0.1:8080/v1"
     ssh_tunnel = "user@gpu-box.local"
 
+    voice_order = ["workshop"]        # who reads callouts aloud, first to last (D42); this
+                                      # computer's own voice is always the last
+    recordings_mb = 500               # the size the library of recordings should stay under
+
+    [voices.workshop]                 # a voice: a command or a server (``talk.voices``)
+    kind = "http"
+    url = "http://127.0.0.1:8880"
+
+    [hearing]                         # what Listening hears with (D51)
+    server = "speech-box.local:10300" # a speech server (Wyoming protocol)
+    recorder = ""                     # a command that writes 16 kHz, mono, 16 bit sound without
+                                      # a header; default: pw-record, else arecord
+
+A key this version does not know changes nothing, and is kept when the file is written again
+(``Settings.extra``), so a newer and an older version can share the file. ``voices``,
+``voice_order``, ``recordings_mb``, ``rule_folders`` and ``hearing`` are written by hand.
+
 The hand-written ``sources.toml`` may list ``[llm.<name>]`` tables too; a name may be in only one
 of the two files.
 """
@@ -32,19 +59,24 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import tomli_w
 
+from graphkit_core.exhibit.change_page import SETS, STANDARD
 from graphkit_core.local_llm import LLMConfigError, LocalLLMConfig
+from graphkit_core.talk.hearing import HearingConfig, HearingError
+from graphkit_core.talk.speech import RATES
+from graphkit_core.talk.voices import VoiceConfig, read_order, read_voices
 
 THEMES = ("light", "dark")
 CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MESSAGE_SIZES = ("compact", "normal", "large")
 MIN_OPACITY = 0.2
+PANEL_TEXT = (80, 250)  # percent
 
 
 class SettingsError(ValueError):
@@ -64,6 +96,7 @@ class ClaudeSettings:
     model: str = CLAUDE_MODELS[0]
     effort: str = "medium"
     max_tokens: int = 64000
+    extra: dict[str, Any] = field(default_factory=dict)  # keys this version does not know
 
 
 @dataclass(frozen=True)
@@ -80,12 +113,48 @@ class Settings:
     message_size: str = "compact"  # the graph's message box (D27)
     properties_floating: bool = True  # properties over the graph; False: docked beside it
     properties_opacity: float = 1.0  # the floating card's opacity
+    make_room: bool = False  # the panels over the graph give way to the one in focus (D43)
+    make_room_movement: bool = True  # and are seen moving
+    change_colours: str = STANDARD  # of removed and added lines (D45)
+    play_pen: bool = False  # only trying things out: what is written says so (D45)
+    panel_text: int = 140  # the panels' text size, percent of the desktop's font
+    speech_rate: int = 0  # the pace of Speaking until the person moves its slider (D40, D42)
+    voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
+    voice_order: tuple[str, ...] | None = None  # None: not given
+    recordings_mb: int = 500
+    hearing: HearingConfig = HearingConfig()  # (D51)
+    rule_folders: tuple[str, ...] = ()  # where the rules of claims are looked for too (D44)
+    extra: dict[str, Any] = field(default_factory=dict)  # keys this version does not know
+
+    def voices_in_order(self) -> tuple[str, ...]:
+        order = None if self.voice_order is None else list(self.voice_order)
+        return read_order(order, self.voices)
+
+    def with_hand_written(self, path: Path | None = None) -> Settings:
+        """These settings, with what is only written by hand as it is in the file now: the file
+        may have been edited since it was read. A file that cannot be read changes nothing."""
+        path = path or settings_path()
+        if not path.exists():
+            return self
+        try:
+            now = load_settings(path)
+        except (SettingsError, OSError):
+            return self
+        return replace(
+            self,
+            voices=now.voices,
+            voice_order=now.voice_order,
+            recordings_mb=now.recordings_mb,
+            rule_folders=now.rule_folders,
+            hearing=now.hearing,
+            extra=now.extra,
+            claude=replace(self.claude, extra=now.claude.extra),
+        )
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> Settings:
-        unknown = sorted(
-            set(data)
-            - {
+        unknown = set(data) - (
+            {
                 "start_chat",
                 "claude",
                 "llm",
@@ -98,14 +167,21 @@ class Settings:
                 "message_size",
                 "properties_floating",
                 "properties_opacity",
+                "make_room",
+                "make_room_movement",
+                "change_colours",
+                "play_pen",
+                "panel_text",
+                "speech_rate",
+                "voices",
+                "voice_order",
+                "recordings_mb",
+                "rule_folders",
+                "hearing",
             }
         )
-        if unknown:
-            raise SettingsError(f"unknown settings {unknown}")
         claude = dict(data.get("claude", {}))
-        bad = sorted(set(claude) - {"model", "effort", "max_tokens"})
-        if bad:
-            raise SettingsError(f"[claude]: unknown keys {bad}")
+        more = {k: v for k, v in claude.items() if k not in ("model", "effort", "max_tokens")}
         theme = data.get("theme", "light")
         if theme not in THEMES:
             raise SettingsError(f"theme is one of {', '.join(THEMES)}")
@@ -127,6 +203,17 @@ class Settings:
         floating = data.get("properties_floating", True)
         if not isinstance(floating, bool):
             raise SettingsError("properties_floating is true or false")
+        change_colours = data.get("change_colours", STANDARD)
+        if change_colours not in SETS:
+            raise SettingsError(f"change_colours is one of {', '.join(SETS)}")
+        room = {
+            "play_pen": data.get("play_pen", False),
+            "make_room": data.get("make_room", False),
+            "make_room_movement": data.get("make_room_movement", True),
+        }
+        for name, value in room.items():
+            if not isinstance(value, bool):
+                raise SettingsError(f"{name} is true or false")
         opacity = data.get("properties_opacity", 1.0)
         if (
             isinstance(opacity, bool)
@@ -134,6 +221,24 @@ class Settings:
             or not MIN_OPACITY <= opacity <= 1.0
         ):
             raise SettingsError(f"properties_opacity is a number from {MIN_OPACITY} to 1.0")
+        panel_text = data.get("panel_text", 140)
+        low, high = PANEL_TEXT
+        if type(panel_text) is not int or not low <= panel_text <= high:
+            raise SettingsError(f"panel_text is a whole number from {low} to {high} (percent)")
+        speech_rate = data.get("speech_rate", 0)
+        if type(speech_rate) is not int or not RATES[0] <= speech_rate <= RATES[1]:
+            raise SettingsError(f"speech_rate is a whole number from {RATES[0]} to {RATES[1]}")
+        order = data.get("voice_order")
+        if order is not None and not (
+            isinstance(order, list) and all(isinstance(n, str) for n in order)
+        ):
+            raise SettingsError("voice_order is a list of names")
+        recordings_mb = data.get("recordings_mb", 500)
+        if type(recordings_mb) is not int or recordings_mb < 0:
+            raise SettingsError("recordings_mb is a whole number")
+        rules = data.get("rule_folders", [])
+        if not isinstance(rules, list) or not all(isinstance(f, str) and f for f in rules):
+            raise SettingsError("rule_folders is a list of folders")
         try:
             llms = {
                 name: LocalLLMConfig.from_mapping(name, cfg)
@@ -142,7 +247,7 @@ class Settings:
         except LLMConfigError as exc:
             raise SettingsError(str(exc)) from None
         return cls(
-            ClaudeSettings(str(claude.get("model", CLAUDE_MODELS[0])), effort, max_tokens),
+            ClaudeSettings(str(claude.get("model", CLAUDE_MODELS[0])), effort, max_tokens, more),
             str(data.get("start_chat", "claude")),
             llms,
             str(data.get("author", "")),
@@ -154,6 +259,16 @@ class Settings:
             message_size=message_size,
             properties_floating=floating,
             properties_opacity=float(opacity),
+            **room,
+            change_colours=change_colours,
+            panel_text=panel_text,
+            speech_rate=speech_rate,
+            voices=read_voices(data.get("voices", {})),
+            voice_order=None if order is None else tuple(order),
+            recordings_mb=recordings_mb,
+            rule_folders=tuple(rules),
+            hearing=_hearing(data.get("hearing", {})),
+            extra={k: data[k] for k in sorted(unknown)},
         )
 
     def to_mapping(self) -> dict[str, Any]:
@@ -168,15 +283,48 @@ class Settings:
             "message_size": self.message_size,
             "properties_floating": self.properties_floating,
             "properties_opacity": self.properties_opacity,
+            "panel_text": self.panel_text,
             "claude": {
                 "model": self.claude.model,
                 "effort": self.claude.effort,
                 "max_tokens": self.claude.max_tokens,
-            },
+            }
+            | self.claude.extra,
         }
+        if self.speech_rate:  # left out at its default: an older app refuses keys it lacks
+            data["speech_rate"] = self.speech_rate
+        if self.make_room:
+            data["make_room"] = True
+        if not self.make_room_movement:
+            data["make_room_movement"] = False
+        if self.change_colours != STANDARD:
+            data["change_colours"] = self.change_colours
+        if self.play_pen:
+            data["play_pen"] = True
+        if self.voice_order is not None:
+            data["voice_order"] = list(self.voice_order)
+        if self.recordings_mb != 500:
+            data["recordings_mb"] = self.recordings_mb
+        if self.rule_folders:
+            data["rule_folders"] = list(self.rule_folders)
+        if self.hearing != HearingConfig():
+            data["hearing"] = {k: v for k, v in asdict(self.hearing).items() if v}
+        if self.voices:
+            data["voices"] = {name: dict(v.data) for name, v in self.voices.items()}
         if self.llms:
             data["llm"] = {name: cfg.to_mapping() for name, cfg in self.llms.items()}
-        return data
+        return self.extra | data
+
+
+def _hearing(data: Any) -> HearingConfig:
+    if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+        raise SettingsError("[hearing]: server and recorder are texts")
+    config = HearingConfig(data.get("server", ""), data.get("recorder", ""))
+    try:
+        config.address()
+    except HearingError as exc:
+        raise SettingsError(f"[hearing]: {exc}") from None
+    return config
 
 
 def load_settings(path: Path | None = None) -> Settings:

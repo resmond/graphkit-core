@@ -40,13 +40,29 @@ from graphkit_core.perspective.format import (
     loads,
     parse,
 )
-from graphkit_core.perspective.resolve import EdgeLook, Looks, NodeLook, distances, resolve
+from graphkit_core.perspective.resolve import (
+    EdgeLook,
+    Looks,
+    NodeLook,
+    arranged_looks,
+    distances,
+    edge_look,
+    focus_of,
+    node_look,
+    resolve,
+    tier_of,
+)
 from graphkit_core.perspective.settings import SettingsError, ViewSettings, parse_settings
 from graphkit_core.perspective.store import PerspectiveStore
 from graphkit_core.perspective.trail import Step, Trail
 from graphkit_core.perspective.write import camera_dict, dumps, to_dict
 
 __all__ = [
+    "arranged_looks",
+    "edge_look",
+    "focus_of",
+    "node_look",
+    "tier_of",
     "Detail",
     "SettingsError",
     "ViewSettings",
