@@ -74,3 +74,25 @@ def test_given_children_are_not_changed():
     kids = {"c": ["a", "b"]}
     packed_tree("c", kids, lambda n: SMALL, rich=("b",), cursor="c", phantom_room=(1.0, 1.0))
     assert kids == {"c": ["a", "b"]}
+
+
+def test_placer_gives_top_left_corners_from_drawn_sizes():
+    from graphkit_core.model import packed_placer
+
+    place = packed_placer("c", {"c": ["f"]}, cursor="f", phantom_room=(300.0, 200.0))
+    sizes = {"c": SMALL, "f": BIG}
+    pos, boxes = place(lambda n: sizes[n])
+    centres = packed_tree(
+        "c", {"c": ["f"]}, lambda n: sizes[n], cursor="f", phantom_room=(300.0, 200.0)
+    )
+    assert pos["f"] == (centres["f"][0] - BIG[0] / 2, centres["f"][1] - BIG[1] / 2)
+    assert PHANTOM_ROOM in pos and boxes == ()
+
+
+def test_placer_tree_nodes_not_drawn_take_no_room():
+    from graphkit_core.model import packed_placer
+
+    place = packed_placer("c", {"c": ["gone", "f"]})
+    sizes = {"c": SMALL, "f": SMALL}
+    pos, _ = place(lambda n: sizes[n])
+    assert pos["f"][1] > pos["c"][1]  # a later child, still a row of its own

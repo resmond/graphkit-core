@@ -5,7 +5,7 @@ from graphkit_core.model.framing import Frame, Rect, frame, reading_floor
 from graphkit_core.model.graph import Direction, Edge, Graph, GraphChange, Node, Subgraph
 from graphkit_core.model.labels import SHOW_AT_SCALE, EdgeLabel, edge_label
 from graphkit_core.model.layout import layered_layout, ranks
-from graphkit_core.model.packed import PHANTOM_ROOM, packed_tree
+from graphkit_core.model.packed import PHANTOM_ROOM, packed_placer, packed_tree
 from graphkit_core.model.types import (
     DEFAULT_PORTS,
     UNKNOWN,
@@ -41,6 +41,7 @@ __all__ = [
     "edge_label",
     "frame",
     "layered_layout",
+    "packed_placer",
     "packed_tree",
     "ranks",
     "reading_floor",

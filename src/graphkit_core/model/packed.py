@@ -99,3 +99,44 @@ def _centres(extent: Mapping[int, float], gap: float) -> dict[int, float]:
         out[i] = at + extent[i] / 2
         at += extent[i] + gap
     return out
+
+
+def packed_placer(
+    root: str,
+    children: Mapping[str, Sequence[str]],
+    *,
+    rich: Iterable[str] = (),
+    cursor: str | None = None,
+    phantom_room: Size | None = None,
+    column_gap: float = 110.0,
+    row_gap: float = 36.0,
+) -> Callable[[Callable[[str], Size]], tuple[dict[str, tuple[float, float]], tuple]]:
+    """A placer for a view (qt-graphkit's ``ViewSync.placer``): given the drawn sizes, the
+    top-left corner of each node of the tree, packed; no boxes. Nodes outside the tree are left
+    to the view."""
+    rich = tuple(rich)
+
+    def place(size: Callable[[str], Size]) -> tuple[dict[str, tuple[float, float]], tuple]:
+        def known(node: str) -> Size:
+            try:
+                return size(node)
+            except KeyError:  # in the tree, not drawn: takes no room
+                return (0.0, 0.0)
+
+        centres = packed_tree(
+            root,
+            children,
+            known,
+            rich=rich,
+            cursor=cursor,
+            phantom_room=phantom_room,
+            column_gap=column_gap,
+            row_gap=row_gap,
+        )
+        out = {}
+        for node, (x, y) in centres.items():
+            w, h = phantom_room if node == PHANTOM_ROOM and phantom_room else known(node)
+            out[node] = (x - w / 2, y - h / 2)
+        return out, ()
+
+    return place
