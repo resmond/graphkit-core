@@ -184,3 +184,24 @@ def test_a_menu_bar_holds_commands_and_menus_and_a_part_sent_there_stays_home():
     out = arranged(specs, lays)
     assert [p.ref for p in out["menu-bar"]] == ["view", "bottom/fit"]
     assert [p.ref for p in out["strip"]] == ["lenses"]
+
+
+def test_a_cards_state_follows_its_presence():
+    from graphkit_core.mwidget import CARD, card_state, kept_state, pinned_by
+    from graphkit_core.presence import Presence
+
+    p = Presence(CARD)
+    assert card_state(p) is None  # hidden: no state of the card
+    p.show(True)
+    assert card_state(p) == "label"
+    p.look(True, (), now=0.0)  # the pointer comes near: it opens by itself
+    assert card_state(p) == "peek"
+    p.look(False, (), now=1.0)
+    p.look(False, (), now=3.0)  # and goes back to its label by itself
+    assert card_state(p) == "label"
+    p.pin(True, now=4.0)
+    assert card_state(p) == "open" and kept_state(p) == "open"
+    assert card_state(p, editing=True) == "expanded"
+    p.pin(False, now=5.0)
+    assert kept_state(p) == "label"
+    assert pinned_by("open") and pinned_by("expanded") and not pinned_by("label")
