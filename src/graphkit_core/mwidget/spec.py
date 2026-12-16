@@ -1,0 +1,160 @@
+"""An MWidget's spec: what it holds, read from a YAML file (the code layer)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+SHAPES = ("card", "bar")
+# slider: a number from lo to hi; choice: one of choices (its index is the value); toggle: on or
+# off; action: a button for a command the host offers; status: a text the host keeps up to date;
+# part: a widget the host makes (the spec only places it)
+KINDS = ("slider", "choice", "toggle", "action", "status", "part")
+
+
+class SpecError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Item:
+    key: str
+    label: str
+    kind: str
+    tip: str = ""
+    lo: float = 0
+    hi: float = 0
+    step: float = 1
+    unit: str = ""
+    choices: tuple[str, ...] = ()
+    default: Any = None
+    hidden: bool = False  # hidden until the person shows it (the code layer's own choice)
+
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise SpecError(f"item {self.key!r}: kind {self.kind!r} is not one of {KINDS}")
+        if self.kind == "choice" and not self.choices:
+            raise SpecError(f"item {self.key!r}: a choice needs choices")
+        if self.kind == "slider" and self.hi <= self.lo:
+            raise SpecError(f"item {self.key!r}: a slider needs lo < hi")
+
+    def shown_value(self, value: Any) -> str:
+        """The value in a few words, for a card's label."""
+        v = self.default if value is None else value
+        if v is None:
+            return ""
+        if self.kind == "choice":
+            i = int(v)
+            return self.choices[i] if 0 <= i < len(self.choices) else ""
+        if self.kind == "slider":
+            return f"{self.label.lower()} {float(v):g}{self.unit}"
+        if self.kind == "toggle":
+            return f"{self.label.lower()} {'on' if v else 'off'}"
+        return str(v)
+
+
+@dataclass(frozen=True)
+class Spec:
+    id: str
+    title: str
+    shape: str = "card"
+    place: str = ""  # the slot it stands in: a corner for a card, a bar's name for a bar
+    items: tuple[Item, ...] = ()
+    summary: tuple[str, ...] = ()  # the items a card's label shows
+    path: Path | None = field(default=None, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.shape not in SHAPES:
+            raise SpecError(f"{self.id}: shape {self.shape!r} is not one of {SHAPES}")
+        keys = [i.key for i in self.items]
+        if len(set(keys)) != len(keys):
+            raise SpecError(f"{self.id}: an item key is used twice")
+        missing = [k for k in self.summary if k not in keys]
+        if missing:
+            raise SpecError(f"{self.id}: summary names no item {missing}")
+
+    @property
+    def keys(self) -> list[str]:
+        return [i.key for i in self.items]
+
+    def item(self, key: str) -> Item:
+        for i in self.items:
+            if i.key == key:
+                return i
+        raise KeyError(key)
+
+    def summary_text(self, values: dict[str, Any]) -> str:
+        words = (self.item(k).shown_value(values.get(k)) for k in self.summary)
+        return " · ".join(w for w in words if w)
+
+
+def _item(raw: dict[str, Any], where: str) -> Item:
+    if not isinstance(raw, dict) or "key" not in raw or "kind" not in raw:
+        raise SpecError(f"{where}: each item needs a key and a kind")
+    known = {
+        "key",
+        "label",
+        "kind",
+        "tip",
+        "lo",
+        "hi",
+        "step",
+        "unit",
+        "choices",
+        "default",
+        "hidden",
+    }
+    unknown = set(raw) - known
+    if unknown:
+        raise SpecError(f"{where}: item {raw['key']!r} has unknown fields {sorted(unknown)}")
+    return Item(
+        key=str(raw["key"]),
+        label=str(raw.get("label", raw["key"])),
+        kind=str(raw["kind"]),
+        tip=str(raw.get("tip", "")),
+        lo=float(raw.get("lo", 0)),
+        hi=float(raw.get("hi", 0)),
+        step=float(raw.get("step", 1)),
+        unit=str(raw.get("unit", "")),
+        choices=tuple(str(c) for c in raw.get("choices", ())),
+        default=raw.get("default"),
+        hidden=bool(raw.get("hidden", False)),
+    )
+
+
+def load_spec(path: str | Path) -> Spec:
+    """Read one spec (YAML: id, title, shape, place, items, summary)."""
+    path = Path(path)
+    try:
+        raw = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as exc:
+        raise SpecError(f"{path}: {exc}") from None
+    if not isinstance(raw, dict) or "id" not in raw:
+        raise SpecError(f"{path}: a spec needs an id")
+    items = tuple(_item(r, str(path)) for r in raw.get("items") or ())
+    try:
+        return Spec(
+            id=str(raw["id"]),
+            title=str(raw.get("title", raw["id"])),
+            shape=str(raw.get("shape", "card")),
+            place=str(raw.get("place", "")),
+            items=items,
+            summary=tuple(str(k) for k in raw.get("summary") or ()),
+            path=path,
+        )
+    except SpecError as exc:
+        raise SpecError(f"{path}: {exc}") from None
+
+
+def load_specs(paths: Iterable[str | Path]) -> dict[str, Spec]:
+    specs: dict[str, Spec] = {}
+    for p in paths:
+        s = load_spec(p)
+        if s.id in specs:
+            raise SpecError(f"{p}: id {s.id!r} is already used by {specs[s.id].path}")
+        specs[s.id] = s
+    return specs
