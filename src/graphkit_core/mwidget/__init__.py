@@ -21,6 +21,7 @@ from graphkit_core.mwidget.authority import Roles, allows, load_roles, roles_pat
 from graphkit_core.mwidget.layout import Layout, arranged, effective, move_item
 from graphkit_core.mwidget.spec import (
     DIRECTIONS,
+    HOLDS,
     KINDS,
     SHAPES,
     Item,
@@ -34,6 +35,7 @@ from graphkit_core.mwidget.state import KEPT_STATES, STATES, Defaults, State, St
 __all__ = [
     "KEPT_STATES",
     "DIRECTIONS",
+    "HOLDS",
     "KINDS",
     "SHAPES",
     "STATES",

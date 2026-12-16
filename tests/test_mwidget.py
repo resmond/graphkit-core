@@ -64,6 +64,7 @@ def test_a_spec_reads_from_yaml(tmp_path):
         ("id: x\nitems: [{key: a, kind: action, colour: red}]\n", "unknown"),
         ("id: x\nsummary: [b]\n", "summary"),
         ("id: x\nshape: bar\ndirection: diagonal\n", "direction"),
+        ("id: x\nshape: menu\nitems: [{key: a, kind: part}]\n", "cannot hold"),
     ],
 )
 def test_a_bad_spec_says_what_is_wrong(tmp_path, text, words):
@@ -169,3 +170,17 @@ def test_roles_from_a_file(tmp_path):
     assert ok and "Pat holds publisher" in why
     p.write_text("not = [toml")
     assert load_roles(p).authorities == ()
+
+
+def test_a_menu_bar_holds_commands_and_menus_and_a_part_sent_there_stays_home():
+    menu = Spec("menu-bar", "Menu bar", "menu", "top", (Item("view", "View", "action"),))
+    strip_ = Spec("strip", "Strip", "bar", "top-right", (Item("lenses", "Lenses", "part"),))
+    bottom = Spec("bottom", "Bottom", "bar", "bottom", (Item("fit", "Fit all", "action"),))
+    specs = {"menu-bar": menu, "strip": strip_, "bottom": bottom}
+    lays = {
+        "strip": Layout(away={"lenses": "menu-bar"}),
+        "bottom": Layout(away={"fit": "menu-bar"}),
+    }
+    out = arranged(specs, lays)
+    assert [p.ref for p in out["menu-bar"]] == ["view", "bottom/fit"]
+    assert [p.ref for p in out["strip"]] == ["lenses"]

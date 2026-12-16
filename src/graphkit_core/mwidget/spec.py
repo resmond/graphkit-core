@@ -9,12 +9,14 @@ from typing import Any
 
 import yaml
 
-SHAPES = ("card", "bar")
+SHAPES = ("card", "bar", "menu")  # a menu: a window's menu bar, holding commands and menus only
 DIRECTIONS = ("row", "column")  # how a bar runs: along an edge (a row) or down one (a column)
 # slider: a number from lo to hi; choice: one of choices (its index is the value); toggle: on or
 # off; action: a button for a command the host offers; status: a text the host keeps up to date;
 # part: a widget the host makes (the spec only places it)
 KINDS = ("slider", "choice", "toggle", "action", "status", "part")
+# what each shape can hold (an action may carry a menu of its own: a menu in the menu bar)
+HOLDS = {"card": KINDS, "bar": KINDS, "menu": ("action", "toggle")}
 
 
 class SpecError(ValueError):
@@ -77,9 +79,16 @@ class Spec:
         keys = [i.key for i in self.items]
         if len(set(keys)) != len(keys):
             raise SpecError(f"{self.id}: an item key is used twice")
+        cannot = [i.key for i in self.items if not self.accepts(i)]
+        if cannot:
+            raise SpecError(f"{self.id}: a {self.shape} cannot hold {cannot}")
         missing = [k for k in self.summary if k not in keys]
         if missing:
             raise SpecError(f"{self.id}: summary names no item {missing}")
+
+    def accepts(self, item: Item) -> bool:
+        """Whether an item of this kind can stand here (its own, or sent here)."""
+        return item.kind in HOLDS[self.shape]
 
     @property
     def keys(self) -> list[str]:

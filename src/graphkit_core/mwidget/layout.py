@@ -83,12 +83,19 @@ class Placed:
 def arranged(specs: dict[str, Spec], layouts: dict[str, Layout]) -> dict[str, list[Placed]]:
     """Every MWidget's items in order, hidden ones included (marked). ``layouts`` are effective
     layouts by MWidget id (missing: nothing set). Items the spec no longer has are dropped; items it
-    has gained go at the end; an item sent to an MWidget that does not exist stays home."""
+    has gained go at the end; an item sent to an MWidget that does not exist, or cannot hold
+    it (a part sent to a menu bar), stays home."""
     lay = {sid: layouts.get(sid) or Layout() for sid in specs}
     refs: dict[str, list[str]] = {sid: [] for sid in specs}
     placed: dict[str, dict[str, Placed]] = {sid: {} for sid in specs}
     moves = [
-        (sid, item, t if (t := lay[sid].away.get(item.key, sid)) in specs else sid)
+        (
+            sid,
+            item,
+            t
+            if (t := lay[sid].away.get(item.key, sid)) in specs and specs[t].accepts(item)
+            else sid,
+        )
         for sid, spec in specs.items()
         for item in spec.items
     ]
