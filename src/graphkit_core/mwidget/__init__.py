@@ -19,11 +19,21 @@ Items can be moved from one MWidget to another (a bar's action into another bar)
 
 from graphkit_core.mwidget.authority import Roles, allows, load_roles, roles_path
 from graphkit_core.mwidget.layout import Layout, arranged, effective, move_item
-from graphkit_core.mwidget.spec import KINDS, SHAPES, Item, Spec, SpecError, load_spec, load_specs
+from graphkit_core.mwidget.spec import (
+    DIRECTIONS,
+    KINDS,
+    SHAPES,
+    Item,
+    Spec,
+    SpecError,
+    load_spec,
+    load_specs,
+)
 from graphkit_core.mwidget.state import KEPT_STATES, STATES, Defaults, State, Store
 
 __all__ = [
     "KEPT_STATES",
+    "DIRECTIONS",
     "KINDS",
     "SHAPES",
     "STATES",

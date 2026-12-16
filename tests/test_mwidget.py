@@ -51,6 +51,7 @@ def test_a_spec_reads_from_yaml(tmp_path):
         ["console", "talk", "fit"],
     )
     assert s.item("fit").hidden
+    assert s.direction == "row"  # unless the spec says column
 
 
 @pytest.mark.parametrize(
@@ -62,6 +63,7 @@ def test_a_spec_reads_from_yaml(tmp_path):
         ("id: x\nitems: [{key: a, kind: action}, {key: a, kind: action}]\n", "twice"),
         ("id: x\nitems: [{key: a, kind: action, colour: red}]\n", "unknown"),
         ("id: x\nsummary: [b]\n", "summary"),
+        ("id: x\nshape: bar\ndirection: diagonal\n", "direction"),
     ],
 )
 def test_a_bad_spec_says_what_is_wrong(tmp_path, text, words):

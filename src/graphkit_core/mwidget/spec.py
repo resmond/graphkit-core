@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 SHAPES = ("card", "bar")
+DIRECTIONS = ("row", "column")  # how a bar runs: along an edge (a row) or down one (a column)
 # slider: a number from lo to hi; choice: one of choices (its index is the value); toggle: on or
 # off; action: a button for a command the host offers; status: a text the host keeps up to date;
 # part: a widget the host makes (the spec only places it)
@@ -66,10 +67,13 @@ class Spec:
     items: tuple[Item, ...] = ()
     summary: tuple[str, ...] = ()  # the items a card's label shows
     path: Path | None = field(default=None, compare=False)
+    direction: str = "row"
 
     def __post_init__(self) -> None:
         if self.shape not in SHAPES:
             raise SpecError(f"{self.id}: shape {self.shape!r} is not one of {SHAPES}")
+        if self.direction not in DIRECTIONS:
+            raise SpecError(f"{self.id}: direction {self.direction!r} is not one of {DIRECTIONS}")
         keys = [i.key for i in self.items]
         if len(set(keys)) != len(keys):
             raise SpecError(f"{self.id}: an item key is used twice")
@@ -127,7 +131,7 @@ def _item(raw: dict[str, Any], where: str) -> Item:
 
 
 def load_spec(path: str | Path) -> Spec:
-    """Read one spec (YAML: id, title, shape, place, items, summary)."""
+    """Read one spec (YAML: id, title, shape, place, direction, items, summary)."""
     path = Path(path)
     try:
         raw = yaml.safe_load(path.read_text())
@@ -145,6 +149,7 @@ def load_spec(path: str | Path) -> Spec:
             items=items,
             summary=tuple(str(k) for k in raw.get("summary") or ()),
             path=path,
+            direction=str(raw.get("direction", "row")),
         )
     except SpecError as exc:
         raise SpecError(f"{path}: {exc}") from None
