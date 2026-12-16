@@ -205,3 +205,7 @@ def test_a_cards_state_follows_its_presence():
     p.pin(False, now=5.0)
     assert kept_state(p) == "label"
     assert pinned_by("open") and pinned_by("expanded") and not pinned_by("label")
+
+
+def test_a_choice_with_nothing_chosen_shows_its_first():
+    assert Item("shape", "Shape", "choice", choices=("box", "round")).shown_value(None) == "box"

@@ -48,6 +48,8 @@ class Item:
     def shown_value(self, value: Any) -> str:
         """The value in a few words, for a card's label."""
         v = self.default if value is None else value
+        if v is None and self.kind == "choice":
+            v = 0  # a choice with nothing chosen shows its first
         if v is None:
             return ""
         if self.kind == "choice":
