@@ -1,0 +1,78 @@
+# A copy of graphkit-core's Materials.add (work_items/materials.py, 2026-12-17) for the
+# Revelation-renderer's tests (D66): the code the flow fixture's blocks come from. Not run.
+
+
+class Materials:
+    def add(
+        self,
+        item_id: str,
+        title: str,
+        text: str | bytes,
+        fmt: str = "md",
+        type: str = "excerpt",  # noqa: A002 - the material's type, as in its file
+        origin: dict[str, str] | None = None,
+        why: str = "",
+        summary: str = "",
+        rights: str = "",
+        tags: list[str] | None = None,
+        anchors: list[dict[str, str]] | None = None,
+        author: str = "",
+        made_with: dict[str, str] | None = None,
+        shared: bool = False,
+        label: str = "",
+    ) -> Material:
+        """Keep ``text`` as a new material (private unless ``shared``). ``text`` is bytes for
+        a native format (``native.NATIVE``)."""
+        title = title.strip()
+        if not title:
+            raise MaterialError("a material needs a title")
+        if type not in TYPES:
+            raise MaterialError(f"type is one of {', '.join(TYPES)}, not {type!r}")
+        label = check_label(label)
+        fmt = check_format(fmt, native=isinstance(text, bytes))
+        if isinstance(text, bytes):
+            try:
+                data = check_native(text, fmt, title)
+            except NativeError as exc:
+                raise MaterialError(str(exc)) from None
+        else:
+            data = check_text(text, title).encode("utf-8")
+        if not (self.root / item_id).is_dir():
+            raise MaterialError(f"no work item {item_id!r}")
+        parent = self._base(item_id) if shared else self._base(item_id) / PRIVATE
+        if not shared:
+            self.ensure_gitignore()
+        parent.mkdir(parents=True, exist_ok=True)
+        today = dt.date.today().isoformat()
+        mid = unique_id(parent, f"{today}-{slug(title, default='material')}")
+        d = parent / mid
+        content = f"content.{fmt}"
+        if isinstance(text, bytes):
+            write_exclusive_bytes(d / content, data)
+        else:
+            write_exclusive(d / content, text)
+        meta: dict[str, Any] = {
+            "id": mid,
+            "kind": KIND,
+            "work_item": item_id,
+            "version": 1,
+            "title": title,
+            **({"label": label} if label else {}),
+            "type": type,
+            "origin": dict(origin or {}),
+            "captured": now(),
+            "author": author,
+            "created": now(),
+            "content": content,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "rights": rights.strip(),
+            "why": why.strip(),
+            "summary": summary.strip(),
+            "tags": list(tags or []),
+            "anchors": list(anchors or []),
+            "shared": shared,
+        }
+        if made_with:
+            meta["made_with"] = made_with
+        write_new(d, 1, "yaml", _dump(meta))
+        return self._load(item_id, d)

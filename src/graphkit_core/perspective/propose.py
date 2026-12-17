@@ -50,41 +50,69 @@ def _find(lines: list[str], text: str, after: int) -> int:
     raise ProposalError(f"not found in the code: {text.strip()!r}")
 
 
-def code_order(
+@dataclass(frozen=True)
+class Moved:
+    """One move of a code-order change (D66: the data a renderer reveals it from): the span
+    that moves (its stable identity, the graph's block id), its lines and the line it goes in
+    front of, numbered as the code has them now (1-based)."""
+
+    span: str
+    lines: tuple[int, int]  # first and last
+    before: int  # the line it goes in front of
+
+
+@dataclass(frozen=True)
+class Reordered:
+    """A code-order change: ``proposal`` is the record (the unified diff and what moved, in
+    words), kept apart from how it is revealed; ``order`` the code's lines after the change, as
+    their numbers now; ``moves`` each move."""
+
+    proposal: Proposal
+    order: tuple[int, ...]
+    moves: tuple[Moved, ...]
+
+
+def reorder(
     source: str, function: str, rows: Sequence[Mapping[str, Any]], file: str = "code"
-) -> Proposal:
+) -> Reordered:
     """Move each row marked ``moved: up`` (its statement, ``last_line``, with what is indented
     under it) before the row that now follows it (``first_line``), inside the function whose
     first line starts with ``function``."""
     old = source.splitlines(keepends=True)
-    new = list(old)
+    keys = list(range(1, len(old) + 1))  # each line by its number now
     try:
-        start = next(i for i, x in enumerate(new) if x.startswith(function))
+        start = next(i for i, x in enumerate(old) if x.startswith(function))
     except StopIteration:
         raise ProposalError(f"no function starting {function!r} in {file}") from None
-    said = []
+    said, moves = [], []
     for k, row in enumerate(rows):
         if row.get("moved") != "up" or k + 1 >= len(rows):
             continue
-        a = _find(new, str(row["last_line"]), start)
-        b = _block(new, a)
-        moving = new[a:b]
-        del new[a:b]
+        text = [old[n - 1] for n in keys]
+        a = _find(text, str(row["last_line"]), start)
+        b = _block(text, a)
+        moving = keys[a:b]
+        del keys[a:b]
         follower = str(rows[k + 1]["first_line"])
-        t = _find(new, follower, start)
-        new[t:t] = moving
+        t = _find([old[n - 1] for n in keys], follower, start)
+        span = str((row.get("nodes") or [row.get("text", "")])[0])
+        moves.append(Moved(span, (moving[0], moving[-1]), keys[t]))
+        keys[t:t] = moving
         said.append(f"'{row['text']}' ({b - a} lines) moved before `{follower.strip()}`")
+    new = [old[n - 1] for n in keys]
     name = Path(file).name
     diff = "".join(difflib.unified_diff(old, new, f"a/{name}", f"b/{name}", n=3))
-    return Proposal(file, diff, "; ".join(said))
+    return Reordered(Proposal(file, diff, "; ".join(said)), tuple(keys), tuple(moves))
 
 
-def proposal_for(
-    rule_set: RuleSet | None, outcome: Outcome, read: Callable[[str], str]
-) -> Proposal | None:
-    """The code change a chosen rule set proposes for what ``outcome`` shows (None: it proposes
-    none, or nothing it made has moved rows). ``read(file)``: the file's text, as the host
-    finds it."""
+def code_order(
+    source: str, function: str, rows: Sequence[Mapping[str, Any]], file: str = "code"
+) -> Proposal:
+    """The record of ``reorder``: the unified diff and what moved, in words."""
+    return reorder(source, function, rows, file).proposal
+
+
+def _moved_rows(rule_set: RuleSet | None, outcome: Outcome) -> list | None:
     spec = rule_set.propose if rule_set is not None else None
     if not spec or spec.get("kind") != "code-order":
         return None
@@ -94,5 +122,27 @@ def proposal_for(
         presented = outcome.graph.node(applied.node).properties.get(PRESENTED) or {}
         rows = presented.get("rows") or []
         if any(r.get("moved") for r in rows):
-            return code_order(read(spec["file"]), spec["function"], rows, spec["file"])
+            return rows
     return None
+
+
+def reordered_for(
+    rule_set: RuleSet | None, outcome: Outcome, read: Callable[[str], str]
+) -> Reordered | None:
+    """The code-order change a chosen rule set proposes for what ``outcome`` shows, as moves
+    and the record (None: it proposes none, or nothing it made has moved rows)."""
+    rows = _moved_rows(rule_set, outcome)
+    if rows is None:
+        return None
+    spec = rule_set.propose
+    return reorder(read(spec["file"]), spec["function"], rows, spec["file"])
+
+
+def proposal_for(
+    rule_set: RuleSet | None, outcome: Outcome, read: Callable[[str], str]
+) -> Proposal | None:
+    """The code change a chosen rule set proposes for what ``outcome`` shows (None: it proposes
+    none, or nothing it made has moved rows). ``read(file)``: the file's text, as the host
+    finds it."""
+    found = reordered_for(rule_set, outcome, read)
+    return found.proposal if found is not None else None

@@ -545,3 +545,53 @@ def perspective_file_tools(
             ),
         ],
     )
+
+
+class Revealer(Protocol):
+    """What ``reveal_tools`` needs: a Revelation-renderer showing some code (D66), such as the
+    app's pane. ``reveal`` sets what is given (None: as it is) and returns what is shown."""
+
+    def reveal(
+        self,
+        addresses: Sequence[str] | None = None,
+        tense: str | None = None,
+        trail: bool | None = None,
+    ) -> dict[str, Any]: ...
+
+
+def reveal_tools(revealer: Callable[[], Revealer | None]) -> list[ToolSpec]:
+    """The ``reveal`` tool (D66, group ``revelation``): one interface for the app, walkthroughs
+    and agents. ``revealer()``: the renderer showing code now (None: none is)."""
+
+    def reveal(
+        addresses: list[str] | None = None, tense: str | None = None, trail: bool | None = None
+    ) -> dict[str, Any]:
+        r = revealer()
+        if r is None:
+            return {"error": "no code is shown: choose a rule set that proposes a change"}
+        return r.reveal(addresses, tense, trail)
+
+    return grouped(
+        "revelation",
+        [
+            ToolSpec(
+                "reveal",
+                "The Revelation-renderer, the code pane beside the graph: emphasise spans of "
+                "the code shown (addresses: span:<id> with a block's or statement's id as the "
+                "graph has it, e.g. span:body-7; span:<file>#L5-L11 for lines; "
+                "span:<file>#L6:42-80 for characters; an empty list clears), set the tense "
+                "of a change (proposal: the code as it is, a trail to where it would go; "
+                "history: the code after the change, a trail from where it was), and show "
+                "or hide the trail. Leave out what should stay; returns what is shown.",
+                reveal,
+                _obj(
+                    {
+                        "addresses": {"type": "array", "items": {"type": "string"}},
+                        "tense": {"type": "string", "enum": ["proposal", "history"]},
+                        "trail": {"type": "boolean"},
+                    }
+                ),
+                effect="view",
+            )
+        ],
+    )
