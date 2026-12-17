@@ -37,7 +37,7 @@ along CALLS, the x-y plane shows type use and the z-y plane shows calls.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -186,13 +186,16 @@ def reflow(
     size: Size | None,
     pitch: Mapping[str, float] | None = None,
     gap: float = ROOM_GAP,
+    below: Iterable[tuple[str, str]] = (),
 ) -> dict[str, tuple[float, float, float]]:
     """``positions`` (centres) laid out again for what is shown (seen face-on, x across, y
     down). ``pitch``: per axis ("x", "y"), the width of one place: no step between two shown
     places is wider (the gaps close). Then rows are taken top first; each stands its step
     below the row above, or lower to clear every node above it that it overlaps across: by
     ``gap``, or by the normal gap between rows (the pitch less the usual node height) when it
-    stood a full pitch or more below in the data. Without ``size`` only the gaps close."""
+    stood a full pitch or more below in the data. ``below``: (a, b) pairs where b must stand
+    below a's bottom (a path that leaves a at its bottom into b's top), by half the normal gap;
+    b's row moves down, and the rows after it. Without ``size`` only the gaps close."""
     pitch = pitch or {}
     xs = {i: p[0] for i, p in positions.items()}
     if "x" in pitch:
@@ -204,6 +207,10 @@ def reflow(
     py = pitch.get("y")
     usual = sorted(h for _, h in sizes.values() if h) or [0.0]
     normal = max(gap, py - usual[len(usual) // 2]) if py else gap
+    after_of: dict[str, list[str]] = defaultdict(list)
+    for a, b in below:
+        after_of[b].append(a)
+    bottoms: dict[str, float] = {}
     out: dict[str, tuple[float, float, float]] = {}
     placed: list[tuple[float, float, float]] = []  # left, right, bottom of the nodes so far
     before = after = None  # the row above: where it stood, where it stands now
@@ -218,10 +225,14 @@ def reflow(
             for left, right, bottom in placed:
                 if left < x + w / 2 and x - w / 2 < right:
                     at = max(at, bottom + clear + h / 2)
+            for a in after_of.get(i, ()):
+                if a in bottoms:
+                    at = max(at, bottoms[a] + max(gap, normal / 2) + h / 2)
         for i in rows[y]:
             x, w, h = xs[i], *sizes[i]
             out[i] = (x, at, positions[i][2])
             placed.append((x - w / 2, x + w / 2, at + h / 2))
+            bottoms[i] = at + h / 2
         before, after = y, at
     return out
 
@@ -231,8 +242,10 @@ def labelled(
     graph: Graph,
     order: list[str] | None = None,
     size: Size | None = None,
+    below: Iterable[tuple[str, str]] = (),
 ) -> tuple[dict[str, tuple[float, float, float]], list[Label]]:
-    """``arrange``'s positions, and labels for the axes, bands and rank steps."""
+    """``arrange``'s positions, and labels for the axes, bands and rank steps. ``below``: for
+    reflow, pairs whose second must stand below the first (``reflow``)."""
     ids = list(dict.fromkeys([*(order or []), *graph.nodes]))
     ids = [i for i in ids if i in graph]
     coord = {a: coordinates(ax, graph, ids) for a, ax in arrangement.axes.items()}
@@ -286,7 +299,7 @@ def labelled(
             and arrangement.axes[a].unit is not None
         }
         if given or size is not None:
-            out = reflow(out, size, given)
+            out = reflow(out, size, given, below=below)
     return out, _labels(arrangement, graph, ids, out, starts, wrap)
 
 

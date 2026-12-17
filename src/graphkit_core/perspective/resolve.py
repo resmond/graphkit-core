@@ -77,6 +77,7 @@ class NodeLook:
     rows: tuple[Row, ...] = ()  # form repeat: the rows of a composite rule's node (D65)
     rule: str | None = None  # the composite rule that made the node
     entry: str = "facing"  # the side where lines come in: facing, top, left, right, bottom
+    exit: str = "facing"  # the side where lines leave
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ class EdgeLook:
     color: str | None = None
     style: str = "solid"
     opacity: float = 1.0
-    attach: str | None = None  # facing: the line ignores its end's entry (a note line)
+    attach: str | None = None  # facing: the line ignores its ends' entry and exit (a note line)
 
 
 @dataclass(frozen=True, repr=False)
@@ -463,7 +464,16 @@ def arranged_looks(
             composed.boxes,
             composed.direction,
         )
-    positions, labels = labelled(arrangement, graph, order=near, size=size)
+    below = [  # a path that leaves at a bottom into a top: what follows stands below (D65)
+        (e.source, e.target)
+        for e in graph.edges.values()
+        if e.source in nodes
+        and e.target in nodes
+        and nodes[e.source].exit == "bottom"
+        and nodes[e.target].entry == "top"
+        and (edges.get(e.id) is None or edges[e.id].attach != "facing")
+    ]
+    positions, labels = labelled(arrangement, graph, order=near, size=size, below=below)
     nodes = {i: replace(look, position=positions.get(i)) for i, look in nodes.items()}
     camera = perspective.camera or Camera()
     target = _target(camera, positions, focus)

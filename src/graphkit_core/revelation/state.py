@@ -18,6 +18,7 @@ from graphkit_core.model import Graph
 from graphkit_core.perspective.compose_rules import PRESENTED
 from graphkit_core.revelation.address import AddressError
 from graphkit_core.revelation.colours import colour_of
+from graphkit_core.revelation.display import Display, formatter
 from graphkit_core.revelation.moves import TENSES, CodeChange
 from graphkit_core.revelation.spans import SpanError, SpanTree
 
@@ -35,8 +36,9 @@ class Run:
 @dataclass(frozen=True)
 class CodeLine:
     key: int  # the line's number in the code as it is (stays with the line when it moves)
-    text: str
-    runs: tuple[Run, ...] = ()
+    text: str  # as drawn (a display formatter may have spaced it)
+    runs: tuple[Run, ...] = ()  # in drawn columns
+    source: str = ""  # the line as the code has it, when the drawn text differs
 
 
 @dataclass(frozen=True)
@@ -95,21 +97,37 @@ def reveal(
     emphasise: Iterable[str] = (),
     hide: Iterable[str] = (),
     trail: bool = True,
+    align: bool = True,
 ) -> Reveal:
     """The state of a renderer showing ``tree``'s function: in ``tense`` when there is a
     ``change`` (without one, the code as it is), the spans at ``emphasise`` emphasised and
     those at ``hide`` hidden (addresses: ``span:<id>``, ``span:<file>#L5-L11``...), with the
-    trail of the change's first move unless ``trail`` is False."""
+    trail of the change's first move unless ``trail`` is False. ``align`` (a preference):
+    the signature's parameters drawn aligned (``display.AlignParameters``); colours and
+    emphasised characters move with the characters, the code itself is unchanged."""
     if tense not in TENSES:
         raise ValueError(f"a tense is one of {', '.join(TENSES)}, not {tense!r}")
     keys = range(tree.first_line, tree.last_line + 1)
     lines = {n: _code_line(tree, n) for n in keys}
+    shown: dict[int, Display] = {}
+    if align:
+        first, last = tree.lines("entry")
+        shown = formatter("align-parameters").display(
+            {n: lines[n].text for n in range(first, last + 1)}, range(first, last + 1)
+        )
+        for n, d in shown.items():
+            runs = tuple(Run(*d.span(r.start, r.end), r.colour, r.bold) for r in lines[n].runs)
+            lines[n] = CodeLine(n, d.text, runs, lines[n].text)
     if change is None:
         order, numbers = list(keys), {n: n for n in keys}
     else:
         order, numbers = change.order(tense, keys), change.numbers(tense)
     unknown: list[str] = []
     emphasis = _lines_of(tree, emphasise, unknown)
+    for n, chars in emphasis.items():
+        if chars is not None and n in shown:  # characters as drawn
+            a, b = shown[n].span(chars[0] - 1, chars[1])
+            emphasis[n] = (a + 1, b)
     hidden = frozenset(_lines_of(tree, hide, unknown))
     path = None
     if trail and change is not None and change.moves:

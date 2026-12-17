@@ -30,6 +30,11 @@ match = { type = ["Step", "Handler", "Trace point"] }
 outline = "box"
 
 [[rules]]
+match = { type = ["Step", "Writes"] }
+entry = "top"  # a step on the path takes it in at its top
+exit = "bottom"  # and gives it on at its bottom: what follows stands below it
+
+[[rules]]
 match = { type = "Writes" }
 outline = "cylinder"
 

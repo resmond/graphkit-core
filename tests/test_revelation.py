@@ -163,7 +163,12 @@ def test_the_two_tenses_order_the_lines_and_end_the_trail(tree, change):
 
 
 def test_emphasis_and_visibility_by_address(tree):
-    r = reveal(tree, emphasise=["span:body-7", "span:materials.py#L12:9-14"], hide=["span:entry"])
+    r = reveal(
+        tree,
+        emphasise=["span:body-7", "span:materials.py#L12:9-14"],
+        hide=["span:entry"],
+        align=False,  # the code's own columns
+    )
     first, _ = tree.lines("body-7")
     assert r.emphasis[first] is None and first + 1 not in r.emphasis
     assert r.emphasis[12] == (9, 14)
@@ -199,3 +204,36 @@ def test_the_reveal_tool_drives_a_revealer():
     pane = Pane()
     assert tool.handler(addresses=["span:body-7"], tense="history") == {"tense": "history"}
     assert seen == [(["span:body-7"], "history", None)]
+
+
+# ---- display-only formatting: parameters aligned (D66) ---------------------------------------
+def test_the_signature_is_drawn_with_its_parameters_aligned(tree):
+    r = reveal(tree)
+    first, last = tree.lines("entry")
+    params = [r.lines[n] for n in range(first, last + 1) if ":" in r.lines[n].text]
+    params = [c for c in params if not c.text.strip().startswith(")")]
+    assert len(params) == 15
+
+    def starts(text: str) -> int:
+        after = text.index(":") + 1
+        return after + len(text[after:]) - len(text[after:].lstrip())
+
+    ann = {starts(c.text) for c in params}
+    assert len(ann) == 1  # every annotation starts in one column
+    eq = {c.text.index(" = ") for c in params if " = " in c.text}
+    assert len(eq) == 1  # every default too
+    assert all(c.source and c.source != c.text for c in params[1:])  # drawn, not the code
+    assert tree.text(first + 2) == "        item_id: str,"  # the code itself is untouched
+    assert reveal(tree, align=False).lines[first + 2].text == "        item_id: str,"
+
+
+def test_colours_and_emphasis_stay_on_their_characters(tree):
+    n = line("origin: dict[str, str] | None = None,")
+    src = tree.text(n)
+    a = src.index("dict") + 1
+    b = a + len("dict[str, str] | None") - 1
+    r = reveal(tree, emphasise=[f"span:materials.py#L{n}:{a}-{b}"])
+    c0, c1 = r.emphasis[n]
+    assert r.lines[n].text[c0 - 1 : c1] == "dict[str, str] | None"
+    for run in r.lines[n].runs:  # each coloured run covers the same text as in the code
+        assert r.lines[n].text[run.start : run.end].strip() in src

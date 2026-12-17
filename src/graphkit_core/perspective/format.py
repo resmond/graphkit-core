@@ -131,6 +131,9 @@ NODE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "entry": f"the side where lines come into the node: one of {', '.join(ENTRIES)} "
         "(default facing: the side facing the line's other end); e.g. a decision's path comes "
         "in at its top in a top-down flow, at its left in a left-to-right one",
+        "exit": f"the side where lines leave the node: one of {', '.join(ENTRIES)} (default "
+        "facing); e.g. a step in a top-down flow takes its path in at its top and out at its "
+        "bottom, and the layout puts what follows below it",
     }
 )
 EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
@@ -139,7 +142,7 @@ EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "style": f"line style: one of {', '.join(LINE_STYLES)}",
         "opacity": "0.0 to 1.0; an edge is never more opaque than its fainter end",
         "attach": f"how the line ends at its nodes: one of {', '.join(ATTACHES)} (it ignores the "
-        "end node's entry and comes in at the facing side; for note lines that point at a node "
+        "nodes' entry and exit and keeps to the facing sides; for note lines that point at a node "
         "and are not part of the path)",
     }
 )
@@ -550,7 +553,7 @@ def _check_channel(where: str, kind: str, name: str, v: Any) -> None:
     elif name == "outline":
         if v not in OUTLINES:
             raise _fail(where, f"one of {', '.join(OUTLINES)}, not {v!r}")
-    elif name == "entry":
+    elif name in ("entry", "exit"):
         if v not in ENTRIES:
             raise _fail(where, f"one of {', '.join(ENTRIES)}, not {v!r}")
     elif name == "attach":

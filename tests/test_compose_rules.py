@@ -538,3 +538,18 @@ def test_follow_changes_and_the_camera_in_the_situation(graph, perspective):
     assert not live.situation.follows
     off = live.looks(size).nodes["body-8"].position
     assert off[1] > on[1]  # without reflow, the data's empty rows stay
+
+
+@pytest.mark.parametrize("name", ["as-written", "check-then-do"])
+def test_a_step_leaves_at_its_bottom_and_what_follows_stands_below(graph, perspective, name):
+    chosen = perspective.choose(name)
+    shown = composed(graph, chosen.composing).graph
+    size = drawn(shown)
+    looks = resolve(chosen, shown, size=size).nodes
+    step, then = looks["body-9-body-0"], looks["body-10"]  # ensure_gitignore(), then the diamond
+    assert (step.entry, step.exit) == ("top", "bottom")
+    assert (looks["body-8"].entry, looks["body-8"].exit) == ("top", "facing")  # a decision
+    bottom = step.position[1] + size("body-9-body-0")[1] / 2
+    top = then.position[1] - size("body-10")[1] / 2
+    assert top >= bottom + 18  # the path reads downward: no hook back up
+    assert step.position[1] > looks["body-8"].position[1]  # below the diamond it leaves
