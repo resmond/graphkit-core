@@ -1,9 +1,12 @@
 """``resolve``: a perspective and a graph in, every node's and edge's channels out.
 
 The result (``Looks``) is plain data for a renderer. Defaults come from the type registry (a
-node type's or edge type's ``style``: ``color``, and for edges ``style``), then the rules apply
-in order, later ones overriding earlier ones. Card text is made here, so every renderer shows
-the same lines.
+node type's or edge type's ``style``: ``color``, and for edges ``style``), then the rules apply.
+They are order-free (D65): a rule anchored to an id beats one anchored to a type, a type beats a
+supertype, a supertype beats any other; between rules equally specific, the layer decides
+(graph type < intent < the person), and only between rules equal in both the later one in the
+file. Card text is made here, so every renderer shows the same lines. A node a composite rule
+made (``compose_rules``) is drawn in its form, with its rows.
 
 An **overlay** (decision D26) adds values to nodes without touching their facts: a results
 collection's answers, named by job (``dag-mutation.directness``). Rules' ``where`` and cards see
@@ -25,12 +28,24 @@ from graphkit_core.model import Edge, EdgeType, Graph, Node, NodeType, TypeRegis
 from graphkit_core.perspective.arrange import Label, labelled
 from graphkit_core.perspective.camera import Camera
 from graphkit_core.perspective.compose import Box, nest_layout, pose_layout
+from graphkit_core.perspective.compose_rules import PRESENTED
 from graphkit_core.perspective.format import LINE_STYLES, Interest, Perspective, Rule
 from graphkit_core.perspective.palette import palette
 
 CARD_FIELDS = 4
 CARD_VALUE = 48  # characters of a value shown on a card
 HIGHLIGHT = "#ffb000"  # the border of a highlighted node
+
+
+@dataclass(frozen=True)
+class Row:
+    """One row of a node a composite rule made (a repeat form): its text, its mark, what is
+    folded into the mark, and whether it was moved up from where the graph has it."""
+
+    text: str
+    mark: str | None = None
+    folds: tuple[str, ...] = ()
+    moved: str | None = None  # "up": shown earlier than the graph has it
 
 
 @dataclass(frozen=True)
@@ -56,6 +71,10 @@ class NodeLook:
     # node and edge rules counted alike) and, in a pose, the port it stands under
     rules: tuple[int, ...] = ()
     port: str | None = None
+    outline: str | None = None  # box, cylinder, pill, diamond, hexagon; None: the view's own
+    note: str = ""  # shown under the node when the view is close or it is selected
+    rows: tuple[Row, ...] = ()  # form repeat: the rows of a composite rule's node (D65)
+    rule: str | None = None  # the composite rule that made the node
 
 
 @dataclass(frozen=True)
@@ -182,6 +201,24 @@ def tier_of(interest: Interest, has_focus: bool, d: int | None) -> str:
     return "context" if d is not None and d <= interest.context else "background"
 
 
+def supertypes(node: Node, types: TypeRegistry | None = None) -> tuple[str, ...]:
+    """What the node is besides its type: its type's ``supertype`` style, followed up, and the
+    other labels the source gave it."""
+    out: list[str] = []
+    t = types.node_type(node.type).style.get("supertype") if types is not None else None
+    while isinstance(t, str) and t and t not in out:
+        out.append(t)
+        t = types.node_type(t).style.get("supertype")
+    out += [x for x in node.labels if x != node.type and x not in out]
+    return tuple(out)
+
+
+def in_order(rules: tuple[Rule, ...]) -> list[tuple[int, Rule]]:
+    """The rules with their indices, in the order they apply (the last one applied wins): by
+    specificity, then layer, then their place in the file (D65)."""
+    return sorted(enumerate(rules), key=lambda kr: (*kr[1].weight, kr[0]))
+
+
 def _node_matches(
     rule: Rule,
     node: Node,
@@ -189,8 +226,16 @@ def _node_matches(
     tier: str | None,
     props: Mapping[str, Any] | None = None,
     lenses: Mapping[str, Collection[str]] | None = None,
+    intent: str | None = None,
+    above: tuple[str, ...] = (),
 ) -> bool:
     m = rule.match
+    if "intent" in m and (intent is None or not _one_of(m["intent"], intent)):
+        return False
+    if "supertype" in m:
+        wanted = [m["supertype"]] if isinstance(m["supertype"], str) else m["supertype"]
+        if not any(t in above for t in wanted):
+            return False
     if "lens" in m:
         names = [m["lens"]] if isinstance(m["lens"], str) else m["lens"]
         if not any(node.id in (lenses or {}).get(n, ()) for n in names):
@@ -239,19 +284,47 @@ def node_look(
     extra: Mapping[str, Any] | None = None,
     lenses: Mapping[str, Collection[str]] | None = None,
     marked: bool = False,
+    intent: str | None = None,
+    types: TypeRegistry | None = None,
 ) -> NodeLook:
-    """One node's look: its type's colour, then every rule that matches, later ones over
-    earlier ones. (Where it stands, and the size a pose gives it, are ``arranged_looks``'s.)"""
+    """One node's look: its type's colour, then every rule that matches, in the order of their
+    weight (``in_order``). ``intent``: the rule set chosen; ``types``: for supertypes. (Where it
+    stands, and the size a pose gives it, are ``arranged_looks``'s.)"""
+    presented = node.properties.get(PRESENTED) if node.computed else None
+    if not isinstance(presented, Mapping):
+        presented = None
     ch: dict[str, Any] = {"color": kind.style.get("color")}
+    if presented is not None and presented.get("color"):
+        ch["color"] = presented["color"]
     if tier is not None:
         ch |= {"tier": tier, "distance": distance, "depth": TIER_DEPTH[tier]}
     props = {**node.properties, **extra} if extra else node.properties
+    above = supertypes(node, types)
     matched = []
-    for k, rule in enumerate(rules):
-        if rule.kind == "node" and _node_matches(rule, node, selected, tier, props, lenses):
+    for k, rule in in_order(rules):
+        if rule.kind == "node" and _node_matches(
+            rule, node, selected, tier, props, lenses, intent, above
+        ):
             ch.update(rule.set)
             matched.append(k)
+    matched.sort()
     fields = ch.pop("fields", None)
+    note = ch.pop("note", None)
+    if note is not None:
+        value = props.get(note)
+        ch["note"] = "" if value is None else str(value)
+    if presented is not None:
+        ch["form"] = presented.get("form", "repeat")
+        ch["rule"] = presented.get("rule")
+        ch["rows"] = tuple(
+            Row(
+                str(r.get("text", "")),
+                r.get("mark"),
+                tuple(str(f) for f in r.get("folds") or ()),
+                r.get("moved"),
+            )
+            for r in presented.get("rows") or ()
+        )
     hex_of = palette().hex_of  # names and aliases, as colours (D33)
     for c in ("color", "border_color", "text_color"):
         if ch.get(c) is not None:
@@ -310,7 +383,8 @@ def resolve(
     keep its nodes apart."""
     overlay, marked = overlay or {}, set(highlight)
     types = types or TypeRegistry()
-    rules = perspective.rules if perspective else ()
+    rules = perspective.in_force if perspective else ()
+    intent = perspective.chosen if perspective else None
     selected = list(selected)
     chosen = set(selected)
     interest = perspective.interest if perspective else None
@@ -329,6 +403,8 @@ def resolve(
             extra=overlay.get(node.id),
             lenses=lenses,
             marked=node.id in marked,
+            intent=intent,
+            types=types,
         )
     edges = {}
     for edge in graph.edges.values():
@@ -384,7 +460,7 @@ def arranged_looks(
             composed.boxes,
             composed.direction,
         )
-    positions, labels = labelled(arrangement, graph, order=near)
+    positions, labels = labelled(arrangement, graph, order=near, size=size)
     nodes = {i: replace(look, position=positions.get(i)) for i, look in nodes.items()}
     camera = perspective.camera or Camera()
     target = _target(camera, positions, focus)

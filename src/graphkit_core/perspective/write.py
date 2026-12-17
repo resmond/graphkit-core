@@ -14,7 +14,7 @@ from typing import Any
 
 from graphkit_core.perspective.arrange import ROWS, SPACING, Axis
 from graphkit_core.perspective.camera import DISTANCE, Camera
-from graphkit_core.perspective.format import Perspective
+from graphkit_core.perspective.format import Perspective, Rule, RuleSet
 
 
 def _plain(value: Any) -> Any:
@@ -31,6 +31,8 @@ def _axis(ax: Axis) -> dict[str, Any]:
         return {"rank": of, **({"reverse": True} if ax.reverse else {})}
     if ax.kind == "band":
         return {"band": ax.of, **({"segments": ax.segments} if ax.segments else {})}
+    if ax.unit is not None:
+        return {"measure": ax.of, "unit": ax.unit}
     return {"measure": ax.of, "steps": ax.steps}
 
 
@@ -59,6 +61,8 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
     out: dict[str, Any] = {"name": p.name}
     if p.description:
         out["description"] = p.description
+    if p.provenance:
+        out["from"] = p.provenance
     if p.tags:
         out["tags"] = list(p.tags)
     if p.params:
@@ -91,6 +95,8 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
             arr["spacing"] = spacing
         if a.rows != ROWS:
             arr["rows"] = a.rows
+        if a.room:
+            arr["room"] = True
         out["arrangement"] = arr
     if p.pose is not None:
         out["pose"] = p.pose.to_dict()
@@ -101,7 +107,39 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
     if cam is not None and (composed or p.camera is not None):
         out["camera"] = camera_dict(cam)
     if p.rules:
-        out["rules"] = [{"match": _plain(r.match), **_plain(r.set)} for r in p.rules]
+        out["rules"] = [_rule(r) for r in p.rules]
+    if p.rule_sets:
+        out["rule_sets"] = [_rule_set(s) for s in p.rule_sets]
+    if p.composites:
+        out["compose"] = [c.to_dict() for c in p.composites]
+    return out
+
+
+def _rule(r: Rule) -> dict[str, Any]:
+    out = {"match": _plain(r.match), **_plain(r.set)}
+    if r.provenance:
+        out["from"] = r.provenance
+    return out
+
+
+def _rule_set(s: RuleSet) -> dict[str, Any]:
+    out: dict[str, Any] = {"name": s.name}
+    if s.title and s.title != s.name:
+        out["title"] = s.title
+    if s.intent:
+        out["intent"] = s.intent
+    if s.applies_to:
+        out["applies_to"] = list(s.applies_to)
+    if s.provenance:
+        out["from"] = s.provenance
+    if s.layer != "intent":
+        out["layer"] = s.layer
+    if s.rules:
+        out["rules"] = [_rule(r) for r in s.rules]
+    if s.compose:
+        out["compose"] = list(s.compose)
+    if s.propose is not None:
+        out["propose"] = _plain(s.propose)
     return out
 
 

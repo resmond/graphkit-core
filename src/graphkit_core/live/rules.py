@@ -53,6 +53,8 @@ class Situation:
     marked: frozenset[str] = frozenset()  # drawn with the highlight border
     overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # node id -> values
     lenses: Mapping[str, frozenset[str]] = field(default_factory=dict)  # name -> member ids
+    # the rule set the person chose: the view's intent (D65); a perspective's rule may match it
+    intent: str | None = None
 
     @property
     def interest(self) -> Interest | None:
@@ -60,8 +62,9 @@ class Situation:
 
     @property
     def rules(self) -> tuple:
-        """The perspective's own rules (how things look), not the ones of this module."""
-        return self.perspective.rules if self.perspective is not None else ()
+        """The perspective's rules in force (how things look: its own and the chosen rule
+        set's), not the ones of this module."""
+        return self.perspective.in_force if self.perspective is not None else ()
 
     @property
     def has_focus(self) -> bool:
@@ -275,6 +278,8 @@ def _look(node: LiveNode, situation: Situation) -> NodeLook:
         extra=situation.overlay.get(i),
         lenses=situation.lenses,
         marked=i in situation.marked,
+        intent=situation.intent,
+        types=situation.types,
     )
 
 
@@ -283,7 +288,7 @@ def _line(edge: LiveEdge, situation: Situation) -> EdgeLook:
     return edge_look(situation.rules, edge.fact, situation.types.edge_type(edge.type), ends)
 
 
-SHOWN_BY = ("rules", "types", "palette")  # what every look uses of the situation
+SHOWN_BY = ("rules", "types", "palette", "intent")  # what every look uses of the situation
 look = Rule(
     "look",
     _look,

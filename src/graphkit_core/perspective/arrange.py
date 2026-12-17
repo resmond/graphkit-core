@@ -5,7 +5,8 @@ An axis is bound to one of:
   cycles broken as the layered layout breaks them);
 - **band** by a property: one step per distinct value, in sorted order (missing values last);
   ``segments`` keeps that many leading path segments ("src/App/Document.cpp", 2 -> "src/App");
-- **measure**: a number on the node, scaled to 0 to ``steps``.
+- **measure**: a number on the node, scaled to 0 to ``steps``; or, with ``unit``, the number
+  itself times ``unit`` steps (a place the data gives, e.g. a control flow's rows).
 
 Unbound axes stay at 0. Nodes can share coordinates, so they take **slots**: two nodes get
 different slots when they share the spread coordinate (the spread axis is y unless set) and
@@ -18,6 +19,10 @@ face-on view of a relation plane has two nodes in one place.
 each band and the number of each rank step, placed just outside the nodes, so a renderer
 projects them like nodes (and fades an axis's labels when that axis points at the viewer).
 
+With ``room`` (D65) the arrangement knows the nodes' heights: seen face-on (x across, y down),
+a node taller than its place pushes the nodes below it down, so a node that grows (a row opened
+in place) makes room rather than covering what is below. It needs the drawn sizes (``size``).
+
 Each pair of bound axes spans a **relation plane**: with x = rank along USES_TYPE and z = rank
 along CALLS, the x-y plane shows type use and the z-y plane shows calls.
 """
@@ -25,7 +30,7 @@ along CALLS, the x-y plane shows type use and the z-y plane shows calls.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,6 +40,7 @@ AXES = ("x", "y", "z")
 SPACING = {"x": 260.0, "y": 70.0, "z": 260.0}  # scene units per step (spread axis: per slot)
 GAP = 1.0  # empty places between steps of the spread axis (bands stand apart)
 ROWS = 8  # slots along the spread axis before they wrap into another column
+ROOM_GAP = 18.0  # with room: the least gap between a node and the one below it
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,7 @@ class Axis:
     reverse: bool = False  # rank: targets first
     segments: int | None = None  # band: keep this many path segments
     steps: float = 10.0  # measure: the largest value maps to this many steps
+    unit: float | None = None  # measure: the value itself, times this many steps (no scaling)
 
     @property
     def of_text(self) -> str:
@@ -68,6 +75,7 @@ class Arrangement:
     spread: str = "y"
     spacing: Mapping[str, float] = field(default_factory=lambda: dict(SPACING))
     rows: int = ROWS
+    room: bool = False  # nodes taller than their place push what is below them down (D65)
 
     @property
     def planes(self) -> dict[str, str]:
@@ -108,6 +116,8 @@ def coordinates(axis: Axis, graph: Graph, ids: list[str]) -> dict[str, float]:
     for i in ids:
         v = graph.node(i).properties.get(axis.of)
         values[i] = float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
+    if axis.unit is not None:
+        return {i: 0.0 if v is None else v * axis.unit for i, v in values.items()}
     known = [v for v in values.values() if v is not None]
     lo, hi = (min(known), max(known)) if known else (0.0, 0.0)
     span = (hi - lo) or 1.0
@@ -121,16 +131,58 @@ def band_names(axis: Axis, graph: Graph, ids: list[str]) -> list[str]:
     return names + (["(none)"] if None in keys else [])
 
 
+Size = Callable[[str], "tuple[float, float] | None"]
+
+
 def arrange(
-    arrangement: Arrangement, graph: Graph, order: list[str] | None = None
+    arrangement: Arrangement,
+    graph: Graph,
+    order: list[str] | None = None,
+    size: Size | None = None,
 ) -> dict[str, tuple[float, float, float]]:
     """World positions (node centres) for every node of ``graph``. ``order`` says which nodes
-    take the first slots (e.g. the focus first); the rest follow in graph order."""
-    return labelled(arrangement, graph, order)[0]
+    take the first slots (e.g. the focus first); the rest follow in graph order. ``size``: each
+    node's drawn (width, height), for an arrangement with ``room``."""
+    return labelled(arrangement, graph, order, size)[0]
+
+
+def make_room(
+    positions: Mapping[str, tuple[float, float, float]], size: Size, gap: float = ROOM_GAP
+) -> dict[str, tuple[float, float, float]]:
+    """``positions`` (centres) with room made, seen face-on (x across, y down): the nodes are
+    taken a row at a time (the same y), top first; a row moves down until it clears every node
+    above it that it overlaps across, and every row below moves with it. Nothing moves up, so a
+    node keeps its place when nothing above it grew."""
+    rows: dict[float, list[str]] = defaultdict(list)
+    for i, p in positions.items():
+        rows[p[1]].append(i)
+    out: dict[str, tuple[float, float, float]] = {}
+    placed: list[tuple[float, float, float]] = []  # left, right, bottom of the nodes so far
+    shift = 0.0
+    for y in sorted(rows):
+        boxes = []
+        for i in rows[y]:
+            x, _, z = positions[i]
+            w, h = size(i) or (0.0, 0.0)
+            boxes.append((i, x, z, w, h))
+        need = 0.0
+        for _, x, _, w, h in boxes:
+            top = y + shift - h / 2
+            for left, right, bottom in placed:
+                if left < x + w / 2 and x - w / 2 < right:
+                    need = max(need, bottom + gap - top)
+        shift += need
+        for i, x, z, w, h in boxes:
+            out[i] = (x, y + shift, z)
+            placed.append((x - w / 2, x + w / 2, y + shift + h / 2))
+    return out
 
 
 def labelled(
-    arrangement: Arrangement, graph: Graph, order: list[str] | None = None
+    arrangement: Arrangement,
+    graph: Graph,
+    order: list[str] | None = None,
+    size: Size | None = None,
 ) -> tuple[dict[str, tuple[float, float, float]], list[Label]]:
     """``arrange``'s positions, and labels for the axes, bands and rank steps."""
     ids = list(dict.fromkeys([*(order or []), *graph.nodes]))
@@ -177,6 +229,8 @@ def labelled(
     out = {}
     for i in ids:
         out[i] = tuple(places[a][i] * pitch[a] for a in AXES)
+    if arrangement.room and size is not None:
+        out = make_room(out, size)
     return out, _labels(arrangement, graph, ids, out, starts, wrap)
 
 

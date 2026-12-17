@@ -150,6 +150,8 @@ def test_vocabulary_names_every_channel():
         "scale",
         "desaturate",
         "emphasis",
+        "outline",
+        "note",
     }
     assert "interest" not in VOCABULARY["not_yet"] and "arrangement" not in VOCABULARY["not_yet"]
 

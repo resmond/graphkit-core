@@ -186,6 +186,7 @@ class LiveGraph:
                     frozenset(highlight),
                     {k: dict(v) for k, v in (overlay or {}).items()},
                     {k: frozenset(v) for k, v in (lenses or {}).items()},
+                    perspective.chosen if perspective is not None else None,
                 )
             )
 

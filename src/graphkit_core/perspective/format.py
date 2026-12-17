@@ -20,6 +20,24 @@
     match = { edge = "CALLS" }
     style = "dashed"
 
+    [[rules]]                                   # an outline per family of types
+    match = { type = ["Decision"] }
+    outline = "diamond"
+
+    [[rule_sets]]                               # D65: one per intent; the person chooses one
+    name = "check-then-do"
+    title = "Check, then do"
+    intent = "what it refuses before it changes anything"
+    applies_to = ["Decision", "Raise"]          # node types that must be present
+    from = "owner, 2026-12-17"                  # provenance
+    compose = ["checks-first"]                  # composite rules, by name
+
+    [[compose]]                                 # a composite rule: match, gather, present
+    name = "checks-first"
+    match = { pattern = "guard" }
+    gather = { how = "before-first-change" }
+    present = { form = "repeat", label = "Checks before writing" }
+
     [arrangement]                               # one position (x, y, z) per node
     x = { rank = "USES_TYPE" }
     y = { band = "file", segments = 2 }
@@ -36,7 +54,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -51,12 +69,26 @@ from graphkit_core.perspective.compose import (
     parse_nest,
     parse_pose,
 )
+from graphkit_core.perspective.compose_rules import (
+    COMPOSE_VOCABULARY,
+    CompositeRule,
+    CompositeRuleError,
+    parse_composites,
+)
 from graphkit_core.perspective.palette import palette
 
 FORMS = ("dot", "name", "name-type", "card")
 # ways to make a node stand out, besides colour (D33)
 EMPHASES = ("none", "strong", "halo", "dashed", "bold")
 TIERS = ("focus", "context", "background")
+# a node's outline (D65): families of types become ordinary rules (match type in [...])
+OUTLINES = ("box", "cylinder", "pill", "diamond", "hexagon")
+# where a rule comes from, least weighty first: between rules equally specific, the later layer
+# wins (D65). A perspective's own rules are the graph type's; a rule set's are its intent's.
+LAYERS = ("graph-type", "intent", "person")
+# how specific an anchored rule is (D65): an id beats a type, a type its supertype, a supertype
+# any rule anchored to none of them
+SPECIFICITY = {"id": 3, "type": 2, "supertype": 1}
 DIRECTIONS = ("out", "in", "both")
 LINE_STYLES = ("solid", "dashed", "dotted")
 OPERATORS = ("in", "prefix", "contains", "exists", "ne", "gt", "ge", "lt", "le")
@@ -77,6 +109,10 @@ NODE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "background 1",
         "scale": "size factor, 0.25 to 2.0",
         "desaturate": "0.0 (full colour) to 1.0 (grey)",
+        "outline": f"the node's outline: one of {', '.join(OUTLINES)} (default: the view's own "
+        "rounded box); a family of types is one rule, e.g. match type = [...], outline = diamond",
+        "note": "a property shown in a small note under the node when the view is zoomed in "
+        "close or the node is selected (e.g. its source lines)",
     }
 )
 EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
@@ -86,7 +122,7 @@ EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "opacity": "0.0 to 1.0; an edge is never more opaque than its fainter end",
     }
 )
-NODE_MATCH = ("type", "id", "selected", "tier", "lens", "where")
+NODE_MATCH = ("type", "id", "supertype", "intent", "selected", "tier", "lens", "where")
 EDGE_MATCH = ("edge", "where")
 LATER = {
     "time axis": "an axis by first or last commit, once the graph has history",
@@ -105,13 +141,18 @@ TOP = (
     "pose",
     "nest",
     "camera",
+    "from",
+    "rule_sets",
+    "compose",
 )
+RULE_SET = ("name", "title", "intent", "applies_to", "from", "layer", "rules", "compose", "propose")
+PROPOSALS = {"code-order": ("kind", "file", "function")}
 INTEREST = ("focus", "follow", "direction", "context")
 AXIS_KINDS = ("rank", "band", "measure")
 AXIS_KEYS = {
     "rank": ("rank", "reverse"),
     "band": ("band", "segments"),
-    "measure": ("measure", "steps"),
+    "measure": ("measure", "steps", "unit"),
 }
 CAMERA = ("viewpoint", "yaw", "pitch", "projection", "distance", "target", "fade_end_on")
 
@@ -123,6 +164,10 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
         "node_match": {
             "type": "node type name, or a list of them",
             "id": "node id, or a list of them",
+            "supertype": "a supertype name, or a list of them: a node type's style "
+            "'supertype' (followed up), or another label the node has",
+            "intent": "the chosen rule set's name, or a list of them: the rule holds only "
+            "while that intent is chosen",
             "selected": "true: only nodes selected in the view",
             "tier": f"interest tier, or a list of them: {', '.join(TIERS)} (needs [interest])",
             "lens": "a saved lens's name, or a list of them: nodes in any of them (D26)",
@@ -150,7 +195,10 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "x, y, z": "each axis bound to one of: {rank = edge type or list, reverse = bool} "
             "(layer along those edges, sources first); {band = property, segments = n} (one "
             "step per value, sorted; segments keeps leading path parts); {measure = property, "
-            "steps = n} (a number scaled to 0..n). Unbound axes stay at 0",
+            "steps = n} (a number scaled to 0..n), or {measure = property, unit = u} (the "
+            "number itself, times u steps). Unbound axes stay at 0",
+            "room": "true: seen face-on, a node taller than its place pushes the nodes below "
+            "it down (a node that grows makes room)",
             "spread": "the axis along which nodes sharing a place are stacked (default y)",
             "rows": f"places along the spread axis before nodes wrap into another column "
             f"(default {ROWS})",
@@ -184,6 +232,24 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "fade_end_on": "true (default): edges and an axis's labels fade as they turn to "
             "point at the viewer",
         },
+        "specificity": "rules are order-free: a rule anchored to an id beats one anchored to "
+        "a type, a type beats a supertype, a supertype beats any other; between rules equally "
+        "specific, the layer decides (graph-type < intent < person); only between rules equal "
+        "in both does the later one in the file win",
+        "from": "provenance: who or what wrote it (a file, a person, a model, a generator with "
+        "its run); a perspective, a rule set, a rule and a composite rule may each say it",
+        "rule_sets": {
+            "name": "required; what the person chooses (the chosen one is the view's intent)",
+            "title": "shown in the choice (default: the name)",
+            "intent": "words: what the person wants to see with it",
+            "applies_to": "node types that must all be present for the set to be offered",
+            "layer": f"one of {', '.join(LAYERS)} (default intent)",
+            "rules": "look rules of their own, as [[rules]]; in force while the set is chosen",
+            "compose": "the composite rules it runs, by name ([[compose]])",
+            "propose": "{kind = 'code-order', file, function}: the code change that would match "
+            "the view, as a diff; never applied",
+        },
+        "compose": dict(COMPOSE_VOCABULARY),
         "not_yet": dict(LATER),
     }
 )
@@ -221,6 +287,41 @@ class Rule:
     kind: str  # "node" or "edge"
     match: Mapping[str, Any]
     set: Mapping[str, Any]  # channel -> value
+    layer: str = "graph-type"  # LAYERS: between rules equally specific, the later layer wins
+    provenance: str = ""  # who or what wrote it ("from")
+
+    @property
+    def specificity(self) -> int:
+        """How specific its anchor is: id 3, type 2, supertype 1, none 0 (D65)."""
+        if self.kind != "node":
+            return 0
+        return max((v for k, v in SPECIFICITY.items() if k in self.match), default=0)
+
+    @property
+    def weight(self) -> tuple[int, int]:
+        """What orders it among the rules in force: specificity, then layer."""
+        return self.specificity, LAYERS.index(self.layer)
+
+
+@dataclass(frozen=True)
+class RuleSet:
+    """A collection of rules for one intent (D65): look rules of its own and composite rules,
+    offered when the node types it ``applies_to`` are all present."""
+
+    name: str
+    title: str = ""
+    intent: str = ""  # words: what the person wants to see
+    applies_to: tuple[str, ...] = ()
+    provenance: str = ""
+    layer: str = "intent"
+    rules: tuple[Rule, ...] = ()
+    compose: tuple[str, ...] = ()  # composite rules' names
+    propose: Mapping[str, Any] | None = None  # {kind: code-order, file, function}
+
+    def fits(self, types: Iterable[str]) -> bool:
+        """Whether every node type it applies to is among ``types``."""
+        have = set(types)
+        return all(t in have for t in self.applies_to)
 
 
 @dataclass(frozen=True)
@@ -236,6 +337,49 @@ class Perspective:
     camera: Camera | None = None
     pose: Pose | None = None  # D30: a focus on one face, its ports by category
     nest: Nest | None = None  # D30: containers within containers
+    provenance: str = ""  # who or what wrote it ("from", D65)
+    rule_sets: tuple[RuleSet, ...] = ()  # D65: one per intent
+    composites: tuple[CompositeRule, ...] = ()  # D65: [[compose]], by name from the sets
+    chosen: str | None = None  # the rule set chosen: the view's intent
+
+    # ---- rule sets (D65) -----------------------------------------------------------------
+    def rule_set(self, name: str) -> RuleSet:
+        for s in self.rule_sets:
+            if s.name == name:
+                return s
+        raise KeyError(f"no rule set {name!r}; sets: {', '.join(s.name for s in self.rule_sets)}")
+
+    def choose(self, name: str | None) -> Perspective:
+        """This perspective with the rule set ``name`` chosen (None: none)."""
+        if name is not None:
+            self.rule_set(name)
+        return replace(self, chosen=name)
+
+    @property
+    def chosen_set(self) -> RuleSet | None:
+        return self.rule_set(self.chosen) if self.chosen is not None else None
+
+    @property
+    def in_force(self) -> tuple[Rule, ...]:
+        """The rules that set the looks: its own, then the chosen set's (indices in a look's
+        ``rules`` count in this order)."""
+        chosen = self.chosen_set
+        return self.rules + (chosen.rules if chosen is not None else ())
+
+    @property
+    def composing(self) -> tuple[CompositeRule, ...]:
+        """The composite rules the chosen set runs."""
+        chosen = self.chosen_set
+        if chosen is None:
+            return ()
+        by_name = {c.name: c for c in self.composites}
+        return tuple(by_name[n] for n in chosen.compose)
+
+    def composite(self, name: str) -> CompositeRule:
+        for c in self.composites:
+            if c.name == name:
+                return c
+        raise KeyError(f"no composite rule {name!r}")
 
     def bind(self, **params: Any) -> Perspective:
         """This perspective with its parameters filled in ("{name}" in any string)."""
@@ -247,7 +391,7 @@ class Perspective:
         if self.selection is not None:
             sel = replace(self.selection, args=_subst(self.selection.args, values))
         rules = tuple(
-            Rule(r.kind, _subst(r.match, values), _subst(r.set, values)) for r in self.rules
+            replace(r, match=_subst(r.match, values), set=_subst(r.set, values)) for r in self.rules
         )
         interest = self.interest
         if interest is not None and interest.focus != "selection":
@@ -277,25 +421,22 @@ class Perspective:
             if isinstance(focus, list | tuple):
                 focus = focus[0] if focus else ""
             pose = replace(pose, focus=str(focus))
-        return Perspective(
-            self.name,
-            self.description,
-            self.tags,
-            values,
-            sel,
-            rules,
-            interest,
-            arrangement,
-            camera,
-            pose,
-            self.nest,
+        return replace(
+            self,
+            params=values,
+            selection=sel,
+            rules=rules,
+            interest=interest,
+            arrangement=arrangement,
+            camera=camera,
+            pose=pose,
         )
 
     @property
     def lenses(self) -> tuple[str, ...]:
         """The lenses its rules match on, for the host to find their members."""
         names: list[str] = []
-        for r in self.rules:
+        for r in self.in_force:
             v = r.match.get("lens") if r.kind == "node" else None
             names += [v] if isinstance(v, str) else list(v or ())
         return tuple(dict.fromkeys(names))
@@ -309,7 +450,7 @@ class Perspective:
     def uses_selection(self) -> bool:
         if self.interest is not None and self.interest.focus == "selection":
             return True
-        return any(r.kind == "node" and "selected" in r.match for r in self.rules)
+        return any(r.kind == "node" and "selected" in r.match for r in self.in_force)
 
 
 def _rest(i: Interest) -> tuple:
@@ -381,12 +522,18 @@ def _check_channel(where: str, kind: str, name: str, v: Any) -> None:
     elif name == "fields":
         if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
             raise _fail(where, "a list of property names")
+    elif name == "outline":
+        if v not in OUTLINES:
+            raise _fail(where, f"one of {', '.join(OUTLINES)}, not {v!r}")
+    elif name == "note":
+        if not isinstance(v, str) or not v:
+            raise _fail(where, "a property name")
     elif name == "style" and v not in LINE_STYLES:
         raise _fail(where, f"one of {', '.join(LINE_STYLES)}, not {v!r}")
 
 
-def _rule(i: int, raw: Any) -> Rule:
-    at = f"rules[{i}]"
+def _rule(i: int, raw: Any, at: str = "", layer: str = "graph-type") -> Rule:
+    at = at or f"rules[{i}]"
     if not isinstance(raw, Mapping):
         raise _fail(at, "a table with match and channels")
     match = raw.get("match", {})
@@ -397,7 +544,7 @@ def _rule(i: int, raw: Any) -> Rule:
     for k, v in match.items():
         if k not in allowed_match:
             raise _fail(f"{at}.match.{k}", f"unknown; a {kind} rule matches on {allowed_match}")
-        if k in ("type", "id", "edge", "lens"):
+        if k in ("type", "id", "edge", "lens", "supertype", "intent"):
             _str_or_list(f"{at}.match.{k}", v)
         elif k == "tier":
             _str_or_list(f"{at}.match.tier", v)
@@ -409,7 +556,10 @@ def _rule(i: int, raw: Any) -> Rule:
         elif k == "where":
             _check_where(f"{at}.match.where", v)
     channels = NODE_CHANNELS if kind == "node" else EDGE_CHANNELS
-    sets = {k: v for k, v in raw.items() if k != "match"}
+    provenance = raw.get("from", "")
+    if not isinstance(provenance, str):
+        raise _fail(f"{at}.from", "a string: who or what wrote the rule")
+    sets = {k: v for k, v in raw.items() if k not in ("match", "from")}
     if not sets:
         raise _fail(at, f"sets no channel; {kind} channels: {', '.join(channels)}")
     for k, v in sets.items():
@@ -418,7 +568,63 @@ def _rule(i: int, raw: Any) -> Rule:
                 f"{at}.{k}", f"not a {kind} channel; {kind} channels: {', '.join(channels)}"
             )
         _check_channel(f"{at}.{k}", kind, k, v)
-    return Rule(kind, MappingProxyType(dict(match)), MappingProxyType(sets))
+    return Rule(kind, MappingProxyType(dict(match)), MappingProxyType(sets), layer, provenance)
+
+
+def _strings(where: str, v: Any) -> tuple[str, ...]:
+    if isinstance(v, str):
+        return (v,)
+    if isinstance(v, list) and all(isinstance(x, str) and x for x in v):
+        return tuple(v)
+    raise _fail(where, "a string or a list of strings")
+
+
+def _rule_set(i: int, raw: Any, composites: Mapping[str, CompositeRule]) -> RuleSet:
+    at = f"rule_sets[{i}]"
+    if not isinstance(raw, Mapping):
+        raise _fail(at, f"a table with {', '.join(RULE_SET)}")
+    for k in raw:
+        if k not in RULE_SET:
+            raise _fail(f"{at}.{k}", f"unknown; keys: {', '.join(RULE_SET)}")
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise _fail(f"{at}.name", "required, a non-empty string")
+    for k in ("title", "intent", "from"):
+        if not isinstance(raw.get(k, ""), str):
+            raise _fail(f"{at}.{k}", "a string")
+    layer = raw.get("layer", "intent")
+    if layer not in LAYERS:
+        raise _fail(f"{at}.layer", f"one of {', '.join(LAYERS)}, not {layer!r}")
+    rules = raw.get("rules", [])
+    if not isinstance(rules, list):
+        raise _fail(f"{at}.rules", "an array of rules, as [[rules]]")
+    compose = _strings(f"{at}.compose", raw.get("compose", []))
+    for c in compose:
+        if c not in composites:
+            known = ", ".join(composites) or "none"
+            raise _fail(f"{at}.compose", f"no composite rule {c!r}; [[compose]] has {known}")
+    propose = raw.get("propose")
+    if propose is not None:
+        if not isinstance(propose, Mapping) or propose.get("kind") not in PROPOSALS:
+            raise _fail(f"{at}.propose", f"a table whose kind is one of {', '.join(PROPOSALS)}")
+        keys = PROPOSALS[propose["kind"]]
+        for k in keys:
+            if not isinstance(propose.get(k), str) or not propose[k]:
+                raise _fail(f"{at}.propose.{k}", "required, a string")
+        if extra := set(propose) - set(keys):
+            raise _fail(f"{at}.propose", f"unknown {sorted(extra)}; keys: {', '.join(keys)}")
+        propose = MappingProxyType(dict(propose))
+    return RuleSet(
+        name=name.strip(),
+        title=raw.get("title", "") or name.strip(),
+        intent=raw.get("intent", ""),
+        applies_to=_strings(f"{at}.applies_to", raw.get("applies_to", [])),
+        provenance=raw.get("from", ""),
+        layer=layer,
+        rules=tuple(_rule(k, r, f"{at}.rules[{k}]", layer) for k, r in enumerate(rules)),
+        compose=compose,
+        propose=propose,
+    )
 
 
 def parse(data: Mapping[str, Any]) -> Perspective:
@@ -439,6 +645,21 @@ def parse(data: Mapping[str, Any]) -> Perspective:
     tags = data.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
         raise _fail("tags", "a list of strings")
+    provenance = data.get("from", "")
+    if not isinstance(provenance, str):
+        raise _fail("from", "a string: who or what wrote it")
+    try:
+        composites = parse_composites(data.get("compose", []))
+    except CompositeRuleError as exc:
+        raise PerspectiveError(str(exc)) from None
+    by_name = {c.name: c for c in composites}
+    raw_sets = data.get("rule_sets", [])
+    if not isinstance(raw_sets, list):
+        raise _fail("rule_sets", "an array of tables ([[rule_sets]])")
+    rule_sets = tuple(_rule_set(i, r, by_name) for i, r in enumerate(raw_sets))
+    names = [s.name for s in rule_sets]
+    if twice := sorted({n for n in names if names.count(n) > 1}):
+        raise _fail("rule_sets", f"names are unique; twice: {twice}")
     params = data.get("params", {})
     if not isinstance(params, Mapping):
         raise _fail("params", "a table of defaults, e.g. {module = 'src/App/'}")
@@ -498,6 +719,9 @@ def parse(data: Mapping[str, Any]) -> Perspective:
         interest=interest,
         arrangement=_arrangement(data["arrangement"]) if "arrangement" in data else None,
         camera=_camera(data["camera"]) if "camera" in data else None,
+        provenance=provenance,
+        rule_sets=rule_sets,
+        composites=composites,
     )
 
 
@@ -533,11 +757,15 @@ def _axis(at: str, raw: Any) -> Axis:
         ):
             raise _fail(f"{at}.segments", "a whole number, 1 or more")
         return Axis("band", of, segments=segments)
+    if "unit" in raw and "steps" in raw:
+        raise _fail(at, "steps (scaled to 0..steps) or unit (the value itself), not both")
+    if "unit" in raw:
+        return Axis("measure", of, unit=_number(f"{at}.unit", raw["unit"], 0.001, 1000))
     return Axis("measure", of, steps=_number(f"{at}.steps", raw.get("steps", 10), 1, 1000))
 
 
 def _arrangement(raw: Any) -> Arrangement:
-    keys = (*AXES, "spread", "spacing", "rows")
+    keys = (*AXES, "spread", "spacing", "rows", "room")
     if not isinstance(raw, Mapping):
         raise _fail("arrangement", f"a table with {', '.join(keys)}")
     for k in raw:
@@ -560,7 +788,10 @@ def _arrangement(raw: Any) -> Arrangement:
     rows = raw.get("rows", ROWS)
     if isinstance(rows, bool) or not isinstance(rows, int) or not 1 <= rows <= 1000:
         raise _fail("arrangement.rows", "a whole number from 1 to 1000")
-    return Arrangement(MappingProxyType(axes), spread, MappingProxyType(spacing), rows)
+    room = raw.get("room", False)
+    if not isinstance(room, bool):
+        raise _fail("arrangement.room", "true or false")
+    return Arrangement(MappingProxyType(axes), spread, MappingProxyType(spacing), rows, room)
 
 
 def _camera(raw: Any) -> Camera:

@@ -1,0 +1,109 @@
+# How a function's control flow is shown (D65), with Materials.add as the test fixture.
+# The perspective's own rules are the graph type's: an outline per family of types, the fill the
+# type's colour, the edge how surely the block runs. Its rule sets are the intents the person
+# chooses from; a set runs composite rules (match, gather, present) with no model in the loop.
+name = "control-flow"
+description = "A function's control flow: shape says the family, fill the type, the edge how surely it runs"
+from = "owner and Claude, flow-looks draft, 2026-12-17"
+
+[arrangement]
+x = { measure = "column", unit = 1 }
+y = { measure = "row", unit = 1 }
+spacing = { x = 340, y = 130 }
+room = true
+
+[camera]
+viewpoint = "face-xy"
+target = "all"
+
+[[rules]]
+match = { type = ["Start", "End", "Raise"] }
+outline = "pill"
+
+[[rules]]
+match = { type = "Decision" }
+outline = "diamond"
+
+[[rules]]
+match = { type = ["Step", "Handler", "Trace point"] }
+outline = "box"
+
+[[rules]]
+match = { type = "Writes" }
+outline = "cylinder"
+
+[[rules]]
+match = { where = { note = { exists = true } } }
+note = "note"
+emphasis = "strong"
+
+[[rules]]
+match = { where = { stands = "agreed" } }
+border_color = "#3f8a5b"
+
+[[rules]]
+match = { where = { stands = "owner" } }
+border_color = "#3d6c9e"
+
+[[rules]]
+match = { where = { stands = "suggested" } }
+border_color = "#c0392b"
+
+[[rules]]
+match = { where = { stands = "open" } }
+border_color = "#6b6f75"
+
+[[rule_sets]]
+name = "as-written"
+title = "As written"
+intent = "the code as it is, block by block"
+applies_to = ["Start", "Decision"]
+from = "owner, 2026-12-17"
+
+[[rule_sets]]
+name = "check-then-do"
+title = "Check, then do"
+intent = "what it refuses before it changes anything, apart from what it does"
+applies_to = ["Start", "Decision", "Raise"]
+from = "owner, 2026-12-17"
+compose = ["checks-first"]
+
+[[rule_sets]]
+name = "main-path"
+title = "Main path"
+intent = "the way through when all is well; every way it fails gathered aside"
+applies_to = ["Start", "Raise"]
+from = "owner, 2026-12-17"
+compose = ["ways-out"]
+
+[[rule_sets]]
+name = "fail-fast"
+title = "Fail fast"
+intent = "the checks in the order that refuses soonest and cheapest; proposes the code in that order"
+applies_to = ["Start", "Decision", "Raise"]
+from = "owner, 2026-12-17"
+compose = ["checks-cheapest-first"]
+propose = { kind = "code-order", file = "~/src/graphkit-core/src/graphkit_core/work_items/materials.py", function = "    def add(" }
+
+[[compose]]
+name = "checks-first"
+says = "The sanity checks of a method - everything that can refuse before the first change - as one compact box"
+from = "owner, 2026-12-17"
+match = { pattern = "guard", type = "Decision", fails = "yes", to = "Raise", passes = "no" }
+gather = { how = "before-first-change", from = "Start", min = 2, change = { types = ["Writes"], checks = "check_" } }
+present = { form = "repeat", label = "Checks before writing", row = "name", mark = "raise", then = "passed", type = "Group", colour = "#4a5560", place = { column = "first", row = "mean" } }
+near_miss = { why = "a guard, but not in the check phase" }
+
+[[compose]]
+name = "checks-cheapest-first"
+like = "checks-first"
+says = "The same checks, cheapest first: plain conditions before the ones that call checks"
+present = { label = "Checks, cheapest first", order = "cheapest-first" }
+
+[[compose]]
+name = "ways-out"
+says = "Every raise, with what leads to it, in one box beside the main path"
+from = "owner, 2026-12-17"
+match = { pattern = "of-type", types = ["Raise"] }
+gather = { how = "each", with = ["Handler"], min = 2 }
+present = { form = "repeat", label = "Ways it fails", row = "cause", mark = "raise", type = "Group", colour = "#5a3b3b", place = { column = "first", row = "mean" }, at = { column = 1.9 } }

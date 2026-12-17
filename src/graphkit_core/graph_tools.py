@@ -43,8 +43,11 @@ from graphkit_core.tools import Picture, ToolSpec, grouped
 
 PERSPECTIVE_PROMPT = """\
 How the graph is shown is a perspective: a named recipe with rules that set each node's form \
-(dot, name, name-type, card), colours, opacity, depth, scale and desaturation, and each edge's \
-colour, line style and opacity; interest tiers (focus, context, background) measured from a \
+(dot, name, name-type, card), outline, colours, opacity, depth, scale and desaturation, and each \
+edge's colour, line style and opacity (rules are order-free: the most specific wins); rule sets, \
+one per intent the user chooses from, whose composite rules present a set of nodes as one box \
+(they run with no model in the loop; near_misses lists the cases they nearly fit, for review); \
+interest tiers (focus, context, background) measured from a \
 focus; an arrangement that places nodes in three dimensions (axes bound to a rank along edge \
 types, a band by a property, or a measure); and a camera. perspective_vocabulary lists every \
 key and value. describe_perspective shows the one in use and the trail of steps so far. \

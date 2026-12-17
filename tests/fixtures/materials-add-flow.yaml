@@ -1,0 +1,351 @@
+# Materials.add (graphkit-core work_items/materials.py) as its control flow: a test fixture for
+# composite rules (D65). Converted once from codegraph's pyblock / pyflow export; not live.
+# stands: how surely a block runs (agreed: every path, owner: some paths, suggested: an error
+# path, open: a note). column, row: where the export placed the block. note: its source lines.
+title: 'Materials.add: its control flow'
+types:
+  Start: '#4f6f5a'
+  End: '#4f6f5a'
+  Decision: '#a0742a'
+  Raise: '#9e3d3d'
+  Handler: '#7a5c99'
+  Step: '#3d6c9e'
+  Writes: '#2f6f8f'
+  Trace point: '#2f8f8f'
+nodes:
+  entry:
+    type: Start
+    name: Materials.add(item_id, title, text, …)
+    stands: agreed
+    note: def add(
+    column: 0.0
+    row: 0.0
+  exit:
+    type: End
+    name: returns the new Material
+    stands: agreed
+    note: return self._load(item_id, d)
+    column: 0.0
+    row: 11.0
+  body-0:
+    type: Decision
+    name: no title?
+    stands: agreed
+    note: 'title = title.strip()
+
+      if not title:'
+    column: 0.0
+    row: 1.0
+  body-2-body-0:
+    type: Raise
+    name: raise MaterialError("a material needs a title…
+    stands: suggested
+    note: raise MaterialError("a material needs a title")
+    column: 1.12
+    row: 1.0
+  body-3:
+    type: Decision
+    name: type unknown?
+    stands: agreed
+    note: 'if type not in TYPES:'
+    column: 0.0
+    row: 2.0
+  body-3-body-0:
+    type: Raise
+    name: raise MaterialError(f"type is one of {', '.jo…
+    stands: suggested
+    note: raise MaterialError(f"type is one of {', '.join(TYPES)}, not {type!r}")
+    column: 1.12
+    row: 2.0
+  body-4:
+    type: Decision
+    name: content is bytes?
+    stands: agreed
+    note: 'label = check_label(label)
+
+      fmt = check_format(fmt, native=isinstance(text, bytes))
+
+      if isinstance(text, bytes):'
+    calls:
+    - check_label
+    - check_format
+    column: 0.0
+    row: 3.0
+  body-6-body-0-handlers-0:
+    type: Handler
+    name: 'except NativeError as exc:'
+    stands: suggested
+    note: 'except NativeError as exc:'
+    column: -2.06
+    row: 4.0
+  body-6-body-0-body-0:
+    type: Step
+    name: data = check_native(text, fmt, title)
+    stands: owner
+    note: data = check_native(text, fmt, title)
+    calls:
+    - check_native
+    column: -1.0
+    row: 4.0
+  body-6-body-0-handlers-0-body-0:
+    type: Raise
+    name: raise MaterialError(str(exc)) from None
+    stands: suggested
+    note: raise MaterialError(str(exc)) from None
+    column: -2.06
+    row: 5.0
+  body-6-orelse-0:
+    type: Step
+    name: data = check_text(text, title).encode("utf-8")
+    stands: owner
+    note: data = check_text(text, title).encode("utf-8")
+    calls:
+    - check_text
+    column: 1.0
+    row: 4.0
+  body-7:
+    type: Decision
+    name: no work item?
+    stands: agreed
+    note: 'if not (self.root / item_id).is_dir():'
+    column: 0.0
+    row: 5.0
+  body-7-body-0:
+    type: Raise
+    name: raise MaterialError(f"no work item {item_id!r…
+    stands: suggested
+    note: raise MaterialError(f"no work item {item_id!r}")
+    column: 1.12
+    row: 5.0
+  body-8:
+    type: Decision
+    name: private?
+    stands: agreed
+    note: 'parent = self._base(item_id) if shared else self._base(item_id) / PRIVATE
+
+      if not shared:'
+    calls:
+    - _base
+    column: 0.0
+    row: 6.0
+  body-9-body-0:
+    type: Step
+    name: self.ensure_gitignore()
+    stands: owner
+    note: self.ensure_gitignore()
+    calls:
+    - ensure_gitignore
+    column: 1.12
+    row: 6.5
+  body-10:
+    type: Decision
+    name: content is bytes?
+    stands: agreed
+    note: 'parent.mkdir(parents=True, exist_ok=True)
+
+      today = dt.date.today().isoformat()
+
+      mid = unique_id(parent, f"{today}-{slug(title, default=''material'')}")
+
+      d = parent / mid
+
+      content = f"content.{fmt}"
+
+      if isinstance(text, bytes):'
+    calls:
+    - unique_id
+    - slug
+    column: 0.0
+    row: 7.0
+  body-15-body-0:
+    type: Writes
+    name: write_exclusive_bytes(d / content, data)
+    stands: owner
+    note: write_exclusive_bytes(d / content, data)
+    calls:
+    - write_exclusive_bytes
+    column: -1.0
+    row: 8.0
+  body-15-orelse-0:
+    type: Writes
+    name: write_exclusive(d / content, text)
+    stands: owner
+    note: write_exclusive(d / content, text)
+    calls:
+    - write_exclusive
+    column: 1.0
+    row: 8.0
+  body-16:
+    type: Decision
+    name: made with?
+    stands: agreed
+    note: 'meta: dict[str, Any] = {
+
+      "id": mid,
+
+      "kind": KIND,
+
+      "work_item": item_id,
+
+      "version": 1,
+
+      "title": title,
+
+      …'
+    calls:
+    - now
+    column: 0.0
+    row: 9.0
+  body-17-body-0:
+    type: Step
+    name: meta["made_with"] = made_with
+    stands: owner
+    note: meta["made_with"] = made_with
+    column: 1.12
+    row: 9.5
+  body-18:
+    type: Writes
+    name: write_new(d, 1, "yaml", _dump(meta))
+    stands: agreed
+    note: 'write_new(d, 1, "yaml", _dump(meta))
+
+      return self._load(item_id, d)'
+    calls:
+    - _load
+    - write_new
+    - _dump
+    column: 0.0
+    row: 10.0
+  inputs-checked:
+    type: Trace point
+    name: inputs-checked
+    stands: open
+    note: 'trace point: inputs-checked'
+    column: -0.97
+    row: 3.0
+  private-gitignore:
+    type: Trace point
+    name: private-gitignore
+    stands: open
+    note: 'trace point: private-gitignore'
+    column: 2.09
+    row: 6.5
+  id-chosen:
+    type: Trace point
+    name: id-chosen
+    stands: open
+    note: 'trace point: id-chosen'
+    column: -0.97
+    row: 7.0
+  bytes-written:
+    type: Trace point
+    name: bytes-written
+    stands: open
+    note: 'trace point: bytes-written'
+    column: -1.97
+    row: 8.0
+  text-written:
+    type: Trace point
+    name: text-written
+    stands: open
+    note: 'trace point: text-written'
+    column: 1.97
+    row: 8.0
+  meta-written:
+    type: Trace point
+    name: meta-written
+    stands: open
+    note: 'trace point: meta-written'
+    column: -0.97
+    row: 10.0
+links:
+- - entry
+  - then
+  - body-0
+- - body-0
+  - 'no'
+  - body-3
+- - body-0
+  - 'yes'
+  - body-2-body-0
+- - body-3
+  - 'no'
+  - body-4
+- - body-3
+  - 'yes'
+  - body-3-body-0
+- - body-4
+  - 'no'
+  - body-6-orelse-0
+- - body-4
+  - 'yes'
+  - body-6-body-0-body-0
+- - body-6-body-0-handlers-0
+  - then
+  - body-6-body-0-handlers-0-body-0
+- - body-6-body-0-body-0
+  - if it fails
+  - body-6-body-0-handlers-0
+- - body-6-body-0-body-0
+  - then
+  - body-7
+- - body-6-orelse-0
+  - then
+  - body-7
+- - body-7
+  - 'yes'
+  - body-7-body-0
+- - body-7
+  - 'no'
+  - body-8
+- - body-8
+  - 'yes'
+  - body-9-body-0
+- - body-8
+  - 'no'
+  - body-10
+- - body-9-body-0
+  - then
+  - body-10
+- - body-10
+  - 'no'
+  - body-15-orelse-0
+- - body-10
+  - 'yes'
+  - body-15-body-0
+- - body-15-body-0
+  - then
+  - body-16
+- - body-15-orelse-0
+  - then
+  - body-16
+- - body-16
+  - 'no'
+  - body-18
+- - body-16
+  - 'yes'
+  - body-17-body-0
+- - body-17-body-0
+  - then
+  - body-18
+- - body-18
+  - returns
+  - exit
+- - inputs-checked
+  - at
+  - body-4
+- - private-gitignore
+  - at
+  - body-9-body-0
+- - id-chosen
+  - at
+  - body-10
+- - bytes-written
+  - at
+  - body-15-body-0
+- - text-written
+  - at
+  - body-15-orelse-0
+- - meta-written
+  - at
+  - body-18
