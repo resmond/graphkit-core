@@ -16,7 +16,14 @@ state a renderer draws. No Qt: qt-graphkit's ``RevelationView`` paints what this
 """
 
 from graphkit_core.revelation.address import Address, AddressError, parse_address
-from graphkit_core.revelation.colours import Highlighter, Token, colour_of, highlighter
+from graphkit_core.revelation.colours import (
+    Highlighter,
+    Token,
+    background,
+    colour_of,
+    highlighter,
+    text_colour,
+)
 from graphkit_core.revelation.moves import CodeChange, Move, change_for, code_change
 from graphkit_core.revelation.spans import Span, SpanError, SpanTree, spans_of
 from graphkit_core.revelation.state import (
@@ -48,6 +55,7 @@ __all__ = [
     "Trail",
     "TrailEnd",
     "addresses_for",
+    "background",
     "change_for",
     "code_change",
     "colour_of",
@@ -56,4 +64,5 @@ __all__ = [
     "reveal",
     "shown_for",
     "spans_of",
+    "text_colour",
 ]

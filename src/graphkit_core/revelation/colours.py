@@ -70,3 +70,9 @@ def text_colour(style: str = STYLE) -> str:
     """The style's plain text colour."""
     found = get_style_by_name(style).style_for_token(_Token.Text)
     return f"#{found['color']}" if found["color"] else "#f8f8f2"
+
+
+@cache
+def background(style: str = STYLE) -> str:
+    """The style's background colour."""
+    return get_style_by_name(style).background_color or "#272822"

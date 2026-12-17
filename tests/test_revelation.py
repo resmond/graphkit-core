@@ -20,7 +20,7 @@ from graphkit_core.revelation import (
     shown_for,
     spans_of,
 )
-from graphkit_core.revelation.colours import colour_of, highlighter
+from graphkit_core.revelation.colours import background, colour_of, highlighter, text_colour
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SOURCE = (FIXTURES / "materials_add_source.txt").read_text(encoding="utf-8")
@@ -116,6 +116,7 @@ def test_addresses_resolve_to_lines(tree):
 def test_colours_come_through_the_seam():
     kinds = [t.kind for t in highlighter().tokens("if x:\n    return 1\n")]
     assert "k" in kinds and colour_of("k")[0].startswith("#")
+    assert background().startswith("#") and text_colour().startswith("#")
 
 
 # ---- the move model: two tenses ----------------------------------------------------------------
