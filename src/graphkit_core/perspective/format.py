@@ -83,6 +83,11 @@ EMPHASES = ("none", "strong", "halo", "dashed", "bold")
 TIERS = ("focus", "context", "background")
 # a node's outline (D65): families of types become ordinary rules (match type in [...])
 OUTLINES = ("box", "cylinder", "pill", "diamond", "hexagon")
+# the side where lines come into a node (D65): facing (the side facing the line's other end), or a
+# fixed side, as flowcharts bring the path into a decision at its top (or left, left to right)
+ENTRIES = ("facing", "top", "left", "right", "bottom")
+# how a line ends at its node: facing, whatever the node's entry (a note line, not the path)
+ATTACHES = ("facing",)
 # where a rule comes from, least weighty first: between rules equally specific, the later layer
 # wins (D65). A perspective's own rules are the graph type's; a rule set's are its intent's.
 LAYERS = ("graph-type", "intent", "person")
@@ -123,6 +128,9 @@ NODE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "rounded box); a family of types is one rule, e.g. match type = [...], outline = diamond",
         "note": "a property shown in a small note under the node when the view is zoomed in "
         "close or the node is selected (e.g. its source lines)",
+        "entry": f"the side where lines come into the node: one of {', '.join(ENTRIES)} "
+        "(default facing: the side facing the line's other end); e.g. a decision's path comes "
+        "in at its top in a top-down flow, at its left in a left-to-right one",
     }
 )
 EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
@@ -130,6 +138,9 @@ EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "color": "line colour: '#rgb', '#rrggbb', or a palette name or alias",
         "style": f"line style: one of {', '.join(LINE_STYLES)}",
         "opacity": "0.0 to 1.0; an edge is never more opaque than its fainter end",
+        "attach": f"how the line ends at its nodes: one of {', '.join(ATTACHES)} (it ignores the "
+        "end node's entry and comes in at the facing side; for note lines that point at a node "
+        "and are not part of the path)",
     }
 )
 NODE_MATCH = ("type", "id", "supertype", "intent", "selected", "tier", "lens", "where")
@@ -537,6 +548,12 @@ def _check_channel(where: str, kind: str, name: str, v: Any) -> None:
     elif name == "outline":
         if v not in OUTLINES:
             raise _fail(where, f"one of {', '.join(OUTLINES)}, not {v!r}")
+    elif name == "entry":
+        if v not in ENTRIES:
+            raise _fail(where, f"one of {', '.join(ENTRIES)}, not {v!r}")
+    elif name == "attach":
+        if v not in ATTACHES:
+            raise _fail(where, f"one of {', '.join(ATTACHES)}, not {v!r}")
     elif name == "note":
         if not isinstance(v, str) or not v:
             raise _fail(where, "a property name")

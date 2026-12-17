@@ -35,7 +35,9 @@ from graphkit_core.perspective.compose_rules import (
 )
 from graphkit_core.perspective.detail import Detail, detail_lines, rolled_out
 from graphkit_core.perspective.format import (
+    ATTACHES,
     EDGE_CHANNELS,
+    ENTRIES,
     FORMS,
     LAYERS,
     LINE_STYLES,
@@ -77,6 +79,8 @@ __all__ = [
     "CompositeRuleError",
     "LAYERS",
     "NearMiss",
+    "ATTACHES",
+    "ENTRIES",
     "OUTLINES",
     "Outcome",
     "Row",

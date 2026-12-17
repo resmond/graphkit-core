@@ -23,6 +23,7 @@ outline = "pill"
 [[rules]]
 match = { type = "Decision" }
 outline = "diamond"
+entry = "top"  # the path comes into a decision at its top, as flowcharts draw it
 
 [[rules]]
 match = { type = ["Step", "Handler", "Trace point"] }
@@ -31,6 +32,10 @@ outline = "box"
 [[rules]]
 match = { type = "Writes" }
 outline = "cylinder"
+
+[[rules]]
+match = { edge = "at" }
+attach = "facing"  # a trace point's line points at its block, beside the path
 
 [[rules]]
 match = { where = { note = { exists = true } } }

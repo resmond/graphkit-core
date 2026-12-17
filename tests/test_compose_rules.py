@@ -359,6 +359,21 @@ def test_looks_of_a_composed_graph(graph, perspective):
     assert looks["body-8"].border_color == "#3f8a5b"
 
 
+def test_a_decision_is_entered_at_its_top_and_note_lines_face(graph, perspective):
+    looks = resolve(perspective, graph)
+    assert looks.nodes["body-8"].entry == "top" and looks.nodes["entry"].entry == "facing"
+    at = [e.id for e in graph.edges.values() if e.type == "at"]
+    path = [e.id for e in graph.edges.values() if e.type != "at"]
+    assert at and all(looks.edges[e].attach == "facing" for e in at)
+    assert all(looks.edges[e].attach is None for e in path)
+
+
+def test_entry_and_attach_round_trip(perspective):
+    again = loads(dumps(to_dict(perspective)))
+    sets = [dict(r.set) for r in again.rules]
+    assert {"outline": "diamond", "entry": "top"} in sets and {"attach": "facing"} in sets
+
+
 def test_show_in_brings_a_view_graph_there_and_back(graph, perspective):
     view = flow_graph()
     events = []
@@ -384,6 +399,9 @@ def test_rule_sets_and_composites_round_trip(perspective):
     ("data", "where"),
     [
         ({"rules": [{"outline": "star"}]}, "rules[0].outline: one of box"),
+        ({"rules": [{"entry": "middle"}]}, "rules[0].entry: one of facing, top"),
+        ({"rules": [{"match": {"edge": "at"}, "attach": "top"}]}, "rules[0].attach: one of"),
+        ({"rules": [{"match": {"edge": "at"}, "entry": "top"}]}, "not a edge channel"),
         ({"rule_sets": [{"name": "s", "compose": ["nope"]}]}, "no composite rule 'nope'"),
         ({"rule_sets": [{"name": "s"}, {"name": "s"}]}, "twice"),
         ({"rule_sets": [{"name": "s", "layer": "top"}]}, "rule_sets[0].layer"),

@@ -76,6 +76,7 @@ class NodeLook:
     note: str = ""  # shown under the node when the view is close or it is selected
     rows: tuple[Row, ...] = ()  # form repeat: the rows of a composite rule's node (D65)
     rule: str | None = None  # the composite rule that made the node
+    entry: str = "facing"  # the side where lines come in: facing, top, left, right, bottom
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ class EdgeLook:
     color: str | None = None
     style: str = "solid"
     opacity: float = 1.0
+    attach: str | None = None  # facing: the line ignores its end's entry (a note line)
 
 
 @dataclass(frozen=True, repr=False)

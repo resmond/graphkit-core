@@ -152,7 +152,9 @@ def test_vocabulary_names_every_channel():
         "emphasis",
         "outline",
         "note",
+        "entry",
     }
+    assert set(VOCABULARY["edge_channels"]) == {"color", "style", "opacity", "attach"}
     assert "interest" not in VOCABULARY["not_yet"] and "arrangement" not in VOCABULARY["not_yet"]
 
 
