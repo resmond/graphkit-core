@@ -218,8 +218,10 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "step per value, sorted; segments keeps leading path parts); {measure = property, "
             "steps = n} (a number scaled to 0..n), or {measure = property, unit = u} (the "
             "number itself, times u steps). Unbound axes stay at 0",
-            "room": "true: seen face-on, a node taller than its place pushes the nodes below "
-            "it down (a node that grows makes room)",
+            "room": "reflow (the layout follows what is shown): places the data gives (a "
+            "measure with unit) with no shown node collapse, no step wider than one spacing; "
+            "seen face-on, a node takes the height it needs, pushing the rows below it down; "
+            "default on with a unit axis, off otherwise; true or false says so",
             "spread": "the axis along which nodes sharing a place are stacked (default y)",
             "rows": f"places along the spread axis before nodes wrap into another column "
             f"(default {ROWS})",
@@ -817,8 +819,8 @@ def _arrangement(raw: Any) -> Arrangement:
     rows = raw.get("rows", ROWS)
     if isinstance(rows, bool) or not isinstance(rows, int) or not 1 <= rows <= 1000:
         raise _fail("arrangement.rows", "a whole number from 1 to 1000")
-    room = raw.get("room", False)
-    if not isinstance(room, bool):
+    room = raw.get("room")
+    if room is not None and not isinstance(room, bool):
         raise _fail("arrangement.room", "true or false")
     return Arrangement(MappingProxyType(axes), spread, MappingProxyType(spacing), rows, room)
 

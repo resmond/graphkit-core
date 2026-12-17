@@ -187,8 +187,22 @@ class LiveGraph:
                     {k: dict(v) for k, v in (overlay or {}).items()},
                     {k: frozenset(v) for k, v in (lenses or {}).items()},
                     perspective.chosen if perspective is not None else None,
+                    self.situation.follow,
+                    self.situation.camera_taken,
                 )
             )
+
+    def set_follow(self, on: bool) -> None:
+        """ "Follow changes" (D65): off, the layout no longer reflows and the camera no longer
+        follows; the view's places stay as they are until it is on again."""
+        if on != self.situation.follow:
+            self._see(replace(self.situation, follow=on))
+
+    def take_camera(self, taken: bool = True) -> None:
+        """The person zoomed or panned by hand (True), or asked for a fit (False): follow
+        framing waits while the person has the camera (D65)."""
+        if taken != self.situation.camera_taken:
+            self._see(replace(self.situation, camera_taken=taken))
 
     @property
     def focus(self) -> tuple[str, ...]:
@@ -204,9 +218,11 @@ class LiveGraph:
             far = node.distance is not None
             nodes[i] = replace(node.look, distance=node.distance) if far else node.look
         edges = {i: self._edges[i].look for i in self.graph.edges}
-        return arranged_looks(
-            self.situation.perspective, self.graph, nodes, edges, self.focus, size
-        )
+        perspective = self.situation.perspective
+        arrangement = perspective.arrangement if perspective is not None else None
+        if arrangement is not None and arrangement.reflows and not self.situation.follow:
+            perspective = replace(perspective, arrangement=replace(arrangement, room=False))
+        return arranged_looks(perspective, self.graph, nodes, edges, self.focus, size)
 
     # ---- following the graph ---------------------------------------------------------
     def _graph_changed(self, change: GraphChange) -> None:

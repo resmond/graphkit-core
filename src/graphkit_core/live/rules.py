@@ -55,6 +55,17 @@ class Situation:
     lenses: Mapping[str, frozenset[str]] = field(default_factory=dict)  # name -> member ids
     # the rule set the person chose: the view's intent (D65); a perspective's rule may match it
     intent: str | None = None
+    # automatic behaviour (D65): "Follow changes", the person's switch for reflow and follow
+    # framing; and whether the person has taken the camera (zoomed or panned by hand since the
+    # last automatic framing; any explicit fit gives it back)
+    follow: bool = True
+    camera_taken: bool = False
+
+    @property
+    def follows(self) -> bool:
+        """Follow framing (D65): after a reflow the camera fits again, until the person takes
+        it, and only while "Follow changes" is on."""
+        return self.follow and not self.camera_taken
 
     @property
     def interest(self) -> Interest | None:

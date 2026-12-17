@@ -19,9 +19,16 @@ face-on view of a relation plane has two nodes in one place.
 each band and the number of each rank step, placed just outside the nodes, so a renderer
 projects them like nodes (and fades an axis's labels when that axis points at the viewer).
 
-With ``room`` (D65) the arrangement knows the nodes' heights: seen face-on (x across, y down),
-a node taller than its place pushes the nodes below it down, so a node that grows (a row opened
-in place) makes room rather than covering what is below. It needs the drawn sizes (``size``).
+**Reflow** (D65: the layout follows the presentation). The arrangement lays out what is shown,
+not the facts behind it. Along an axis whose places the data gives (a measure with ``unit``, such
+as a control flow's rows and columns), places with no shown node collapse: the order is kept and
+no step between two shown places is wider than one spacing, so nodes a composite rule folded
+away leave no empty band behind. Seen face-on (x across, y down), a node also takes the height it
+needs and no more. A node taller than its place pushes the rows below it down, and a row a full
+spacing below it keeps the normal gap from it (one spacing less the usual node height). So a
+node that grows (a row opened in place) makes room, and one that shrinks gives it back. It needs
+the drawn sizes (``size``). ``room`` switches it: on by default for an arrangement with a
+``unit`` axis, off for the rest (their layouts are not the data's places); true or false says so.
 
 Each pair of bound axes spans a **relation plane**: with x = rank along USES_TYPE and z = rank
 along CALLS, the x-y plane shows type use and the z-y plane shows calls.
@@ -75,7 +82,15 @@ class Arrangement:
     spread: str = "y"
     spacing: Mapping[str, float] = field(default_factory=lambda: dict(SPACING))
     rows: int = ROWS
-    room: bool = False  # nodes taller than their place push what is below them down (D65)
+    # reflow (D65): None: on when an axis is a measure with unit; True or False: so
+    room: bool | None = None
+
+    @property
+    def reflows(self) -> bool:
+        """Whether it reflows: closes gaps and makes room for heights (D65)."""
+        if self.room is not None:
+            return self.room
+        return any(ax.kind == "measure" and ax.unit is not None for ax in self.axes.values())
 
     @property
     def planes(self) -> dict[str, str]:
@@ -153,28 +168,61 @@ def make_room(
     taken a row at a time (the same y), top first; a row moves down until it clears every node
     above it that it overlaps across, and every row below moves with it. Nothing moves up, so a
     node keeps its place when nothing above it grew."""
+    return reflow(positions, size, gap=gap)
+
+
+def collapse(values: Mapping[str, float], pitch: float) -> dict[str, float]:
+    """``values`` with the gaps closed: the order kept, no step between two values wider than
+    ``pitch``, the first where it was."""
+    order = sorted(set(values.values()))
+    at: dict[float, float] = {}
+    for k, v in enumerate(order):
+        at[v] = v if k == 0 else at[order[k - 1]] + min(v - order[k - 1], pitch)
+    return {i: at[v] for i, v in values.items()}
+
+
+def reflow(
+    positions: Mapping[str, tuple[float, float, float]],
+    size: Size | None,
+    pitch: Mapping[str, float] | None = None,
+    gap: float = ROOM_GAP,
+) -> dict[str, tuple[float, float, float]]:
+    """``positions`` (centres) laid out again for what is shown (seen face-on, x across, y
+    down). ``pitch``: per axis ("x", "y"), the width of one place: no step between two shown
+    places is wider (the gaps close). Then rows are taken top first; each stands its step
+    below the row above, or lower to clear every node above it that it overlaps across: by
+    ``gap``, or by the normal gap between rows (the pitch less the usual node height) when it
+    stood a full pitch or more below in the data. Without ``size`` only the gaps close."""
+    pitch = pitch or {}
+    xs = {i: p[0] for i, p in positions.items()}
+    if "x" in pitch:
+        xs = collapse(xs, pitch["x"])
     rows: dict[float, list[str]] = defaultdict(list)
     for i, p in positions.items():
         rows[p[1]].append(i)
+    sizes = {i: (size(i) if size is not None else None) or (0.0, 0.0) for i in positions}
+    py = pitch.get("y")
+    usual = sorted(h for _, h in sizes.values() if h) or [0.0]
+    normal = max(gap, py - usual[len(usual) // 2]) if py else gap
     out: dict[str, tuple[float, float, float]] = {}
     placed: list[tuple[float, float, float]] = []  # left, right, bottom of the nodes so far
-    shift = 0.0
+    before = after = None  # the row above: where it stood, where it stands now
     for y in sorted(rows):
-        boxes = []
+        step = 0.0 if before is None else y - before
+        if py is not None:
+            step = min(step, py)
+        at = y if after is None else after + step
+        clear = normal if py is not None and step >= py else gap
         for i in rows[y]:
-            x, _, z = positions[i]
-            w, h = size(i) or (0.0, 0.0)
-            boxes.append((i, x, z, w, h))
-        need = 0.0
-        for _, x, _, w, h in boxes:
-            top = y + shift - h / 2
+            x, w, h = xs[i], *sizes[i]
             for left, right, bottom in placed:
                 if left < x + w / 2 and x - w / 2 < right:
-                    need = max(need, bottom + gap - top)
-        shift += need
-        for i, x, z, w, h in boxes:
-            out[i] = (x, y + shift, z)
-            placed.append((x - w / 2, x + w / 2, y + shift + h / 2))
+                    at = max(at, bottom + clear + h / 2)
+        for i in rows[y]:
+            x, w, h = xs[i], *sizes[i]
+            out[i] = (x, at, positions[i][2])
+            placed.append((x - w / 2, x + w / 2, at + h / 2))
+        before, after = y, at
     return out
 
 
@@ -229,8 +277,16 @@ def labelled(
     out = {}
     for i in ids:
         out[i] = tuple(places[a][i] * pitch[a] for a in AXES)
-    if arrangement.room and size is not None:
-        out = make_room(out, size)
+    if arrangement.reflows:
+        given = {
+            a: arrangement.axes[a].unit * pitch[a]
+            for a in ("x", "y")
+            if a in arrangement.axes
+            and arrangement.axes[a].kind == "measure"
+            and arrangement.axes[a].unit is not None
+        }
+        if given or size is not None:
+            out = reflow(out, size, given)
     return out, _labels(arrangement, graph, ids, out, starts, wrap)
 
 

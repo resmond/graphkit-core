@@ -95,8 +95,8 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
             arr["spacing"] = spacing
         if a.rows != ROWS:
             arr["rows"] = a.rows
-        if a.room:
-            arr["room"] = True
+        if a.room is not None:
+            arr["room"] = a.room
         out["arrangement"] = arr
     if p.pose is not None:
         out["pose"] = p.pose.to_dict()

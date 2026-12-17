@@ -445,3 +445,96 @@ def test_the_arrangement_makes_room_when_asked(graph, perspective):
     assert looks["body-3"].position[1] > looks["body-0"].position[1] + 200
     plain = load(FIXTURES / "materials-add.toml")
     assert plain.arrangement.room and plain.arrangement.axes["y"].unit == 1
+
+
+# ---- reflow: the layout follows the presentation -------------------------------------------
+def drawn(graph: Graph):
+    """Sizes as a view draws them: 40 high, a repeat box 40 plus 24 a row."""
+
+    def size(i):
+        presented = graph.nodes[i].properties.get(PRESENTED)
+        rows = len(presented["rows"]) if isinstance(presented, dict) else 0
+        return (140.0, 40.0 + 24.0 * rows)
+
+    return size
+
+
+@pytest.mark.parametrize("name", ["as-written", "check-then-do", "main-path", "fail-fast"])
+def test_empty_rows_collapse_for_every_rule_set(graph, perspective, name):
+    chosen = perspective.choose(name)
+    shown = composed(graph, chosen.composing).graph
+    looks = resolve(chosen, shown, size=drawn(shown)).nodes
+    pitch = perspective.arrangement.spacing["y"]
+    rows = sorted({round(look.position[1], 3) for look in looks.values()})
+    # no step between two shown rows is wider than one spacing, unless the lower row is as
+    # high as it can be: a node of it just clears a node above it by the normal gap
+    size = drawn(shown)
+    normal = pitch - 40.0
+    at = {i: k.position for i, k in looks.items()}
+
+    def tight(y):
+        for i, p in at.items():
+            if round(p[1], 3) != y:
+                continue
+            top = p[1] - size(i)[1] / 2
+            for j, q in at.items():
+                across = abs(p[0] - q[0]) < (size(i)[0] + size(j)[0]) / 2
+                if q[1] < p[1] and across and abs(top - q[1] - size(j)[1] / 2 - normal) < 1:
+                    return True
+        return False
+
+    for upper, lower in zip(rows, rows[1:], strict=False):
+        assert lower - upper <= pitch + 1e-6 or tight(lower), (name, upper, lower)
+
+
+def test_check_then_do_leaves_no_band_between_the_checks_and_private(graph, perspective):
+    chosen = perspective.choose("check-then-do")
+    shown = composed(graph, chosen.composing).graph
+    size = drawn(shown)
+    looks = resolve(chosen, shown, size=size).nodes
+    box, private = "checks-first:body-0", "body-8"
+    bottom = looks[box].position[1] + size(box)[1] / 2
+    top = looks[private].position[1] - size(private)[1] / 2
+    pitch = perspective.arrangement.spacing["y"]
+    assert 18 <= top - bottom <= pitch  # one normal spacing at most, not several empty rows
+    facts = resolve(chosen, graph, size=drawn(graph)).nodes  # as the data placed it, by far
+    assert facts[private].position[1] - facts["entry"].position[1] > (
+        looks[private].position[1] - looks["entry"].position[1]
+    )
+
+
+def test_reflow_by_default_only_with_a_unit_axis():
+    unit = parse({"name": "u", "arrangement": {"y": {"measure": "row", "unit": 1}}})
+    scaled = parse({"name": "s", "arrangement": {"y": {"measure": "row"}}})
+    off = parse({"name": "o", "arrangement": {"y": {"measure": "row", "unit": 1}, "room": False}})
+    assert unit.arrangement.reflows and not scaled.arrangement.reflows
+    assert not off.arrangement.reflows
+    g = Graph()
+    for i, row in (("a", 0), ("b", 1), ("c", 7)):
+        g.add_node(Node(i, "Step", i, {"row": row}))
+    y = {i: k.position[1] for i, k in resolve(unit, g).nodes.items()}
+    pitch = unit.arrangement.spacing["y"]
+    assert y["c"] - y["b"] == pytest.approx(pitch)  # the six empty rows closed
+    y = {i: k.position[1] for i, k in resolve(off, g).nodes.items()}
+    assert y["c"] - y["b"] == pytest.approx(6 * pitch)
+
+
+def test_follow_changes_and_the_camera_in_the_situation(graph, perspective):
+    live = LiveGraph(graph)
+    live.look_from(perspective.choose("check-then-do"))
+    assert live.situation.follows
+    live.take_camera()
+    assert live.situation.camera_taken and not live.situation.follows
+    live.look_from(perspective.choose("main-path"))  # a new look keeps who has the camera
+    assert live.situation.camera_taken
+    live.take_camera(False)  # an explicit fit gives it back
+    assert live.situation.follows
+    chosen = perspective.choose("check-then-do")
+    live = LiveGraph(composed(graph, chosen.composing).graph)
+    live.look_from(chosen)
+    size = drawn(live.graph)
+    on = live.looks(size).nodes["body-8"].position
+    live.set_follow(False)
+    assert not live.situation.follows
+    off = live.looks(size).nodes["body-8"].position
+    assert off[1] > on[1]  # without reflow, the data's empty rows stay
