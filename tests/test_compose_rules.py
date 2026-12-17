@@ -211,6 +211,24 @@ def test_specificity_is_order_free():
     assert resolve(p, g, types).nodes["c"].color == "#555555"
 
 
+def test_a_condition_beats_a_type_as_in_css():
+    """A rule that picks out fewer nodes wins: a later `where` over an earlier type rule, and the
+    same either way round (the journeys' components perspective keeps its cards)."""
+    g = Graph()
+    g.add_node(Node("app", "Component", "app", {"layer": "1 Application"}))
+    g.add_node(Node("lib", "Component", "lib", {"layer": "4 Bundled libraries"}))
+    rules = [
+        {"match": {"type": "Component"}, "form": "name"},
+        {"match": {"where": {"layer": "1 Application"}}, "form": "card"},
+        {"match": {"id": "app"}, "color": "#123456"},
+        {"match": {"selected": False}, "color": "#654321"},
+    ]
+    for order in (rules, rules[::-1]):
+        looks = resolve(parse({"name": "x", "rules": order}), g).nodes
+        assert (looks["app"].form, looks["lib"].form) == ("card", "name")
+        assert looks["app"].color == "#123456"  # an id beats a condition
+
+
 def test_the_layer_decides_between_equals_and_intent_is_matched():
     g = Graph()
     g.add_node(Node("a", "Decision", "a"))

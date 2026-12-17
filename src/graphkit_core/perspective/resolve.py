@@ -2,8 +2,9 @@
 
 The result (``Looks``) is plain data for a renderer. Defaults come from the type registry (a
 node type's or edge type's ``style``: ``color``, and for edges ``style``), then the rules apply.
-They are order-free (D65): a rule anchored to an id beats one anchored to a type, a type beats a
-supertype, a supertype beats any other; between rules equally specific, the layer decides
+They are order-free (D65), as CSS: a rule anchored to an id beats one with a condition (where,
+tier, lens, selected, intent), a condition beats a type, a type beats a supertype, a supertype
+beats any other; between rules equally specific, the layer decides
 (graph type < intent < the person), and only between rules equal in both the later one in the
 file. Card text is made here, so every renderer shows the same lines. A node a composite rule
 made (``compose_rules``) is drawn in its form, with its rows.

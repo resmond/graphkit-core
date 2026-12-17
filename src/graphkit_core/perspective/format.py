@@ -86,9 +86,19 @@ OUTLINES = ("box", "cylinder", "pill", "diamond", "hexagon")
 # where a rule comes from, least weighty first: between rules equally specific, the later layer
 # wins (D65). A perspective's own rules are the graph type's; a rule set's are its intent's.
 LAYERS = ("graph-type", "intent", "person")
-# how specific an anchored rule is (D65): an id beats a type, a type its supertype, a supertype
-# any rule anchored to none of them
-SPECIFICITY = {"id": 3, "type": 2, "supertype": 1}
+# how specific an anchored rule is (D65, as CSS: the rule that picks out fewer nodes wins): an id
+# beats a condition (where, tier, lens, selected, intent), a condition beats a type, a type its
+# supertype, a supertype any rule anchored to none of them; a rule counts by its most specific part
+SPECIFICITY = {
+    "id": 4,
+    "where": 3,
+    "tier": 3,
+    "lens": 3,
+    "selected": 3,
+    "intent": 3,
+    "type": 2,
+    "supertype": 1,
+}
 DIRECTIONS = ("out", "in", "both")
 LINE_STYLES = ("solid", "dashed", "dotted")
 OPERATORS = ("in", "prefix", "contains", "exists", "ne", "gt", "ge", "lt", "le")
@@ -232,8 +242,10 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
             "fade_end_on": "true (default): edges and an axis's labels fade as they turn to "
             "point at the viewer",
         },
-        "specificity": "rules are order-free: a rule anchored to an id beats one anchored to "
-        "a type, a type beats a supertype, a supertype beats any other; between rules equally "
+        "specificity": "rules are order-free, as CSS: a rule anchored to an id beats one with a "
+        "condition (where, tier, lens, selected, intent), a condition beats a type, a type beats "
+        "a supertype, a supertype beats any other (a rule counts by its most specific part); "
+        "between rules equally "
         "specific, the layer decides (graph-type < intent < person); only between rules equal "
         "in both does the later one in the file win",
         "from": "provenance: who or what wrote it (a file, a person, a model, a generator with "
@@ -292,7 +304,7 @@ class Rule:
 
     @property
     def specificity(self) -> int:
-        """How specific its anchor is: id 3, type 2, supertype 1, none 0 (D65)."""
+        """How specific its anchor is (D65): id 4, a condition 3, type 2, supertype 1, none 0."""
         if self.kind != "node":
             return 0
         return max((v for k, v in SPECIFICITY.items() if k in self.match), default=0)
