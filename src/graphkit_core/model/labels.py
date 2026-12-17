@@ -23,6 +23,11 @@ from graphkit_core.model.graph import Edge
 from graphkit_core.model.types import TypeRegistry
 
 SHOW_AT_SCALE = 0.9  # a view this close (1 = the scene's own size) shows every label
+# D65: zoomed out further than this, the words on lines go (even those always shown), unless
+# the line is hovered or selected; zoomed in this far, a node's note shows (a selected one's
+# always does)
+WORDS_FROM_SCALE = 0.6
+NOTE_AT_SCALE = 1.5
 
 
 @dataclass(frozen=True)
