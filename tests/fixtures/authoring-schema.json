@@ -1,0 +1,1850 @@
+{
+ "format": 1,
+ "source": "codegraph",
+ "project": "freecad",
+ "revision": "weekly-2026.12.09-127-g31a6a230d4",
+ "probed_at": "2026-12-17T22:30:32+00:00",
+ "labels": [
+  {
+   "label": "BasicBlock",
+   "count": 516377,
+   "properties": [
+    {
+     "name": "doms",
+     "present": 10000,
+     "distinct": 1376,
+     "sampled": true
+    },
+    {
+     "name": "end",
+     "present": 10000,
+     "distinct": 2784,
+     "sampled": true
+    },
+    {
+     "name": "every_exit",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "every_path",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "every_valid_path",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "fn",
+     "present": 10000,
+     "distinct": 1862,
+     "sampled": true
+    },
+    {
+     "name": "id",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "idom",
+     "present": 8080,
+     "distinct": 5979,
+     "sampled": true
+    },
+    {
+     "name": "key",
+     "present": 10000,
+     "distinct": 1654,
+     "sampled": true
+    },
+    {
+     "name": "kind",
+     "present": 10000,
+     "distinct": 5,
+     "sampled": true
+    },
+    {
+     "name": "line",
+     "present": 10000,
+     "distinct": 2799,
+     "sampled": true
+    },
+    {
+     "name": "pdoms",
+     "present": 10000,
+     "distinct": 1026,
+     "sampled": true
+    },
+    {
+     "name": "project",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "reachable",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "stmts",
+     "present": 10000,
+     "distinct": 24,
+     "sampled": true
+    },
+    {
+     "name": "uid",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    }
+   ]
+  },
+  {
+   "label": "Class",
+   "count": 10761,
+   "properties": [
+    {
+     "name": "access",
+     "present": 1134,
+     "distinct": 3,
+     "sampled": true
+    },
+    {
+     "name": "def",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "end",
+     "present": 10000,
+     "distinct": 1590,
+     "sampled": true
+    },
+    {
+     "name": "file",
+     "present": 10000,
+     "distinct": 2963,
+     "sampled": true
+    },
+    {
+     "name": "kind",
+     "present": 10000,
+     "distinct": 5,
+     "sampled": true
+    },
+    {
+     "name": "line",
+     "present": 10000,
+     "distinct": 1567,
+     "sampled": true
+    },
+    {
+     "name": "locs",
+     "present": 1189,
+     "distinct": 1183,
+     "sampled": true
+    },
+    {
+     "name": "name",
+     "present": 10000,
+     "distinct": 8417,
+     "sampled": true
+    },
+    {
+     "name": "project",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "qname",
+     "present": 10000,
+     "distinct": 9750,
+     "sampled": true
+    },
+    {
+     "name": "since",
+     "present": 120,
+     "distinct": 11,
+     "sampled": true
+    },
+    {
+     "name": "since_day",
+     "present": 120,
+     "distinct": 9,
+     "sampled": true
+    },
+    {
+     "name": "test",
+     "present": 2593,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "uid",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "usr",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    }
+   ]
+  },
+  {
+   "label": "External",
+   "count": 46902,
+   "properties": [
+    {
+     "name": "external",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "name",
+     "present": 10000,
+     "distinct": 4588,
+     "sampled": true
+    },
+    {
+     "name": "project",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "uid",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "usr",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    }
+   ]
+  },
+  {
+   "label": "Field",
+   "count": 21280,
+   "properties": [
+    {
+     "name": "access",
+     "present": 10000,
+     "distinct": 3,
+     "sampled": true
+    },
+    {
+     "name": "def",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "end",
+     "present": 10000,
+     "distinct": 1211,
+     "sampled": true
+    },
+    {
+     "name": "file",
+     "present": 10000,
+     "distinct": 884,
+     "sampled": true
+    },
+    {
+     "name": "kind",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "line",
+     "present": 10000,
+     "distinct": 1211,
+     "sampled": true
+    },
+    {
+     "name": "locs",
+     "present": 23,
+     "distinct": 23,
+     "sampled": true
+    },
+    {
+     "name": "name",
+     "present": 10000,
+     "distinct": 6672,
+     "sampled": true
+    },
+    {
+     "name": "project",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "qname",
+     "present": 10000,
+     "distinct": 9988,
+     "sampled": true
+    },
+    {
+     "name": "since",
+     "present": 186,
+     "distinct": 5,
+     "sampled": true
+    },
+    {
+     "name": "since_day",
+     "present": 186,
+     "distinct": 5,
+     "sampled": true
+    },
+    {
+     "name": "type",
+     "present": 10000,
+     "distinct": 2104,
+     "sampled": true
+    },
+    {
+     "name": "uid",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "usr",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    }
+   ]
+  },
+  {
+   "label": "File",
+   "count": 14702,
+   "properties": [
+    {
+     "name": "added",
+     "present": 8058,
+     "distinct": 1524,
+     "sampled": true
+    },
+    {
+     "name": "authors",
+     "present": 8058,
+     "distinct": 36,
+     "sampled": true
+    },
+    {
+     "name": "cluster",
+     "present": 1326,
+     "distinct": 78,
+     "sampled": true
+    },
+    {
+     "name": "commits",
+     "present": 8058,
+     "distinct": 136,
+     "sampled": true
+    },
+    {
+     "name": "deleted",
+     "present": 8058,
+     "distinct": 1215,
+     "sampled": true
+    },
+    {
+     "name": "external",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "first",
+     "present": 8058,
+     "distinct": 1954,
+     "sampled": true
+    },
+    {
+     "name": "generated",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "lang",
+     "present": 10000,
+     "distinct": 3,
+     "sampled": true
+    },
+    {
+     "name": "last",
+     "present": 8058,
+     "distinct": 1389,
+     "sampled": true
+    },
+    {
+     "name": "module",
+     "present": 10000,
+     "distinct": 141,
+     "sampled": true
+    },
+    {
+     "name": "path",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "project",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "since",
+     "present": 13,
+     "distinct": 7,
+     "sampled": true
+    },
+    {
+     "name": "since_day",
+     "present": 13,
+     "distinct": 6,
+     "sampled": true
+    },
+    {
+     "name": "test",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "top_authors",
+     "present": 8058,
+     "distinct": 2996,
+     "sampled": true
+    },
+    {
+     "name": "uid",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "unit",
+     "present": 1763,
+     "distinct": 1763,
+     "sampled": true
+    },
+    {
+     "name": "unit_lines",
+     "present": 1763,
+     "distinct": 684,
+     "sampled": true
+    },
+    {
+     "name": "users",
+     "present": 1763,
+     "distinct": 52,
+     "sampled": true
+    },
+    {
+     "name": "users_outside",
+     "present": 1763,
+     "distinct": 13,
+     "sampled": true
+    }
+   ]
+  },
+  {
+   "label": "Function",
+   "count": 94101,
+   "properties": [
+    {
+     "name": "access",
+     "present": 9257,
+     "distinct": 3,
+     "sampled": true
+    },
+    {
+     "name": "cc",
+     "present": 9451,
+     "distinct": 61,
+     "sampled": true
+    },
+    {
+     "name": "def",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "end",
+     "present": 10000,
+     "distinct": 2465,
+     "sampled": true
+    },
+    {
+     "name": "file",
+     "present": 10000,
+     "distinct": 429,
+     "sampled": true
+    },
+    {
+     "name": "flags",
+     "present": 6240,
+     "distinct": 6,
+     "sampled": true
+    },
+    {
+     "name": "kind",
+     "present": 10000,
+     "distinct": 6,
+     "sampled": true
+    },
+    {
+     "name": "line",
+     "present": 10000,
+     "distinct": 2434,
+     "sampled": true
+    },
+    {
+     "name": "lines",
+     "present": 9451,
+     "distinct": 150,
+     "sampled": true
+    },
+    {
+     "name": "locs",
+     "present": 7452,
+     "distinct": 6761,
+     "sampled": true
+    },
+    {
+     "name": "name",
+     "present": 10000,
+     "distinct": 4983,
+     "sampled": true
+    },
+    {
+     "name": "project",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "qname",
+     "present": 10000,
+     "distinct": 8955,
+     "sampled": true
+    },
+    {
+     "name": "sig",
+     "present": 10000,
+     "distinct": 2857,
+     "sampled": true
+    },
+    {
+     "name": "since",
+     "present": 61,
+     "distinct": 3,
+     "sampled": true
+    },
+    {
+     "name": "since_day",
+     "present": 61,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "uid",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "usr",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    }
+   ]
+  },
+  {
+   "label": "Namespace",
+   "count": 182,
+   "properties": [
+    {
+     "name": "def",
+     "present": 182,
+     "distinct": 1,
+     "sampled": false
+    },
+    {
+     "name": "end",
+     "present": 182,
+     "distinct": 137,
+     "sampled": false
+    },
+    {
+     "name": "file",
+     "present": 182,
+     "distinct": 165,
+     "sampled": false
+    },
+    {
+     "name": "kind",
+     "present": 182,
+     "distinct": 1,
+     "sampled": false
+    },
+    {
+     "name": "line",
+     "present": 182,
+     "distinct": 101,
+     "sampled": false
+    },
+    {
+     "name": "locs",
+     "present": 119,
+     "distinct": 118,
+     "sampled": false
+    },
+    {
+     "name": "name",
+     "present": 182,
+     "distinct": 139,
+     "sampled": false
+    },
+    {
+     "name": "project",
+     "present": 182,
+     "distinct": 1,
+     "sampled": false
+    },
+    {
+     "name": "qname",
+     "present": 182,
+     "distinct": 166,
+     "sampled": false
+    },
+    {
+     "name": "since",
+     "present": 5,
+     "distinct": 3,
+     "sampled": false
+    },
+    {
+     "name": "since_day",
+     "present": 5,
+     "distinct": 3,
+     "sampled": false
+    },
+    {
+     "name": "test",
+     "present": 9,
+     "distinct": 1,
+     "sampled": false
+    },
+    {
+     "name": "uid",
+     "present": 182,
+     "distinct": 182,
+     "sampled": false
+    },
+    {
+     "name": "usr",
+     "present": 182,
+     "distinct": 182,
+     "sampled": false
+    }
+   ]
+  },
+  {
+   "label": "Symbol",
+   "count": 183776,
+   "properties": [
+    {
+     "name": "access",
+     "present": 4858,
+     "distinct": 3,
+     "sampled": true
+    },
+    {
+     "name": "def",
+     "present": 10000,
+     "distinct": 2,
+     "sampled": true
+    },
+    {
+     "name": "end",
+     "present": 10000,
+     "distinct": 1530,
+     "sampled": true
+    },
+    {
+     "name": "file",
+     "present": 10000,
+     "distinct": 1966,
+     "sampled": true
+    },
+    {
+     "name": "kind",
+     "present": 10000,
+     "distinct": 5,
+     "sampled": true
+    },
+    {
+     "name": "line",
+     "present": 10000,
+     "distinct": 1515,
+     "sampled": true
+    },
+    {
+     "name": "locs",
+     "present": 345,
+     "distinct": 344,
+     "sampled": true
+    },
+    {
+     "name": "name",
+     "present": 10000,
+     "distinct": 8171,
+     "sampled": true
+    },
+    {
+     "name": "project",
+     "present": 10000,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "qname",
+     "present": 10000,
+     "distinct": 9897,
+     "sampled": true
+    },
+    {
+     "name": "since",
+     "present": 132,
+     "distinct": 10,
+     "sampled": true
+    },
+    {
+     "name": "since_day",
+     "present": 132,
+     "distinct": 8,
+     "sampled": true
+    },
+    {
+     "name": "test",
+     "present": 2606,
+     "distinct": 1,
+     "sampled": true
+    },
+    {
+     "name": "type",
+     "present": 3960,
+     "distinct": 1086,
+     "sampled": true
+    },
+    {
+     "name": "uid",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    },
+    {
+     "name": "usr",
+     "present": 10000,
+     "distinct": 10000,
+     "sampled": true
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "label": "BasicBlock",
+   "relationship": "INTO",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 516377,
+    "edges": 186175,
+    "min": 0,
+    "median": 0,
+    "p95": 2,
+    "max": 208
+   },
+   "targets": {
+    "BasicBlock": 186175
+   }
+  },
+  {
+   "label": "BasicBlock",
+   "relationship": "NEXT",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 516377,
+    "edges": 583157,
+    "min": 0,
+    "median": 1,
+    "p95": 2,
+    "max": 170
+   },
+   "targets": {
+    "BasicBlock": 583157
+   }
+  },
+  {
+   "label": "BasicBlock",
+   "relationship": "READS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 516377,
+    "edges": 137768,
+    "min": 0,
+    "median": 0,
+    "p95": 2,
+    "max": 101
+   },
+   "targets": {
+    "Field": 88862,
+    "External": 5605
+   }
+  },
+  {
+   "label": "BasicBlock",
+   "relationship": "WRITES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 516377,
+    "edges": 59650,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 70
+   },
+   "targets": {
+    "Field": 41981,
+    "External": 603
+   }
+  },
+  {
+   "label": "BasicBlock",
+   "relationship": "CONTAINS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 516377,
+    "edges": 516377,
+    "min": 1,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "Function": 355222
+   }
+  },
+  {
+   "label": "BasicBlock",
+   "relationship": "INTO",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 516377,
+    "edges": 186175,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 2334
+   },
+   "targets": {
+    "BasicBlock": 186175
+   }
+  },
+  {
+   "label": "BasicBlock",
+   "relationship": "NEXT",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 516377,
+    "edges": 583157,
+    "min": 0,
+    "median": 1,
+    "p95": 3,
+    "max": 260
+   },
+   "targets": {
+    "BasicBlock": 583157
+   }
+  },
+  {
+   "label": "Class",
+   "relationship": "CONTAINS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 10761,
+    "edges": 121729,
+    "min": 0,
+    "median": 8,
+    "p95": 37,
+    "max": 337
+   },
+   "targets": {
+    "Field": 21280,
+    "Function": 90692,
+    "Class": 1228
+   }
+  },
+  {
+   "label": "Class",
+   "relationship": "DECLARED_IN",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 10761,
+    "edges": 10761,
+    "min": 1,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "File": 10761
+   }
+  },
+  {
+   "label": "Class",
+   "relationship": "INHERITS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 10761,
+    "edges": 7126,
+    "min": 0,
+    "median": 1,
+    "p95": 1,
+    "max": 4
+   },
+   "targets": {
+    "Class": 5820,
+    "External": 1255
+   }
+  },
+  {
+   "label": "Class",
+   "relationship": "CONTAINS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 10761,
+    "edges": 6934,
+    "min": 0,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "Namespace": 5674,
+    "Class": 1228,
+    "Function": 32
+   }
+  },
+  {
+   "label": "Class",
+   "relationship": "INHERITS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 10761,
+    "edges": 5820,
+    "min": 0,
+    "median": 0,
+    "p95": 2,
+    "max": 692
+   },
+   "targets": {
+    "Class": 5820
+   }
+  },
+  {
+   "label": "Class",
+   "relationship": "USES_TYPE",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 10761,
+    "edges": 160749,
+    "min": 0,
+    "median": 2,
+    "p95": 45,
+    "max": 4509
+   },
+   "targets": {
+    "Function": 160749
+   }
+  },
+  {
+   "label": "External",
+   "relationship": "CALLS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 46902,
+    "edges": 281136,
+    "min": 0,
+    "median": 1,
+    "p95": 16,
+    "max": 5479
+   },
+   "targets": {
+    "Function": 281136
+   }
+  },
+  {
+   "label": "External",
+   "relationship": "INHERITS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 46902,
+    "edges": 1255,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 761
+   },
+   "targets": {
+    "Class": 1255
+   }
+  },
+  {
+   "label": "External",
+   "relationship": "OVERRIDES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 46902,
+    "edges": 8791,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 2349
+   },
+   "targets": {
+    "Function": 8791
+   }
+  },
+  {
+   "label": "External",
+   "relationship": "READS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 46902,
+    "edges": 9579,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 2054
+   },
+   "targets": {
+    "Function": 3974,
+    "BasicBlock": 5605
+   }
+  },
+  {
+   "label": "External",
+   "relationship": "REFERENCES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 46902,
+    "edges": 1767,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 263
+   },
+   "targets": {
+    "Function": 1748
+   }
+  },
+  {
+   "label": "External",
+   "relationship": "USES_TYPE",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 46902,
+    "edges": 61503,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 5895
+   },
+   "targets": {
+    "Function": 61503
+   }
+  },
+  {
+   "label": "External",
+   "relationship": "WRITES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 46902,
+    "edges": 1088,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 206
+   },
+   "targets": {
+    "Function": 485,
+    "BasicBlock": 603
+   }
+  },
+  {
+   "label": "Field",
+   "relationship": "DECLARED_IN",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 21280,
+    "edges": 21280,
+    "min": 1,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "File": 21280
+   }
+  },
+  {
+   "label": "Field",
+   "relationship": "CALLS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 21280,
+    "edges": 6,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 1
+   },
+   "targets": {
+    "Function": 6
+   }
+  },
+  {
+   "label": "Field",
+   "relationship": "CONTAINS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 21280,
+    "edges": 21280,
+    "min": 1,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "Class": 21280
+   }
+  },
+  {
+   "label": "Field",
+   "relationship": "READS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 21280,
+    "edges": 163608,
+    "min": 0,
+    "median": 4,
+    "p95": 22,
+    "max": 1366
+   },
+   "targets": {
+    "BasicBlock": 88862,
+    "Function": 74746
+   }
+  },
+  {
+   "label": "Field",
+   "relationship": "WRITES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 21280,
+    "edges": 85518,
+    "min": 0,
+    "median": 2,
+    "p95": 10,
+    "max": 1486
+   },
+   "targets": {
+    "BasicBlock": 41981,
+    "Function": 43537
+   }
+  },
+  {
+   "label": "File",
+   "relationship": "CO_CHANGED",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 14702,
+    "edges": 28704,
+    "min": 0,
+    "median": 0,
+    "p95": 11,
+    "max": 168
+   },
+   "targets": {
+    "File": 28704
+   }
+  },
+  {
+   "label": "File",
+   "relationship": "GENERATES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 14702,
+    "edges": 266,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 1
+   },
+   "targets": {
+    "File": 266
+   }
+  },
+  {
+   "label": "File",
+   "relationship": "INCLUDES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 14702,
+    "edges": 42198,
+    "min": 0,
+    "median": 0,
+    "p95": 14,
+    "max": 404
+   },
+   "targets": {
+    "File": 42198
+   }
+  },
+  {
+   "label": "File",
+   "relationship": "CO_CHANGED",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 14702,
+    "edges": 28704,
+    "min": 0,
+    "median": 0,
+    "p95": 11,
+    "max": 127
+   },
+   "targets": {
+    "File": 28704
+   }
+  },
+  {
+   "label": "File",
+   "relationship": "DECLARED_IN",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 14702,
+    "edges": 138813,
+    "min": 0,
+    "median": 0,
+    "p95": 43,
+    "max": 1357
+   },
+   "targets": {
+    "Function": 94101,
+    "Field": 21280,
+    "Class": 10761,
+    "Namespace": 182
+   }
+  },
+  {
+   "label": "File",
+   "relationship": "GENERATES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 14702,
+    "edges": 266,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 1
+   },
+   "targets": {
+    "File": 266
+   }
+  },
+  {
+   "label": "File",
+   "relationship": "INCLUDES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 14702,
+    "edges": 42198,
+    "min": 0,
+    "median": 0,
+    "p95": 9,
+    "max": 724
+   },
+   "targets": {
+    "File": 42198
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "CALLS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 438655,
+    "min": 0,
+    "median": 1,
+    "p95": 20,
+    "max": 244
+   },
+   "targets": {
+    "External": 281136,
+    "Function": 157508,
+    "Field": 6
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "CONTAINS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 355365,
+    "min": 0,
+    "median": 3,
+    "p95": 13,
+    "max": 1023
+   },
+   "targets": {
+    "BasicBlock": 355222,
+    "Class": 32
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "DECLARED_IN",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 94101,
+    "min": 1,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "File": 94101
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "OVERRIDES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 25084,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 4
+   },
+   "targets": {
+    "External": 8791,
+    "Function": 16293
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "READS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 99270,
+    "min": 0,
+    "median": 0,
+    "p95": 4,
+    "max": 220
+   },
+   "targets": {
+    "Field": 74746,
+    "External": 3974
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "REFERENCES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 6769,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 78
+   },
+   "targets": {
+    "External": 1748,
+    "Function": 5021
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "USES_TYPE",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 245391,
+    "min": 0,
+    "median": 2,
+    "p95": 8,
+    "max": 278
+   },
+   "targets": {
+    "Class": 160749,
+    "External": 61503
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "WRITES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 46134,
+    "min": 0,
+    "median": 0,
+    "p95": 3,
+    "max": 220
+   },
+   "targets": {
+    "Field": 43537,
+    "External": 485
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "CALLS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 157508,
+    "min": 0,
+    "median": 0,
+    "p95": 4,
+    "max": 3535
+   },
+   "targets": {
+    "Function": 157508
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "CONTAINS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 92869,
+    "min": 0,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "Class": 90692,
+    "Namespace": 2177
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "OVERRIDES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 16293,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 720
+   },
+   "targets": {
+    "Function": 16293
+   }
+  },
+  {
+   "label": "Function",
+   "relationship": "REFERENCES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 94101,
+    "edges": 11298,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 281
+   },
+   "targets": {
+    "Function": 5021
+   }
+  },
+  {
+   "label": "Namespace",
+   "relationship": "CONTAINS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 182,
+    "edges": 9214,
+    "min": 1,
+    "median": 10,
+    "p95": 228,
+    "max": 1609
+   },
+   "targets": {
+    "Class": 5674,
+    "Namespace": 96,
+    "Function": 2177
+   }
+  },
+  {
+   "label": "Namespace",
+   "relationship": "DECLARED_IN",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 182,
+    "edges": 182,
+    "min": 1,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "File": 182
+   }
+  },
+  {
+   "label": "Namespace",
+   "relationship": "CONTAINS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 182,
+    "edges": 96,
+    "min": 0,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "Namespace": 96
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "CALLS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 438655,
+    "min": 0,
+    "median": 0,
+    "p95": 13,
+    "max": 244
+   },
+   "targets": {
+    "External": 281136,
+    "Function": 157508,
+    "Field": 6
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "CONTAINS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 486308,
+    "min": 0,
+    "median": 0,
+    "p95": 11,
+    "max": 1609
+   },
+   "targets": {
+    "Field": 21280,
+    "Function": 92869,
+    "Class": 6934,
+    "BasicBlock": 355222,
+    "Namespace": 96
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "DECLARED_IN",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 136874,
+    "min": 0,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "File": 136874
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "INHERITS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 7126,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 4
+   },
+   "targets": {
+    "Class": 5820,
+    "External": 1255
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "OVERRIDES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 25084,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 4
+   },
+   "targets": {
+    "External": 8791,
+    "Function": 16293
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "READS",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 99270,
+    "min": 0,
+    "median": 0,
+    "p95": 3,
+    "max": 220
+   },
+   "targets": {
+    "Field": 74746,
+    "External": 3974
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "REFERENCES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 13065,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 98
+   },
+   "targets": {
+    "External": 1767,
+    "Function": 11298
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "USES_TYPE",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 245391,
+    "min": 0,
+    "median": 0,
+    "p95": 6,
+    "max": 278
+   },
+   "targets": {
+    "Class": 160749,
+    "External": 61503
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "WRITES",
+   "direction": "out",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 46134,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 220
+   },
+   "targets": {
+    "Field": 43537,
+    "External": 485
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "CALLS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 438655,
+    "min": 0,
+    "median": 0,
+    "p95": 6,
+    "max": 5479
+   },
+   "targets": {
+    "Function": 438655
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "CONTAINS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 131086,
+    "min": 0,
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "targets": {
+    "Namespace": 9214,
+    "Class": 121729,
+    "Function": 143
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "INHERITS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 7126,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 761
+   },
+   "targets": {
+    "Class": 7126
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "OVERRIDES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 25084,
+    "min": 0,
+    "median": 0,
+    "p95": 0,
+    "max": 2349
+   },
+   "targets": {
+    "Function": 25084
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "READS",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 211615,
+    "min": 0,
+    "median": 0,
+    "p95": 6,
+    "max": 4267
+   },
+   "targets": {
+    "BasicBlock": 112345,
+    "Function": 99270
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "REFERENCES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 13065,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 281
+   },
+   "targets": {
+    "Function": 6769
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "USES_TYPE",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 245391,
+    "min": 0,
+    "median": 0,
+    "p95": 1,
+    "max": 8603
+   },
+   "targets": {
+    "Function": 245391
+   }
+  },
+  {
+   "label": "Symbol",
+   "relationship": "WRITES",
+   "direction": "in",
+   "fan_out": {
+    "nodes": 183776,
+    "edges": 93023,
+    "min": 0,
+    "median": 0,
+    "p95": 2,
+    "max": 1486
+   },
+   "targets": {
+    "BasicBlock": 46889,
+    "Function": 46134
+   }
+  }
+ ]
+}

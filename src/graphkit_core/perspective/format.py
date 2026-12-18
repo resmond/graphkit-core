@@ -82,7 +82,7 @@ FORMS = ("dot", "name", "name-type", "card")
 EMPHASES = ("none", "strong", "halo", "dashed", "bold")
 TIERS = ("focus", "context", "background")
 # a node's outline (D65): families of types become ordinary rules (match type in [...])
-OUTLINES = ("box", "cylinder", "pill", "diamond", "hexagon")
+OUTLINES = ("box", "cylinder", "pill", "diamond", "hexagon", "slanted")
 # the side where lines come into a node (D65): facing (the side facing the line's other end), or a
 # fixed side, as flowcharts bring the path into a decision at its top (or left, left to right)
 ENTRIES = ("facing", "top", "left", "right", "bottom")
@@ -134,6 +134,9 @@ NODE_CHANNELS: Mapping[str, str] = MappingProxyType(
         "exit": f"the side where lines leave the node: one of {', '.join(ENTRIES)} (default "
         "facing); e.g. a step in a top-down flow takes its path in at its top and out at its "
         "bottom, and the layout puts what follows below it",
+        "rich": "true: drawn as a rich node, with its offers and room to read (D67); by default "
+        "only the cursor of a query being authored is, and a rule composing a kind of view may "
+        "make others rich",
     }
 )
 EDGE_CHANNELS: Mapping[str, str] = MappingProxyType(
@@ -559,6 +562,9 @@ def _check_channel(where: str, kind: str, name: str, v: Any) -> None:
     elif name == "attach":
         if v not in ATTACHES:
             raise _fail(where, f"one of {', '.join(ATTACHES)}, not {v!r}")
+    elif name == "rich":
+        if not isinstance(v, bool):
+            raise _fail(where, "true or false")
     elif name == "note":
         if not isinstance(v, str) or not v:
             raise _fail(where, "a property name")
