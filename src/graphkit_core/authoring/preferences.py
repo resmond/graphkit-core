@@ -236,6 +236,13 @@ def tuning_items() -> tuple[Item, ...]:
             section=TRANSITIONS,
         ),
         Item(
+            "here",
+            "Focus now",
+            "status",
+            tip="The focus now; Try a move goes to the next one not visited",
+            section=TRANSITIONS,
+        ),
+        Item(
             "try",
             "Try a move ▶",
             "action",
@@ -306,7 +313,8 @@ class Preferences:
     tuning: bool = True
     pace: float = PACE
     shares: Mapping[str, float] | None = None  # step -> its share of the pace
-    tune: Mapping[str, float] | None = None  # the other sliders: key -> value
+    tune: Mapping[str, float] | None = None  # the other sliders: key -> value (and any of the
+    # focus change's times given outright: move, morph, fadein, glide)
 
     @classmethod
     def read(cls, value: Callable[[str, str], Any]) -> Preferences:
@@ -347,14 +355,15 @@ class Preferences:
         sizes as a factor (100 % -> 1.0)."""
         times = focus_change.tuning_of(self.pace, self.shares)
         if key in times:
-            return times[key]
+            given = (self.tune or {}).get(key)  # a time given outright (a script, a test)
+            return float(given) if given is not None else times[key]
         row = next(s for s in SLIDERS if s[0] == key)
         v = (self.tune or {}).get(key, row[-1])
         return v / 100 if row[5] == "%" else v
 
     def timeline(self, slow: float = 1.0) -> list[focus_change.Phase]:
         """This person's focus change, step by step (one timing model: ``focus_change``)."""
-        tune = focus_change.tuning_of(self.pace, self.shares)
+        tune = {k: self.tuned(k) for k, _share in focus_change.SHARE_OF.values()}
         return focus_change.timeline(self.way, self.glide, tune, slow, self.revelations)
 
 
