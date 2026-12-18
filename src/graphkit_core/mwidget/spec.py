@@ -36,12 +36,22 @@ class Item:
     choices: tuple[str, ...] = ()
     default: Any = None
     hidden: bool = False  # hidden until the person shows it (the code layer's own choice)
+    # how an unfolding card draws it (D68, ``mwidget.unfolding``); a plain card ignores these
+    section: str = ""  # drawn under its own section strip
+    details: tuple[str, ...] = ()  # one line for each choice, shown under it
+    labels: tuple[str, ...] = ()  # longer names for the choices, where a widget shows them
+    needs: tuple[tuple[str, str], ...] = ()  # (key, choice) pairs: it applies only while each holds
+    look: str = ""  # a widget asked for by name ("ends": a switch with a dot at each end)
+    level: int = 2  # the card's level from which it shows (2: open; 3: its next level)
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
             raise SpecError(f"item {self.key!r}: kind {self.kind!r} is not one of {KINDS}")
         if self.kind == "choice" and not self.choices:
             raise SpecError(f"item {self.key!r}: a choice needs choices")
+        for name, more in (("details", self.details), ("labels", self.labels)):
+            if more and len(more) != len(self.choices):
+                raise SpecError(f"item {self.key!r}: one of its {name} for each choice")
         if self.kind == "slider" and self.hi <= self.lo:
             raise SpecError(f"item {self.key!r}: a slider needs lo < hi")
 
@@ -122,6 +132,12 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         "choices",
         "default",
         "hidden",
+        "section",
+        "details",
+        "labels",
+        "needs",
+        "look",
+        "level",
     }
     unknown = set(raw) - known
     if unknown:
@@ -138,6 +154,12 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         choices=tuple(str(c) for c in raw.get("choices", ())),
         default=raw.get("default"),
         hidden=bool(raw.get("hidden", False)),
+        section=str(raw.get("section", "")),
+        details=tuple(str(c) for c in raw.get("details", ())),
+        labels=tuple(str(c) for c in raw.get("labels", ())),
+        needs=tuple((str(k), str(v)) for k, v in (raw.get("needs") or {}).items()),
+        look=str(raw.get("look", "")),
+        level=int(raw.get("level", 2)),
     )
 
 

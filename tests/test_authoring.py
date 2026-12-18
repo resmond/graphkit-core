@@ -203,9 +203,9 @@ def test_focus_change_steps_and_the_default_timeline():
     assert phases["travel"].start == 0 and phases["glide"].start == 0
     assert phases["look"].end == phases["travel"].end == 800
     assert arrival(timeline()) == 800 and busy_ms(timeline()) == 900
-    after = {p.step: p for p in timeline(WAYS[1], "after arrival")}
+    after = {p.step: p for p in timeline(WAYS[1], "glides after arrival")}
     assert after["look"].start == 800 and after["glide"].start == after["fade-in"].end
-    assert busy_ms(timeline(WAYS[1], "after arrival")) == 800 + 400 + 250 + 900
+    assert busy_ms(timeline(WAYS[1], "glides after arrival")) == 800 + 400 + 250 + 900
     assert busy_ms(timeline(slow=10)) == 9000
     assert motion("glide").startswith("glide along")
     assert motion("look", WAYS[1]) == "cross-fade on arrival"
@@ -214,33 +214,46 @@ def test_focus_change_steps_and_the_default_timeline():
 
 def test_preferences_default_to_the_owners_rulings():
     p = Preferences.read(lambda mwidget, key: None)
-    assert p.way == "move and change look" and p.glide == "along"  # a
+    assert p.way == "move and change look" and p.glide == "glides along"  # a
+    assert p.revelations  # D68: revelations active by default
     assert p.pointing.startswith("callout")  # b
     assert p.rich == "cursor"  # c
-    assert p.overview and p.tuning and p.focus_change  # d: on, each can be turned off
-    assert p.tuned("move") == 800 and p.tuned("card") == 1.0
+    assert p.overview and p.tuning  # d: on, each can be turned off
+    assert p.tuned("move") == 600 and p.tuned("glide") == 600  # D68: one pace
+    assert p.tuned("morph") == 300 and p.tuned("card") == 1.0
 
 
 def test_preferences_read_a_persons_values():
     kept = {
-        (OPTIONS, "pointing"): 1,
+        (TUNING, "pointing"): 1,
         (OPTIONS, "overview"): False,
         (OPTIONS, "per_side"): 2,
-        (TUNING, "glide"): 1500,
-        (OPTIONS, "rich"): 99,
+        (TUNING, "pace"): 1000,
+        (TUNING, "share:glide"): 1.5,
+        (TUNING, "rich"): 99,
+        (TUNING, "nodes"): 1,
     }
     p = Preferences.read(lambda m, k: kept.get((m, k)))
     assert p.pointing == "lens over it" and not p.overview and p.per_side == 8
     assert p.tuned("glide") == 1500 and p.rich == "cursor"  # out of range: the default
+    assert p.way == WAYS[2]  # nodes jump: the way that pops
 
 
 def test_the_cards_specs():
     s = specs()
-    assert {x.place for x in s.values()} == {"bottom-left", "bottom-right", "top-right", "top-left"}
+    assert {x.place for x in s.values()} == {"bottom-left", "bottom-right", "top-left"}
     options = s[OPTIONS]
     assert [i.key for i in options.items][: len(CHOICES)] == [k for k, *_ in CHOICES]
     assert all(i.default is True for i in options.items if i.kind == "toggle")
-    assert s[TUNING].item("move").default == 800
+    tuning = s[TUNING]
+    assert tuning.item("pace").default == 600 and tuning.item("pace").look == "pace"
+    assert tuning.item("steps").level == 3  # D67's Focus change card, folded into fine tuning
+    assert {i.key for i in tuning.items if i.section == "Node Transition Behaviors"} >= {
+        "revelations",
+        "nodes",
+        "look",
+        "glide",
+    }
 
 
 def test_the_rich_channel_takes_true_or_false():

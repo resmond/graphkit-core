@@ -8,7 +8,9 @@
 - ``snuggle``: which offers stand on which side of a rich node, and tab sizes;
 - ``looks``: the outline of a label's nodes (Mermaid-like);
 - ``focus_change``: a focus change as named steps, their motions and times;
-- ``preferences``: the person's choices (the owner's defaults a-d) and the view's MWidget cards.
+- ``preferences``: the person's choices (the owner's defaults a-d) and the view's MWidget cards;
+  Tuning is an unfolding card (D68), the Focus change card folded into its fine tuning;
+- ``moves``: trying a move and going back (a trail of foci), and who stays, leaves and comes.
 
 The drawing is qt-graphkit's (``widgets.authoring``); the layout and framing are
 ``graphkit_core.model.packed`` and ``framing`` (D62). First tried in the authoring-meld draft.
@@ -17,6 +19,7 @@ The drawing is qt-graphkit's (``widgets.authoring``); the layout and framing are
 from graphkit_core.authoring.focus_change import (
     GLIDES,
     HOLDABLE,
+    STAYS,
     STEPS,
     WAYS,
     Phase,
@@ -24,8 +27,12 @@ from graphkit_core.authoring.focus_change import (
     busy_ms,
     motion,
     timeline,
+    tuning_of,
+    view_moves,
+    way_of,
 )
 from graphkit_core.authoring.looks import FAMILIES, outline_of
+from graphkit_core.authoring.moves import Move, Trail, move, neighbours, next_stop, try_move
 from graphkit_core.authoring.preferences import Preferences, specs
 from graphkit_core.authoring.query import (
     Clause,
@@ -50,10 +57,12 @@ __all__ = [
     "HOLDABLE",
     "IF_ANY",
     "SIDES",
+    "STAYS",
     "STEPS",
     "WAYS",
     "Clause",
     "Filter",
+    "Move",
     "Offer",
     "Phase",
     "Preferences",
@@ -62,12 +71,16 @@ __all__ = [
     "Snapshot",
     "Step",
     "Terrain",
+    "Trail",
     "Var",
     "arrival",
     "build",
     "busy_ms",
     "find",
     "motion",
+    "move",
+    "neighbours",
+    "next_stop",
     "outline_of",
     "plural",
     "plural_verb",
@@ -78,5 +91,9 @@ __all__ = [
     "specs",
     "tab_widths",
     "timeline",
+    "try_move",
+    "tuning_of",
     "verb",
+    "view_moves",
+    "way_of",
 ]

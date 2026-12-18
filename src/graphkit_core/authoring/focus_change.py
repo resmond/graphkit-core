@@ -8,6 +8,12 @@ next change stops at its start until the person goes on.
 The **way** a node moves, and whether the view **glides along** with it or after it, are the
 person's choice. The default (the owner's ruling, 2026-12-18): **move and change look, the view
 gliding along**. This module says what happens when; the drawing is qt-graphkit's.
+
+D68 (the unfolding draft's Tuning, folded in): the choices are made as the **Node Transition
+Behaviors** - revelations on or off (off: everything is in place at once), nodes slide or jump
+(``way_of``), their look changes on the way or on arrival, the view glides along, after arrival,
+or **stays put** - and the times come from one **Revelation Pace** with each step's **share** of
+it (``tuning_of``). One timing model: this module's ``timeline``.
 """
 
 from __future__ import annotations
@@ -42,14 +48,44 @@ HOLDABLE = ("travel", "look", "fade-in", "glide")  # steps with a motion, held a
 
 # the way nodes move (the first is the default); and the view
 WAYS = ("move and change look", "move, then change look on arrival", "none (pop)")
-GLIDES = ("along", "after arrival")
+GLIDES = ("glides along", "glides after arrival", "stays put")
 WAY, GLIDE = WAYS[0], GLIDES[0]  # the owner's default (2026-12-18)
+STAYS = GLIDES[2]  # the view does not move: the person pans (D68; not in D67)
 
 TUNING: Mapping[str, float] = {"move": 800, "morph": 400, "fadein": 250, "glide": 900}
+
+# D68: one pace, and each timed step's share of it (fine tuning); the shares of the look and of
+# the edges are of half and of 0.4 of the pace, as the draft had them
+PACE = 600.0
+SHARE_OF: Mapping[str, tuple[str, float]] = {
+    "travel": ("move", 1.0),
+    "look": ("morph", 0.5),
+    "fade-in": ("fadein", 0.4),
+    "glide": ("glide", 1.0),
+}
+NODES, LOOKS = ("slide", "jump"), ("on the way", "on arrival")
+
+
+def way_of(nodes: str, look: str) -> str:
+    """The way, from how nodes get there (slide or jump) and when their look changes."""
+    if nodes == NODES[1]:
+        return WAYS[2]
+    return WAYS[1] if look == LOOKS[1] else WAYS[0]
+
+
+def tuning_of(pace: float, shares: Mapping[str, float] | None = None) -> dict[str, float]:
+    """The step times from the pace and each step's share of it (1: as paced)."""
+    shares = shares or {}
+    return {
+        tune: round(pace * k * float(shares.get(step, 1.0)), 3)
+        for step, (tune, k) in SHARE_OF.items()
+    }
 
 
 def motion(step: str, way: str = WAY, glide: str = GLIDE) -> str:
     """The name of the motion ``step`` does, as now chosen ("-": none)."""
+    if step == "glide" and glide == STAYS:
+        return "none: the view stays put; pan to the new focus yourself"
     if way == WAYS[2]:
         return {
             "travel": "none (pop)",
@@ -81,10 +117,29 @@ class Phase:
 
 
 def timeline(
-    way: str = WAY, glide: str = GLIDE, tuning: Mapping[str, float] = TUNING, slow: float = 1.0
+    way: str = WAY,
+    glide: str = GLIDE,
+    tuning: Mapping[str, float] = TUNING,
+    slow: float = 1.0,
+    animated: bool = True,
 ) -> list[Phase]:
     """When each step with a motion runs; the steps without one are reached at once (before
-    travel) or on arrival. ``slow`` stretches every time (1: as tuned)."""
+    travel) or on arrival. ``slow`` stretches every time (1: as tuned). Not ``animated``
+    (revelations disabled): everything at once. The view staying put: no glide."""
+    if not animated:
+        return [Phase(k, 0, 0) for k in ("travel", "look", "fade-in", "glide")]
+    phases = _timeline(way, glide, tuning, slow)
+    if glide == STAYS:
+        phases = [Phase("glide", 0, 0) if p.step == "glide" else p for p in phases]
+    return phases
+
+
+def view_moves(glide: str) -> bool:
+    """Whether the view moves to frame a change (not when it stays put)."""
+    return glide != STAYS
+
+
+def _timeline(way: str, glide: str, tuning: Mapping[str, float], slow: float) -> list[Phase]:
     t = {**TUNING, **tuning}
     if way == WAYS[2]:
         return [
