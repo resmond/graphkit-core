@@ -91,7 +91,7 @@ def specs() -> dict[str, Spec]:
         + tuple(
             Item(
                 k,
-                f"{label}: on",
+                f"{label} card",
                 "toggle",
                 tip=f"Off: no {label.lower()} card at all",
                 default=True,
