@@ -156,7 +156,8 @@ def test_layout_is_kept_but_a_guide_step_is_not():
         d.apply(op)
     again = desk()
     assert again.restore(d.to_json())
-    assert again.look == {"density": "compact", "motion": "on", "scheme": "light", "tone": "one"}
+    assert again.look == {"density": "compact", "motion": "on"}
+    assert again.theme == {"scheme": "light", "tone": "one"}
     assert again.subject == "P26" and again.guide is None and again.view["zoom"] == 0.7
     assert again.surface("params~").columns == [["params"]] and again.surface("lenses").shown
     assert again.prefs["console.wrap"] is False
@@ -205,3 +206,48 @@ def test_a_surface_whose_only_section_is_away_hides_until_it_comes_home():
     assert d.docked()["cypher"].w == 1.0  # the bottom row is the cypher panel's alone
     d.apply({"op": "home", "section": "console"})
     assert d.surface("console").shown and d.surface("console").columns == [["console"]]
+
+
+def test_intent_is_said_in_closed_words_and_the_theme_stays_apart():
+    """The boundary (2026-12-19): intent never names a colour, a scheme or a tone."""
+    from graphkit_core.mwidget.desk import ATTENTION, EMPHASIS, LOOK, PLACEMENTS
+
+    d = desk()
+    d.apply({"op": "scheme", "value": "light"})
+    for s in d.surfaces:
+        i = d.intent(s.id)
+        assert i["placement"] in PLACEMENTS and i["attention"] in ATTENTION
+        assert i["density"] in LOOK["density"] and i["motion"] in LOOK["motion"]
+        assert not {"scheme", "tone"} & set(i)
+        assert not any(isinstance(v, str) and v.startswith("#") for v in i.values())
+    assert "scheme" not in d.look and d.theme["scheme"] == "light"
+    assert d.emphasis("A") == "plain"
+    d.apply({"op": "subject", "item": "A"})
+    assert [d.emphasis(x, {"B"}) for x in "ABC"] == ["subject", "related", "faded"]
+    assert set(D.EMPHASIS_ROLE) == set(EMPHASIS)
+    for s in D.SCHEMES:
+        assert all(D.emphasis_colour(s, e).startswith("#") for e in EMPHASIS)
+
+
+def test_a_layout_kept_before_the_split_keeps_its_scheme_and_tone():
+    d = desk()
+    data = d.to_json()
+    data.pop("theme")
+    data["look"] = {"density": "compact", "motion": "on", "scheme": "medium", "tone": "one"}
+    again = desk()
+    assert again.restore(data)
+    assert again.look == {"density": "compact", "motion": "on"}
+    assert again.theme == {"scheme": "medium", "tone": "one"}
+
+
+def test_no_colour_is_spelt_on_the_intent_side():
+    """Hex colours, rgb() and colour role names stay in design.py and the palette."""
+    import re
+    from pathlib import Path
+
+    import graphkit_core.mwidget as mw
+
+    here = Path(mw.__file__).parent
+    for name in ("desk.py", "layout.py", "state.py", "spec.py", "tools.py", "unfolding.py"):
+        text = (here / name).read_text()
+        assert not re.search(r"#[0-9a-fA-F]{6}\b|rgba?\(", text), name

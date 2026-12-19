@@ -41,7 +41,7 @@ def layout_tools(
                 "Where every panel of the window stands: id, title, shown, placement (docked, "
                 "floating, shrunk), area, attention (low, medium, high), rect (fractions of the "
                 "desk), its sections (id, title, open or folded); the desk view (zoom, pan), the "
-                "look (density, motion, scheme, tone) and the ops there are.",
+                "look (density, motion), the theme (scheme, tone) and the ops there are.",
                 read,
                 effect="read",
             ),

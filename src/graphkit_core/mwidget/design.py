@@ -105,18 +105,28 @@ def family(name: str) -> str:
     return palette().hex_of(swatch) or ""
 
 
-def tone(look: dict[str, str], attention: str) -> str:
-    """The scheme a surface wears: its attention's tone, or the desk's one scheme."""
-    if look.get("tone") == "attention":
-        return TONES.get(attention, scheme_of(look.get("scheme", "dark")))
-    return scheme_of(look.get("scheme", "dark"))
+def tone(theme: dict[str, str], attention: str) -> str:
+    """The scheme a surface wears: its attention's tone, or the desk's one scheme (``theme`` is
+    ``Desk.theme``)."""
+    if theme.get("tone") == "attention":
+        return TONES.get(attention, scheme_of(theme.get("scheme", "dark")))
+    return scheme_of(theme.get("scheme", "dark"))
 
 
-def opacity(look: dict[str, str], attention: str) -> float:
+def opacity(theme: dict[str, str], attention: str) -> float:
     """How opaque a surface is drawn at this attention."""
-    if attention == "low" and look.get("tone") == "attention":
+    if attention == "low" and theme.get("tone") == "attention":
         return TONE_LOW_OPACITY
     return ATTENTION_LOOK[attention].opacity
+
+
+# an emphasis (``desk.EMPHASIS``: intent's word) drawn by a colour role (presentation's)
+EMPHASIS_ROLE = {"subject": "subject", "related": "related", "faded": "faded", "plain": "text"}
+
+
+def emphasis_colour(scheme: str, emphasis: str) -> str:
+    """The colour an item of this emphasis is marked with, in this scheme."""
+    return colour(scheme, EMPHASIS_ROLE[emphasis])
 
 
 def px(base_px: int, kind: str) -> int:

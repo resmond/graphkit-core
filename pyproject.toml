@@ -334,3 +334,16 @@ forbidden_modules = [
     "graphkit_core.rpc",
     "graphkit_core.settings",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The desk says what is meant, design says how it looks: intent never imports the presentation side (2026-12-19)"
+type = "forbidden"
+source_modules = [
+    "graphkit_core.mwidget.desk",
+    "graphkit_core.mwidget.layout",
+    "graphkit_core.mwidget.state",
+    "graphkit_core.mwidget.spec",
+    "graphkit_core.mwidget.tools",
+    "graphkit_core.mwidget.unfolding",
+]
+forbidden_modules = ["graphkit_core.mwidget.design", "graphkit_core.perspective.palette"]

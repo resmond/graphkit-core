@@ -14,10 +14,17 @@ does and what a script does later are the same ops, and the log replays.
 
 Also here, because every panel shares them: **attention** in three layers (the person's choice,
 else a guide's step, else the rule: mostly covered by the front floating surface is low), the
-desk's **look** (density, motion, scheme, and tone: whether each surface wears the scheme its
-attention names, ``design.TONES``), the **desk view** (zoom and pan: zoomed out, the desk is
+desk's **look** (density and motion: intent, read by the rules here), the person's **theme**
+(scheme and tone: presentation's choice, only kept and logged here; ``design`` reads it, the rules
+here never do), the **desk view** (zoom and pan: zoomed out, the desk is
 bigger than the screen and surfaces can be parked outside the home area) and the **subject** (the
-item every panel marks).
+item every panel marks, and each item's **emphasis**: subject, related, faded or plain).
+
+**The boundary (2026-12-19).** What is meant is said in closed words, never in colours:
+``Desk.intent`` gives a surface's placement, area, attention, folds, family, font, density and
+motion; ``Desk.emphasis`` gives an item's emphasis. ``design`` (the presentation side) turns those
+words and the theme into colours, sizes and style sheets. Nothing in this module imports
+``design`` (an import contract), and no colour is spelt here (a test).
 
 Words (provisional): placement, tone, desk view, surface, section. Promoted from the whiteboard
 draft (2026-12-18).
@@ -37,8 +44,9 @@ AREAS = ("left", "centre", "right", "bottom")
 AREA_SIZES = {"left": 0.2, "right": 0.26, "bottom": 0.3}  # shares of the desk, as a start
 AREA_LEAST, AREA_MOST = 0.08, 0.7
 ATTENTION = ("low", "medium", "high")
-LOOK = {"density": ("comfortable", "compact"), "motion": ("on", "reduced"),
-        "scheme": ("dark", "medium", "light"), "tone": ("one", "attention")}  # fmt: skip
+LOOK = {"density": ("comfortable", "compact"), "motion": ("on", "reduced")}  # intent
+THEME = {"scheme": ("dark", "medium", "light"), "tone": ("one", "attention")}  # presentation's
+EMPHASIS = ("subject", "related", "faded", "plain")
 COVERED = 0.3  # more of a surface than this under the front floating one: low (a guess, to try)
 FONT_STEP, FONT_LEAST, FONT_MOST = 1.1, 0.4, 3.0
 ZOOM_STEP, ZOOM_LEAST, ZOOM_MOST = 1.15, 0.2, 2.0
@@ -109,14 +117,8 @@ class Desk:
     sizes: dict[str, float] = field(default_factory=lambda: dict(AREA_SIZES))
     guide: list[str] | None = None  # a guide's step: these surfaces high; None: no guide
     guide_active: list[str] = field(default_factory=list)  # in the guide's talk: medium
-    look: dict[str, str] = field(
-        default_factory=lambda: {
-            "density": "comfortable",
-            "motion": "on",
-            "scheme": "dark",
-            "tone": "attention",
-        }
-    )
+    look: dict[str, str] = field(default_factory=lambda: {"density": "comfortable", "motion": "on"})
+    theme: dict[str, str] = field(default_factory=lambda: {"scheme": "dark", "tone": "attention"})
     view: dict[str, float] = field(default_factory=lambda: dict(HOME_VIEW))
     subject: str = ""  # the item every panel marks; "" for none
 
@@ -259,6 +261,31 @@ class Desk:
         if self.covered(id) > COVERED and id != hovered:
             return "low"
         return "medium"
+
+    def intent(self, id: str, hovered: str = "") -> dict[str, Any]:
+        """What is meant for one surface, in closed words only (the hand-shake with the
+        presentation side): placement, area, attention, its sections' folds, family, font,
+        density and motion. No colour, scheme or tone: ``design`` adds those."""
+        s = self.surface(id)
+        return {
+            "placement": s.placement,
+            "area": s.area,
+            "attention": self.attention(id, hovered),
+            "folds": {x: self.sections[x].fold for x in s.sections()},
+            "family": s.family,
+            "font": self.font(id),
+            "density": self.look["density"],
+            "motion": self.look["motion"],
+        }
+
+    def emphasis(self, item: str, related: frozenset[str] | set[str] | tuple = ()) -> str:
+        """An item's emphasis: the subject, related to it, faded (there is a subject and the
+        item is neither) or plain (there is no subject)."""
+        if not self.subject:
+            return "plain"
+        if item == self.subject:
+            return "subject"
+        return "related" if item in related else "faded"
 
     # ---- ops ------------------------------------------------------------------------------------
     def apply(self, op: dict[str, Any]) -> None:
@@ -458,10 +485,10 @@ class Desk:
         self._look("motion", value)
 
     def op_scheme(self, value: str) -> None:
-        self._look("scheme", value)
+        self._theme("scheme", value)
 
     def op_tone(self, value: str) -> None:
-        self._look("tone", value)
+        self._theme("tone", value)
 
     def op_subject(self, item: str) -> None:
         """The item every panel marks as the subject ("" clears it)."""
@@ -518,6 +545,7 @@ class Desk:
             "prefs": dict(self.prefs),
             "sizes": dict(self.sizes),
             "look": dict(self.look),
+            "theme": dict(self.theme),
             "subject": self.subject,
             "view": dict(self.view),
         }
@@ -563,6 +591,11 @@ class Desk:
         for k, v in (data.get("look") or {}).items():
             if k in LOOK and v in LOOK[k]:
                 self.look[k] = v
+        # a layout kept before 2026-12-19 has scheme and tone in its look
+        theme = {**(data.get("look") or {}), **(data.get("theme") or {})}
+        for k, v in theme.items():
+            if k in THEME and v in THEME[k]:
+                self.theme[k] = v
         self.subject = str(data.get("subject") or "")
         v = data.get("view") or {}
         if all(isinstance(v.get(k), int | float) for k in ("zoom", "x", "y")):
@@ -610,6 +643,11 @@ class Desk:
             raise LayoutError(f"{key} is one of {', '.join(LOOK[key])}")
         self.look[key] = value
 
+    def _theme(self, key: str, value: str) -> None:
+        if value not in THEME[key]:
+            raise LayoutError(f"{key} is one of {', '.join(THEME[key])}")
+        self.theme[key] = value
+
     def _take(self, section: str, keep: Surface | None = None) -> None:
         s, c, r = self.where(section)
         del s.columns[c][r]
@@ -650,7 +688,7 @@ def _surface_json(s: Surface) -> dict[str, Any]:
 
 def state(desk: Desk, hovered: str = "") -> dict[str, Any]:
     """What a guide or an agent reads: each shown surface's placement, attention, rect (desk
-    fractions) and sections, the view, the look and the ops there are."""
+    fractions) and sections, the view, the look, the theme and the ops there are."""
     return {
         "surfaces": [
             {
@@ -670,6 +708,7 @@ def state(desk: Desk, hovered: str = "") -> dict[str, Any]:
         ],
         "view": dict(desk.view),
         "look": dict(desk.look),
+        "theme": dict(desk.theme),
         "guide": desk.guide,
         "ops": OPS,
     }
