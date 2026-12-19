@@ -328,14 +328,23 @@ class ScriptRun(Track):
 
         self._when_there(name, press)
 
-    def _when_there(self, name: str, then: Callable[[], None], looks: int = TRIES) -> None:
+    def _when_there(
+        self, name: str, then: Callable[[], None], looks: int = TRIES, revealed: bool = False
+    ) -> None:
         """``then()`` once ``name`` is on the screen: after a press the picture may still be moving.
-        Also when that takes too long: then the guide says what is wrong."""
-        t = self.guide.display.target(name) if name else None
+        What holds it, if hidden (a panel), is brought up first: the guide opens what it needs
+        (2026-12-19), which only changes what is shown. Also when that takes too long: then the
+        guide says what is wrong."""
+        display = self.guide.display
+        t = display.target(name) if name else None
         if not name or not looks or (t is not None and t.visible):
             then()
-        else:
-            self._soon(lambda: self._when_there(name, then, looks - 1))
+            return
+        if not revealed:
+            reveal = getattr(display, "reveal", None)
+            if reveal is not None and reveal(name):
+                looks = 2 * TRIES  # its motion takes a moment
+        self._soon(lambda: self._when_there(name, then, looks - 1, True))  # one reveal
 
     def _ask(self, step: ScriptStep) -> None:
         self.guide.talk.go_on_at(self._place)

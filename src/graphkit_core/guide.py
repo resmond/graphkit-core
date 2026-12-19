@@ -131,6 +131,7 @@ class Display(Protocol):
     def move_to(self, name: str, arrived: Callable[[], None]) -> None: ...  # glide, light up
     def halt(self) -> None: ...  # stop a movement where it is; ``arrived`` is not called
     def press(self, name: str) -> None: ...  # run the target's real action
+    def reveal(self, name: str) -> bool: ...  # bring up what holds it (a hidden panel); True: wait
     def callout(  # at the pointer's target, or (at None) on its own; ``answer(kind, value)``
         self,
         text: str,

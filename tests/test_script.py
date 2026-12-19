@@ -230,6 +230,28 @@ def test_a_step_that_cannot_be_shown_fails(window, guide):
     assert run.results["judge"].state == PASSED
 
 
+def test_a_hidden_panel_is_brought_up_by_the_guide(window, guide):
+    """The guide opens what holds a step's target (2026-12-19): only what is shown changes."""
+    asked = []
+
+    def reveal(name):
+        asked.append(name)
+        window.all[name] = Target(name, "Hidden", safe=True)  # the panel came up
+        return True
+
+    window.reveal = reveal
+    run = ScriptRun(
+        read_script(SCRIPT.replace('target = "lenses.show"', 'target = "lenses.hidden"', 1)),
+        guide,
+        StandIn(window, guide),
+    )
+    run.next()
+    window.wait(10 + TRIES)
+    assert asked == ["lenses.hidden"]
+    assert any(at == "lenses.hidden" for _text, at, *_ in window.said)  # pointed at, not failed
+    assert "panel closed" not in run.results["open"].why
+
+
 @pytest.mark.parametrize(
     ("old", "new", "says"),
     [
