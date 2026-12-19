@@ -13,6 +13,8 @@ from typing import Any
 from graphkit_core.mwidget.layout import Layout, effective
 
 STATES = ("label", "peek", "open", "expanded")
+# where a panel stands, beside its state of showing (D69; the desk's rules: ``mwidget.desk``)
+PLACEMENTS = ("docked", "floating", "shrunk")
 KEPT_STATES = ("label", "open")  # peek lasts while pointed at; expanded is left as open
 
 

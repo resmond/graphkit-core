@@ -1,0 +1,74 @@
+"""The desk's tools for agents (group ``layout``; D69): read where every panel stands, and change it
+with the same ops a person's hands make (``mwidget.desk``). A guide uses them to bring panels into
+view for an explanation: zoom out to show the whole, focus two panels, fit one, then put it back.
+None saves a file or runs code; every op shows at once in the person's window.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from graphkit_core.mwidget.desk import OPS, Desk, state
+from graphkit_core.tools import ToolSpec, grouped
+
+GROUP = "layout"
+
+
+def layout_tools(
+    desk: Callable[[], Desk],
+    apply: Callable[[dict[str, Any]], None],
+    hovered: Callable[[], str] = lambda: "",
+) -> list[ToolSpec]:
+    """``desk`` gives the window's desk; ``apply`` does one op in the window (so the window draws
+    it); ``hovered`` names the panel under the pointer (the attention rule spares it)."""
+
+    def read() -> dict[str, Any]:
+        return state(desk(), hovered())
+
+    def op(ops: list[dict[str, Any]]) -> dict[str, Any]:
+        done = 0
+        for one in ops:
+            apply(dict(one))
+            done += 1
+        return {"done": done, **state(desk(), hovered())}
+
+    return grouped(
+        GROUP,
+        [
+            ToolSpec(
+                "layout_state",
+                "Where every panel of the window stands: id, title, shown, placement (docked, "
+                "floating, shrunk), area, attention (low, medium, high), rect (fractions of the "
+                "desk), its sections (id, title, open or folded); the desk view (zoom, pan), the "
+                "look (density, motion, scheme, tone) and the ops there are.",
+                read,
+                effect="read",
+            ),
+            ToolSpec(
+                "layout_op",
+                "Change the window's layout with ops, in order, each a dict with 'op' and its "
+                "arguments, e.g. {op: 'show', surface: 'lenses'}, {op: 'float', surface: "
+                "'console'}, {op: 'shrink', surface: 'chat'}, {op: 'move', surface, x, y}, "
+                "{op: 'size', surface, w, h} (desk fractions), {op: 'fold', section}, "
+                "{op: 'tear', section}, {op: 'put', section, surface, beside: true}, "
+                "{op: 'home', section}, {op: 'guide_focus', surfaces: [...], active: [...]} "
+                "(focus high, active medium, the rest low), {op: 'guide_clear'}, {op: 'zoom', "
+                "value: 0.5}, {op: 'fit', surfaces: [...]}, {op: 'view'} (back to 100%), "
+                "{op: 'standard'}. Ops: " + ", ".join(OPS) + ". The person sees each change.",
+                op,
+                {
+                    "type": "object",
+                    "properties": {
+                        "ops": {
+                            "type": "array",
+                            "items": {"type": "object", "properties": {"op": {"type": "string"}}},
+                            "minItems": 1,
+                        }
+                    },
+                    "required": ["ops"],
+                },
+                effect="view",
+            ),
+        ],
+    )
