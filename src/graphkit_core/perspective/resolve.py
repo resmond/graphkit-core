@@ -78,6 +78,7 @@ class NodeLook:
     rule: str | None = None  # the composite rule that made the node
     entry: str = "facing"  # the side where lines come in: facing, top, left, right, bottom
     exit: str = "facing"  # the side where lines leave
+    rich: bool = False  # drawn as a rich node (D67): set by rules; the cursor's by default
 
 
 @dataclass(frozen=True)
