@@ -21,6 +21,8 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     change_colours = "standard"       # of a proposed change: or "colour-blind" (D45)
     play_pen = false                  # only trying things out: a sign, and a tag on every verdict
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
+    arrangements_space = true         # a layered graph may be shown as planes in space (D70);
+                                      # false: flat and melded views only
 
     rule_folders = ["~/prompts"]      # where else the rules of a model job's claims are looked
                                       # for, after the results themselves (D44); by hand
@@ -117,6 +119,7 @@ class Settings:
     make_room_movement: bool = True  # and are seen moving
     change_colours: str = STANDARD  # of removed and added lines (D45)
     play_pen: bool = False  # only trying things out: what is written says so (D45)
+    arrangements_space: bool = True  # layered graphs as planes in space may be offered (D70)
     panel_text: int = 140  # the panels' text size, percent of the desktop's font
     speech_rate: int = 0  # the pace of Speaking until the person moves its slider (D40, D42)
     voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
@@ -171,6 +174,7 @@ class Settings:
                 "make_room_movement",
                 "change_colours",
                 "play_pen",
+                "arrangements_space",
                 "panel_text",
                 "speech_rate",
                 "voices",
@@ -210,6 +214,7 @@ class Settings:
             "play_pen": data.get("play_pen", False),
             "make_room": data.get("make_room", False),
             "make_room_movement": data.get("make_room_movement", True),
+            "arrangements_space": data.get("arrangements_space", True),
         }
         for name, value in room.items():
             if not isinstance(value, bool):
@@ -301,6 +306,8 @@ class Settings:
             data["change_colours"] = self.change_colours
         if self.play_pen:
             data["play_pen"] = True
+        if not self.arrangements_space:
+            data["arrangements_space"] = False
         if self.voice_order is not None:
             data["voice_order"] = list(self.voice_order)
         if self.recordings_mb != 500:
