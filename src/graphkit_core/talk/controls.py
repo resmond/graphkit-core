@@ -57,6 +57,14 @@ from graphkit_core.talk.triggers import Triggers
 OFF, ON, ONCE = CHOICES = ("off", "on", "once")
 IDLE, TALKING, HEARING, WORKING = ACTIVITIES = ("idle", "talking", "hearing", "working")
 SPEAKING, LISTENING, SELECTING = ROWS = ("speaking", "listening", "selecting")
+
+
+def speaks_at_start(extra: Mapping[str, Any]) -> bool:
+    """The hand-written setting ``speak_at_start`` (from ``Settings.extra``): Speaking is on at
+    every start unless it is ``false``, which keeps the last run's choice instead."""
+    return extra.get("speak_at_start", True) is not False
+
+
 SUMMARY, ALL = DETAILS = ("summary", "all")
 MORE, STOP_READING = "more", "stop"
 NO_RECOGNISER = "no recogniser yet"
@@ -400,8 +408,9 @@ class Talk:
             "triggers": self.triggers.remembered(),
         }
 
-    def restore(self, kept: Mapping[str, Any]) -> None:
-        """What is not usable is left as it is."""
+    def restore(self, kept: Mapping[str, Any], speak_at_start: bool = False) -> None:
+        """What is not usable is left as it is. With ``speak_at_start`` Speaking starts on
+        whatever was kept (see ``speaks_at_start``); without it, as it was left."""
         pace = kept.get("pace")
         if isinstance(pace, int | float) and not isinstance(pace, bool):
             self.set_pace(pace)
@@ -411,7 +420,7 @@ class Talk:
         if isinstance(kept.get("voice"), str):
             self.speaker.picked = kept["voice"]
         self.triggers.restore(kept.get("triggers"))
-        if kept.get(SPEAKING) == ON:
+        if speak_at_start or kept.get(SPEAKING) == ON:
             self.choose(SPEAKING, ON)
 
     # ---- the rest of a callout -----------------------------------------------------------------

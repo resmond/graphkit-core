@@ -23,6 +23,8 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     properties_opacity = 1.0          # the card's opacity, 0.2 to 1.0
     arrangements_space = true         # a layered graph may be shown as planes in space (D70);
                                       # false: flat and melded views only
+    speak_at_start = true             # Speaking is on at every start (it still needs a voice
+                                      # that is ready); false: as the last run left it; by hand
 
     rule_folders = ["~/prompts"]      # where else the rules of a model job's claims are looked
                                       # for, after the results themselves (D44); by hand
@@ -51,7 +53,8 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
 
 A key this version does not know changes nothing, and is kept when the file is written again
 (``Settings.extra``), so a newer and an older version can share the file. ``voices``,
-``voice_order``, ``recordings_mb``, ``rule_folders`` and ``hearing`` are written by hand.
+``voice_order``, ``recordings_mb``, ``rule_folders``, ``hearing`` and ``speak_at_start`` are written
+by hand.
 
 The hand-written ``sources.toml`` may list ``[llm.<name>]`` tables too; a name may be in only one
 of the two files.

@@ -45,6 +45,7 @@ from graphkit_core.talk.controls import (
     Recogniser,
     Row,
     Talk,
+    speaks_at_start,
 )
 from graphkit_core.talk.hearing import Hearing, HearingConfig
 from graphkit_core.talk.log import Preferences, SpokenLog
@@ -107,4 +108,5 @@ __all__ = [
     "read_order",
     "read_voices",
     "speakable",
+    "speaks_at_start",
 ]

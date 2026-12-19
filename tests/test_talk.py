@@ -273,6 +273,25 @@ def test_only_speaking_is_remembered(talk):
     assert talk.remembered()[SPEAKING] == OFF
 
 
+def test_speaking_starts_on_at_every_start_unless_the_setting_says_false():
+    from graphkit_core.talk.controls import speaks_at_start
+
+    assert speaks_at_start({}) and speaks_at_start({"speak_at_start": True})
+    assert not speaks_at_start({"speak_at_start": False})
+    fresh = Talk(FakeVoice())
+    fresh.restore({}, speak_at_start=speaks_at_start({}))
+    assert fresh.row(SPEAKING).choice == ON
+    left_off = Talk(FakeVoice())
+    left_off.restore({SPEAKING: OFF}, speak_at_start=True)
+    assert left_off.row(SPEAKING).choice == ON
+    as_left = Talk(FakeVoice())
+    as_left.restore({}, speak_at_start=speaks_at_start({"speak_at_start": False}))
+    assert as_left.row(SPEAKING).choice == OFF
+    remembered = Talk(FakeVoice())
+    remembered.restore({SPEAKING: ON}, speak_at_start=False)
+    assert remembered.row(SPEAKING).choice == ON
+
+
 def test_watchers_hear_of_each_change_and_unknown_choices_are_refused(talk):
     seen = []
     talk.watch(lambda: seen.append(1))
