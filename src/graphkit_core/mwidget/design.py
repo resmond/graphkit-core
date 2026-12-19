@@ -137,7 +137,7 @@ def shadow(level: int, scheme: str = "dark") -> tuple[int, int, int]:
 def chrome_qss(scheme: str = "dark", density: str = "comfortable", base_px: int = 13) -> str:
     """A panel's own chrome: frame, title bar, section headers, grips, drop marks."""
     c = COLOURS[scheme_of(scheme)]
-    s0, s1 = space(0, density), space(1, density)
+    s0 = space(0, density)
     r, rs = RADIUS, RADIUS_SMALL
     return f"""
 QFrame#mpanel {{ background: {c["surface"]}; color: {c["text"]};
@@ -158,7 +158,7 @@ QToolButton#mpanel-button:hover {{ background: {c["hover"]}; }}
 QToolButton#mpanel-button:pressed {{ background: {c["pressed"]}; }}
 QToolButton#mpanel-button:focus {{ border: 1px solid {c["accent"]}; }}
 QToolButton#mpanel-more {{ background: transparent; color: {c["accent-text"]};
-  border: 1px solid {c["border-strong"]}; padding: 0 {s1}px; border-radius: {rs}px; }}
+  border: 1px solid {c["border-strong"]}; padding: 0 {s0}px; border-radius: {rs}px; }}
 QToolButton#mpanel-more:hover {{ background: {c["hover"]}; }}
 QFrame#mpanel-section {{ background: transparent; border: none; }}
 QWidget#mpanel-header {{ background: {c["surface-raised"]}; border-radius: {rs}px; }}
