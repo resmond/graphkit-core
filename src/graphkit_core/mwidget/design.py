@@ -144,9 +144,30 @@ def shadow(level: int, scheme: str = "dark") -> tuple[int, int, int]:
     return blur, dy, alpha if scheme_of(scheme) == "dark" else alpha // 2
 
 
-def chrome_qss(scheme: str = "dark", density: str = "comfortable", base_px: int = 13) -> str:
-    """A panel's own chrome: frame, title bar, section headers, grips, drop marks."""
+BAR_TINT = 0.22  # how much of the panel's family accent (else the scheme's accent) its bar takes
+
+
+def mix(a: str, b: str, t: float) -> str:
+    """``a`` with ``t`` of ``b`` mixed in (#rrggbb)."""
+    pa = [int(a[i : i + 2], 16) for i in (1, 3, 5)]
+    pb = [int(b[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(pa, pb, strict=True))
+
+
+def bar_colour(scheme: str, family_accent: str = "") -> str:
+    """A panel bar's colour: the raised surface tinted with its family's accent, or with the
+    scheme's accent for a panel of no family - never plain grey (owner, 2026-12-19)."""
     c = COLOURS[scheme_of(scheme)]
+    return mix(c["surface-raised"], family_accent or c["accent"], BAR_TINT)
+
+
+def chrome_qss(
+    scheme: str = "dark", density: str = "comfortable", base_px: int = 13, bar: str = ""
+) -> str:
+    """A panel's own chrome: frame, title bar (tinted, a line across its bottom), section
+    headers, grips, drop marks. ``bar``: the bar's colour (default ``bar_colour(scheme)``)."""
+    c = COLOURS[scheme_of(scheme)]
+    bar = bar or bar_colour(scheme)
     s0 = space(0, density)
     r, rs = RADIUS, RADIUS_SMALL
     return f"""
@@ -155,8 +176,8 @@ QFrame#mpanel {{ background: {c["surface"]}; color: {c["text"]};
 QFrame#mpanel[placement="floating"], QFrame#mpanel[placement="shrunk"] {{
   border: 1px solid {c["border-strong"]}; }}
 QFrame#mpanel[attention="high"] {{ border: 2px solid {c["accent"]}; }}
-QWidget#mpanel-bar {{ background: {c["surface-raised"]}; border-top-left-radius: {r}px;
-  border-top-right-radius: {r}px; }}
+QWidget#mpanel-bar {{ background: {bar}; border-top-left-radius: {r}px;
+  border-top-right-radius: {r}px; border-bottom: 1px solid {c["border-strong"]}; }}
 QLabel#mpanel-title {{ font-weight: bold; color: {c["title"]}; background: transparent;
   font-size: {px(base_px, "title")}px; }}
 QFrame#mpanel[attention="low"] QLabel#mpanel-title {{ color: {c["text-dim"]};

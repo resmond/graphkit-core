@@ -251,3 +251,13 @@ def test_no_colour_is_spelt_on_the_intent_side():
     for name in ("desk.py", "layout.py", "state.py", "spec.py", "tools.py", "unfolding.py"):
         text = (here / name).read_text()
         assert not re.search(r"#[0-9a-fA-F]{6}\b|rgba?\(", text), name
+
+
+def test_a_panel_bar_is_tinted_never_plain_grey_and_has_a_line_across():
+    """Owner, 2026-12-19: the bar's colour outside the grey spectrum, a line at its bottom."""
+    for s in D.SCHEMES:
+        for accent in ("", "#4caf50"):
+            hexa = D.bar_colour(s, accent)
+            r, g, b = (int(hexa[i : i + 2], 16) for i in (1, 3, 5))
+            assert max(r, g, b) - min(r, g, b) >= 6, (s, accent, hexa)
+        assert "border-bottom: 1px solid" in D.chrome_qss(s)
