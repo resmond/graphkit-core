@@ -192,3 +192,16 @@ def test_tools_read_and_change_the_desk():
     st = state(d)
     assert {"surfaces", "view", "look", "ops"} <= set(st) and "zoom" in st["ops"]
     assert Rect(0, 0, 1, 1).overlap(Rect(0.5, 0, 1, 1)) == pytest.approx(0.5)
+
+
+def test_a_surface_whose_only_section_is_away_hides_until_it_comes_home():
+    d = Desk()
+    d.register("graph", "Graph")
+    d.register("cypher", "Cypher", area="bottom")
+    d.register("console", "Console", area="bottom")
+    d.apply({"op": "put", "section": "console", "surface": "cypher", "column": 1, "beside": True})
+    assert not d.surface("console").shown and "console" not in d.docked()
+    assert d.surface("cypher").columns == [["cypher"], ["console"]]
+    assert d.docked()["cypher"].w == 1.0  # the bottom row is the cypher panel's alone
+    d.apply({"op": "home", "section": "console"})
+    assert d.surface("console").shown and d.surface("console").columns == [["console"]]

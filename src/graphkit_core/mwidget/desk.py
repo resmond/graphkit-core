@@ -384,11 +384,14 @@ class Desk:
             col = cols[max(0, min(int(column), len(cols) - 1))]
             col.insert(len(col) if row is None else max(0, min(int(row), len(col))), section)
         self.sections[section].fold = "open"  # moved to be seen
+        target.shown = True
         self._tidy()
 
     def op_home(self, section: str) -> None:
         sec = self._section(section)
         home = self.surface(sec.home)
+        if not home.sections():  # it was hidden for want of sections: it shows again
+            home.shown = True
         self._take(section, keep=home)
         for c, std in enumerate(home.standard):
             if section in std:
@@ -613,10 +616,14 @@ class Desk:
         self._tidy(keep)
 
     def _tidy(self, keep: Surface | None = None) -> None:
+        """A made surface left empty goes; a registered one is hidden (its sections are all
+        away) until one comes home."""
         for s in list(self.surfaces):
             s.columns = [c for c in s.columns if c]
             if s.made and not s.columns and s is not keep:
                 self.surfaces.remove(s)
+            elif not s.made and not s.columns and s is not keep:
+                s.shown = False
 
     def _to_front(self, s: Surface) -> None:
         self.surfaces.remove(s)
