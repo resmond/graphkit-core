@@ -9,10 +9,8 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Protocol
 
-from pygments.lexers import get_lexer_by_name
-from pygments.styles import get_style_by_name
-from pygments.token import STANDARD_TYPES
-from pygments.token import Token as _Token
+from graphkit_core.syntax_lib import AVAILABLE, STANDARD_TYPES, get_lexer_by_name, get_style_by_name
+from graphkit_core.syntax_lib import Token as _Token
 
 STYLE = "monokai"  # a dark style: the view's background is dark
 
@@ -46,10 +44,17 @@ def _short(ttype) -> str:
     return STANDARD_TYPES[ttype]
 
 
+class _Plain:
+    """No colouring library: every text is one plain run."""
+
+    def tokens(self, text: str) -> list[Token]:
+        return []
+
+
 @cache
 def highlighter(language: str = "python") -> Highlighter:
-    """The token source for ``language``."""
-    return _Pygments(language)
+    """The token source for ``language`` (plain without Pygments)."""
+    return _Pygments(language) if AVAILABLE else _Plain()
 
 
 @cache

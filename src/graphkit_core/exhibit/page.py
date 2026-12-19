@@ -24,13 +24,9 @@ from dataclasses import dataclass
 from functools import cache, lru_cache
 from urllib.parse import quote, unquote
 
-from pygments.lexers import get_lexer_by_name
-from pygments.styles import get_style_by_name
-from pygments.token import Token
-from pygments.util import ClassNotFound
-
 from graphkit_core.exhibit.model import DOUBT, EVIDENCE, FOCUS, Exhibit
 from graphkit_core.node_text import language_of
+from graphkit_core.syntax_lib import ClassNotFound, Token, get_lexer_by_name, get_style_by_name
 
 MARGIN = 4  # characters left of the line numbers: the pointer's
 GAP = 2  # characters between the number and the code

@@ -17,8 +17,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
-from pygments.token import Token
-
 from graphkit_core.exhibit.change import (
     ADDED,
     NEW,
@@ -41,6 +39,7 @@ from graphkit_core.exhibit.page import (
     syntax,
     visible,
 )
+from graphkit_core.syntax_lib import Token
 
 STANDARD, COLOUR_BLIND = "standard", "colour-blind"
 SETS = (STANDARD, COLOUR_BLIND)
