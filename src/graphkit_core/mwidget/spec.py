@@ -82,6 +82,7 @@ class Spec:
     summary: tuple[str, ...] = ()  # the items a card's label shows
     path: Path | None = field(default=None, compare=False)
     direction: str = "row"
+    tears: bool = True  # an unfolding card's title pulled far enough tears it free (D68)
 
     def __post_init__(self) -> None:
         if self.shape not in SHAPES:
@@ -164,7 +165,7 @@ def _item(raw: dict[str, Any], where: str) -> Item:
 
 
 def load_spec(path: str | Path) -> Spec:
-    """Read one spec (YAML: id, title, shape, place, direction, items, summary)."""
+    """Read one spec (YAML: id, title, shape, place, direction, items, summary, tears)."""
     path = Path(path)
     try:
         raw = yaml.safe_load(path.read_text())
@@ -183,6 +184,7 @@ def load_spec(path: str | Path) -> Spec:
             summary=tuple(str(k) for k in raw.get("summary") or ()),
             path=path,
             direction=str(raw.get("direction", "row")),
+            tears=bool(raw.get("tears", True)),
         )
     except SpecError as exc:
         raise SpecError(f"{path}: {exc}") from None

@@ -149,6 +149,47 @@ def test_a_cards_own_presentation_is_kept(tmp_path):
     assert U.Unfolded.read(store, OPTIONS).corner == "top-right"
 
 
+TALK_YAML = (
+    "id: talk-panel\ntitle: Talk panel\nshape: card\nplace: bottom-right\ntears: false\n"
+    "items:\n"
+    "  - {key: speaking, kind: part, look: line}\n"
+    "  - {key: voice, kind: part, level: 3}\n"
+    "  - {key: listening, kind: part, look: line}\n"
+    "  - {key: trigger, kind: part, level: 3}\n"
+    "  - {key: selecting, kind: part, look: line}\n"
+    "  - {key: pin, kind: part, level: 3}\n"
+)
+
+
+def test_speak_and_listen_unfolds_from_its_lines(tmp_path):
+    """Speak & Listen (the talk panel): a low level of folded lines, the rows open, then Voice,
+    the trigger word and Pin; it does not tear (it is home)."""
+    p = tmp_path / "talk-panel.yaml"
+    p.write_text(TALK_YAML)
+    spec = load_spec(p)
+    assert spec.tears is False and load_spec_default_tears(tmp_path)
+    assert (U.bottom_level(spec), U.top_level(spec)) == (U.LOW_LEVEL, U.NEXT_LEVEL)
+    assert U.bottom_level(TUNING_SPEC) == U.OPEN_LEVEL  # no lines: as before
+    drawn = {lv: {i.key: U.drawn_as(i, lv) for i in spec.items} for lv in (1, 2, 3)}
+    assert drawn[1] == dict.fromkeys(
+        ("speaking", "listening", "selecting"), "folded"
+    ) | dict.fromkeys(("voice", "trigger", "pin"), "")
+    assert drawn[2]["speaking"] == "open" and drawn[2]["voice"] == ""
+    assert set(drawn[3].values()) == {"open"}
+    assert [U.clamp_level(spec, n) for n in (0, 1, 2, 3, 4)] == [1, 1, 2, 3, 3]
+    assert U.clamp_level(TUNING_SPEC, 1) == U.OPEN_LEVEL
+    store = Store(tmp_path / "m.json")
+    U.Unfolded(1.2, "", 1).keep(store, spec.id)
+    assert U.Unfolded.read(store, spec.id, U.bottom_level(spec)).level == 1
+    assert U.Unfolded.read(store, spec.id).level == U.OPEN_LEVEL  # a card with no low level
+
+
+def load_spec_default_tears(tmp_path) -> bool:
+    p = tmp_path / "plain.yaml"
+    p.write_text("id: plain\ntitle: Plain\n")
+    return load_spec(p).tears
+
+
 # ---- the moves (graphslice.py) and the one timing model ---------------------------------------
 
 

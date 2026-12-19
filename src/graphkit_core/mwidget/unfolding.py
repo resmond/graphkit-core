@@ -7,6 +7,11 @@ is **open** (2) as before; an item with ``level`` 3 shows only at its **next lev
 from a button in the card (Tuning's fine tuning). Each option is an item of the card's spec,
 defined once, and kept as the person's MWidget value.
 
+A card with **lines** (items with the ``line`` look: Speak & Listen's Speaking, Listening and
+Selecting) has a **low level** (1) below open: each line folded to one line, its name and what it
+is doing, the rest left out (``drawn_as``, ``bottom_level``). A spec with ``tears: false`` grows
+and shrinks by its grip but never tears free (Speak & Listen: it is home).
+
 - ``widget_for``: how an item is drawn, the same in every host (the owner, 2026-12-18): what can
   be seen draws notice to what a newcomer did not know was there, so a choice of a few is radio
   buttons, not a drop-down;
@@ -32,7 +37,8 @@ from typing import Any
 from graphkit_core.mwidget.spec import Item, Spec
 from graphkit_core.mwidget.state import Store
 
-OPEN_LEVEL, NEXT_LEVEL = 2, 3
+LOW_LEVEL, OPEN_LEVEL, NEXT_LEVEL = 1, 2, 3
+LINE = "line"  # an item's look: a line that folds to its state below its level
 RADIO_MAX = 4  # more choices than this: a drop-down
 SEGMENTS = ("off", "on", "once")  # D40's rows: three joined buttons
 CORNERS = ("top-left", "top-right", "bottom-right", "bottom-left")
@@ -148,8 +154,26 @@ def top_level(spec: Spec) -> int:
     return NEXT_LEVEL if any(i.level >= NEXT_LEVEL for i in spec.items) else OPEN_LEVEL
 
 
+def bottom_level(spec: Spec) -> int:
+    """A card's lowest open level: the low level if it has lines, else open."""
+    return LOW_LEVEL if any(i.look == LINE for i in spec.items) else OPEN_LEVEL
+
+
 def shown_at(items: Sequence[Item], level: int) -> list[Item]:
     return [i for i in items if i.level <= level]
+
+
+def drawn_as(item: Item, level: int) -> str:
+    """How an item is drawn at a card's level: "open" from its level on, "folded" (one line, its
+    state) below it if it is a line, else "" (left out)."""
+    if item.level <= level:
+        return "open"
+    return "folded" if item.look == LINE else ""
+
+
+def clamp_level(spec: Spec, level: int) -> int:
+    """A level the card has: between its lowest open level and its top."""
+    return max(bottom_level(spec), min(level, top_level(spec)))
 
 
 # ---- the title is a grip --------------------------------------------------------------------
@@ -209,17 +233,19 @@ ZOOM_KEY, CORNER_KEY, LEVEL_KEY = "card.zoom", "card.corner", "card.level"
 class Unfolded:
     zoom: float = ZOOM
     corner: str = ""  # "": its spec's place
-    level: int = OPEN_LEVEL  # when open: 2, or its next level 3
+    level: int = OPEN_LEVEL  # when open: 2, its next level 3, or the low level 1 (lines)
 
     @classmethod
-    def read(cls, store: Store, mwidget: str) -> Unfolded:
+    def read(cls, store: Store, mwidget: str, lowest: int = OPEN_LEVEL) -> Unfolded:
+        """As kept; ``lowest``: the card's lowest open level (``bottom_level``)."""
         z = store.value(mwidget, ZOOM_KEY)
         c = store.value(mwidget, CORNER_KEY)
         lv = store.value(mwidget, LEVEL_KEY)
+        levels = range(lowest, NEXT_LEVEL + 1)
         return cls(
             max(ZOOM_MIN, min(ZOOM_MAX, float(z))) if isinstance(z, int | float) else ZOOM,
             c if c in CORNERS else "",
-            NEXT_LEVEL if lv == NEXT_LEVEL else OPEN_LEVEL,
+            lv if isinstance(lv, int) and not isinstance(lv, bool) and lv in levels else OPEN_LEVEL,
         )
 
     def keep(self, store: Store, mwidget: str) -> None:
