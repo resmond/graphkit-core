@@ -17,6 +17,11 @@ Three layers decide its layout, each over the one below (the owner's design, 202
 
 A person with publishing authority may **publish** their changes into the presentation rules.
 Items can be moved from one MWidget to another (a bar's action into another bar).
+
+**MPanels** (D69): MWidgets shown as panels on a **desk**, each with a **placement** beside its
+state (docked in an area, floating, shrunk), sections that fold, tear out and travel, attention,
+tones, and the desk view (zoom and pan): ``mwidget.desk``; their design values and style sheets:
+``mwidget.design``.
 """
 
 from graphkit_core.mwidget.authority import Roles, allows, load_roles, roles_path
@@ -30,6 +35,7 @@ from graphkit_core.mwidget.card import (
     kept_state,
     pinned_by,
 )
+from graphkit_core.mwidget.desk import OPS, Desk, LayoutError, Rect, Section, Surface
 from graphkit_core.mwidget.layout import Layout, arranged, effective, move_item
 from graphkit_core.mwidget.spec import (
     DIRECTIONS,
@@ -42,7 +48,14 @@ from graphkit_core.mwidget.spec import (
     load_spec,
     load_specs,
 )
-from graphkit_core.mwidget.state import KEPT_STATES, STATES, Defaults, State, Store
+from graphkit_core.mwidget.state import (
+    KEPT_STATES,
+    PLACEMENTS,
+    STATES,
+    Defaults,
+    State,
+    Store,
+)
 
 __all__ = [
     "CARD",
@@ -54,6 +67,13 @@ __all__ = [
     "kept_state",
     "pinned_by",
     "KEPT_STATES",
+    "OPS",
+    "PLACEMENTS",
+    "Desk",
+    "LayoutError",
+    "Rect",
+    "Section",
+    "Surface",
     "DIRECTIONS",
     "HOLDS",
     "KINDS",

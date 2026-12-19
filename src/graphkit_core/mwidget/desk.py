@@ -1,0 +1,675 @@
+"""MPanels: MWidgets placed on a desk (no Qt; qt-graphkit D69).
+
+A **desk** is the window's working area. Each **surface** on it is an MWidget shown as a panel,
+with a **placement** beside its state of showing (``mwidget.state``): *docked* (in its area of
+the window: left, centre, right or bottom, sharing it with the others shown there), *floating*
+(over the desk, where it was put) or *shrunk* (floating, smaller, held at an anchor). A surface
+holds **sections** in columns; a section folds (accordion), is torn out into a surface of its
+own, is put beside or below another surface's sections and goes home again. A section shows the
+same data wherever it stands (its ``context``).
+
+Everything is in fractions of the desk, so a layout survives a resize, and every change is an
+**op** (a dict) applied by ``Desk.apply`` and logged: what a person does by hand, what a guide
+does and what a script does later are the same ops, and the log replays.
+
+Also here, because every panel shares them: **attention** in three layers (the person's choice,
+else a guide's step, else the rule: mostly covered by the front floating surface is low), the
+desk's **look** (density, motion, scheme, and tone: whether each surface wears the scheme its
+attention names, ``design.TONES``), the **desk view** (zoom and pan: zoomed out, the desk is
+bigger than the screen and surfaces can be parked outside the home area) and the **subject** (the
+item every panel marks).
+
+Words (provisional): placement, tone, desk view, surface, section. Promoted from the whiteboard
+draft (2026-12-18).
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from graphkit_core.mwidget.layout import Layout
+
+PLACEMENTS = ("docked", "floating", "shrunk")
+FOLDS = ("open", "folded")
+ANCHORS = ("top-left", "top-centre", "top-right", "bottom-left", "bottom-right")
+AREAS = ("left", "centre", "right", "bottom")
+AREA_SIZES = {"left": 0.2, "right": 0.26, "bottom": 0.3}  # shares of the desk, as a start
+AREA_LEAST, AREA_MOST = 0.08, 0.7
+ATTENTION = ("low", "medium", "high")
+LOOK = {"density": ("comfortable", "compact"), "motion": ("on", "reduced"),
+        "scheme": ("dark", "medium", "light"), "tone": ("one", "attention")}  # fmt: skip
+COVERED = 0.3  # more of a surface than this under the front floating one: low (a guess, to try)
+FONT_STEP, FONT_LEAST, FONT_MOST = 1.1, 0.4, 3.0
+ZOOM_STEP, ZOOM_LEAST, ZOOM_MOST = 1.15, 0.2, 2.0
+HOME_VIEW = {"zoom": 1.0, "x": 0.0, "y": 0.0}
+
+
+class LayoutError(ValueError):
+    """An op that cannot be done (an unknown surface, a value out of range)."""
+
+
+@dataclass
+class Rect:
+    x: float
+    y: float
+    w: float
+    h: float
+
+    def at(self, x: float, y: float) -> Rect:
+        return Rect(x, y, self.w, self.h)
+
+    def overlap(self, other: Rect) -> float:
+        """The share of this rect's area that ``other`` covers."""
+        w = max(0.0, min(self.x + self.w, other.x + other.w) - max(self.x, other.x))
+        h = max(0.0, min(self.y + self.h, other.y + other.h) - max(self.y, other.y))
+        return (w * h) / (self.w * self.h) if self.w * self.h else 0.0
+
+
+@dataclass
+class Section:
+    id: str
+    title: str
+    home: str  # the surface it was registered in
+    fold: str = "open"
+    context: str = ""  # the data it shows, the same wherever it goes
+    weight: int = 1  # its share of a column's height when open, against the other open ones
+
+
+@dataclass
+class Surface:
+    id: str
+    title: str
+    area: str = "centre"  # where it docks
+    columns: list[list[str]] = field(default_factory=list)
+    standard: list[list[str]] = field(default_factory=list)  # its columns as registered
+    placement: str = "docked"
+    rect: Rect | None = None  # where it floats, full size; None: not placed yet
+    shrink: tuple[float, float] = (0.8, 0.75)
+    anchor: str = "top-left"  # what a shrunk surface holds on to
+    float_at: tuple[str, float, float] | None = None  # first float: (anchor, w, h) in the centre
+    made: bool = False  # made by tearing a section out: goes away when empty
+    options: dict[str, Any] = field(default_factory=dict)  # the person's, e.g. {"font": 1.2}
+    family: str = ""  # which kind of panel: its accent strip (design.FAMILY)
+    attention: str = "auto"  # the person's layer: auto, or low / medium / high
+    shown: bool = True
+    standard_shown: bool = True
+
+    def sections(self) -> list[str]:
+        return [s for col in self.columns for s in col]
+
+
+@dataclass
+class Desk:
+    surfaces: list[Surface] = field(default_factory=list)  # z-order: later is in front
+    sections: dict[str, Section] = field(default_factory=dict)
+    log: list[dict[str, Any]] = field(default_factory=list)
+    order: list[str] = field(default_factory=list)  # registration order: the standard z-order
+    prefs: dict[str, Any] = field(default_factory=dict)  # "<section>.<key>": travel with it
+    sizes: dict[str, float] = field(default_factory=lambda: dict(AREA_SIZES))
+    guide: list[str] | None = None  # a guide's step: these surfaces high; None: no guide
+    guide_active: list[str] = field(default_factory=list)  # in the guide's talk: medium
+    look: dict[str, str] = field(
+        default_factory=lambda: {
+            "density": "comfortable",
+            "motion": "on",
+            "scheme": "dark",
+            "tone": "attention",
+        }
+    )
+    view: dict[str, float] = field(default_factory=lambda: dict(HOME_VIEW))
+    subject: str = ""  # the item every panel marks; "" for none
+
+    # ---- registering (not ops: the window's own shape) ----------------------------------------
+    def register(
+        self,
+        id: str,
+        title: str,
+        columns: list[list[tuple]] | None = None,
+        *,
+        area: str = "centre",
+        shown: bool = True,
+        shrink: tuple[float, float] = (0.8, 0.75),
+        anchor: str = "top-left",
+        float_at: tuple[str, float, float] | None = None,
+        context: str = "",
+        family: str = "",
+    ) -> Surface:
+        """A surface and its sections: ``columns`` are lists of (section id, title) or (id,
+        title, weight); without them the surface holds one section of its own id."""
+        if area not in AREAS:
+            raise LayoutError(f"area is one of {', '.join(AREAS)}")
+        columns = columns or [[(id, title)]]
+        cols = [[x[0] for x in col] for col in columns]
+        s = Surface(id, title, area, [list(c) for c in cols], [list(c) for c in cols],
+                    shrink=tuple(shrink), anchor=anchor, float_at=float_at, family=family,
+                    shown=shown, standard_shown=shown)  # fmt: skip
+        self.surfaces.append(s)
+        self.order.append(id)
+        for col in columns:
+            for x in col:
+                w = x[2] if len(x) > 2 else 1
+                self.sections[x[0]] = Section(x[0], x[1], id, context=context, weight=w)
+        return s
+
+    # ---- reading --------------------------------------------------------------------------------
+    def surface(self, id: str) -> Surface:
+        for s in self.surfaces:
+            if s.id == id:
+                return s
+        raise LayoutError(f"no surface {id!r}")
+
+    def where(self, sec: str) -> tuple[Surface, int, int]:
+        for s in self.surfaces:
+            for c, col in enumerate(s.columns):
+                if sec in col:
+                    return s, c, col.index(sec)
+        raise LayoutError(f"section {sec!r} is nowhere")
+
+    def away(self, sec: str) -> bool:
+        return self.where(sec)[0].id != self.sections[sec].home
+
+    def docked(self) -> dict[str, Rect]:
+        """Where each shown docked surface stands: the bottom area across the whole desk, the
+        left and right areas above it, the centre between; surfaces in one area share it (side
+        areas one above the other, the bottom side by side, evenly)."""
+        by: dict[str, list[Surface]] = {a: [] for a in AREAS}
+        for s in sorted(self.surfaces, key=lambda s: self._registered(s.id)):
+            if s.shown and s.placement == "docked":
+                by[s.area].append(s)
+        bottom = self.sizes["bottom"] if by["bottom"] else 0.0
+        left = self.sizes["left"] if by["left"] else 0.0
+        right = self.sizes["right"] if by["right"] else 0.0
+        top_h = 1.0 - bottom
+        boxes = {
+            "left": Rect(0.0, 0.0, left, top_h),
+            "right": Rect(1.0 - right, 0.0, right, top_h),
+            "centre": Rect(left, 0.0, 1.0 - left - right, top_h),
+            "bottom": Rect(0.0, top_h, 1.0, bottom),
+        }
+        out: dict[str, Rect] = {}
+        for area, items in by.items():
+            box = boxes[area]
+            n = len(items)
+            for k, s in enumerate(items):
+                if area in ("left", "right"):
+                    out[s.id] = Rect(box.x, box.y + box.h * k / n, box.w, box.h / n)
+                else:
+                    out[s.id] = Rect(box.x + box.w * k / n, box.y, box.w / n, box.h)
+        return out
+
+    def centre(self) -> Rect:
+        """The centre area as it is now (where a surface floats first)."""
+        left = self.sizes["left"] if any(self._docked_in("left")) else 0.0
+        right = self.sizes["right"] if any(self._docked_in("right")) else 0.0
+        bottom = self.sizes["bottom"] if any(self._docked_in("bottom")) else 0.0
+        return Rect(left, 0.0, 1.0 - left - right, 1.0 - bottom)
+
+    def home_rect(self, id: str) -> Rect:
+        """Where the surface stands docked now (its area's share; if it is not docked or not
+        shown, where it would stand if it were)."""
+        s = self.surface(id)
+        d = self.docked()
+        if id in d:
+            return d[id]
+        was, shown = s.placement, s.shown
+        s.placement, s.shown = "docked", True
+        try:
+            return self.docked()[id]
+        finally:
+            s.placement, s.shown = was, shown
+
+    def rect(self, id: str) -> Rect:
+        """Where the surface is drawn now, in fractions of the desk."""
+        s = self.surface(id)
+        if s.placement == "docked":
+            return self.home_rect(id)
+        full = s.rect or self._first_float(s)
+        if s.placement == "floating":
+            return full
+        w, h = full.w * s.shrink[0], full.h * s.shrink[1]
+        dx = {"top-centre": (full.w - w) / 2, "top-right": full.w - w, "bottom-right": full.w - w}
+        dy = {"bottom-left": full.h - h, "bottom-right": full.h - h}
+        return Rect(full.x + dx.get(s.anchor, 0.0), full.y + dy.get(s.anchor, 0.0), w, h)
+
+    def visible(self) -> list[str]:
+        return [s.id for s in self.surfaces if s.shown]
+
+    # ---- attention: person > guide > rule -------------------------------------------------------
+    def covered(self, id: str) -> float:
+        """How much of the surface (share of its area) the front-most floating one covers."""
+        shown = [s for s in self.surfaces if s.shown]
+        front = next((s for s in reversed(shown) if s.placement != "docked"), None)
+        me = self.surface(id)
+        if front is None or front is me or me not in shown:
+            return 0.0
+        if shown.index(me) > shown.index(front):
+            return 0.0
+        return self.rect(id).overlap(self.rect(front.id))
+
+    def attention(self, id: str, hovered: str = "") -> str:
+        """low / medium / high, resolved: the person's choice, else the guide's step, else the
+        rule (mostly covered by the front floating surface: low; the pointer over it brings it
+        back to medium)."""
+        s = self.surface(id)
+        if s.attention in ATTENTION:
+            return s.attention
+        if self.guide is not None:
+            return "high" if id in self.guide else "medium" if id in self.guide_active else "low"
+        if self.covered(id) > COVERED and id != hovered:
+            return "low"
+        return "medium"
+
+    # ---- ops ------------------------------------------------------------------------------------
+    def apply(self, op: dict[str, Any]) -> None:
+        """One change, by name: ``{"op": "shrink", "surface": "lenses"}``; logged."""
+        name = op.get("op")
+        fn = getattr(self, f"op_{name}", None)
+        if not isinstance(name, str) or fn is None:
+            raise LayoutError(f"no op {name!r} (ops: {', '.join(OPS)})")
+        try:
+            fn(**{k: v for k, v in op.items() if k != "op"})
+        except TypeError as exc:
+            raise LayoutError(f"{name}: {exc}") from None
+        self.log.append(dict(op))
+
+    def replay(self, ops: list[dict[str, Any]]) -> None:
+        for op in ops:
+            self.apply(op)
+
+    def op_show(self, surface: str) -> None:
+        self.surface(surface).shown = True
+        s = self.surface(surface)
+        if s.placement != "docked":
+            self._to_front(s)
+
+    def op_hide(self, surface: str) -> None:
+        self.surface(surface).shown = False
+
+    def op_dock(self, surface: str) -> None:
+        s = self.surface(surface)
+        if s.made:
+            raise LayoutError(f"{surface} was torn out: it has no dock (bring its sections home)")
+        s.placement, s.shown = "docked", True
+        self._to_back(s)
+
+    def op_float(self, surface: str) -> None:
+        s = self.surface(surface)
+        if s.rect is None:
+            s.rect = self._first_float(s)
+        s.placement, s.shown = "floating", True
+        self._to_front(s)
+
+    def op_shrink(self, surface: str) -> None:
+        self.op_float(surface)
+        self.surface(surface).placement = "shrunk"
+
+    def op_grow(self, surface: str) -> None:
+        self.op_float(surface)
+
+    def op_move(self, surface: str, x: float, y: float) -> None:
+        """The drawn top-left to (x, y); docked, it floats first."""
+        s = self.surface(surface)
+        if s.placement == "docked":
+            self.op_float(surface)
+        r = self.rect(surface)
+        full = s.rect or self._first_float(s)
+        s.rect = full.at(full.x + (float(x) - r.x), full.y + (float(y) - r.y))
+        self._to_front(s)
+
+    def op_size(self, surface: str, w: float, h: float) -> None:
+        """A new drawn size; shrunk, the full size is worked back so growing keeps the share."""
+        s = self.surface(surface)
+        if s.placement == "docked":
+            self.op_float(surface)
+        full = s.rect or self._first_float(s)
+        w, h = float(w), float(h)
+        if s.placement == "shrunk":
+            w, h = w / s.shrink[0], h / s.shrink[1]
+        s.rect = Rect(full.x, full.y, max(w, 0.05), max(h, 0.04))
+
+    def op_raise(self, surface: str) -> None:
+        s = self.surface(surface)
+        if s.placement != "docked":
+            self._to_front(s)
+
+    def op_area(self, area: str, size: float) -> None:
+        """An area's share of the desk (its edge dragged)."""
+        if area not in self.sizes:
+            raise LayoutError(f"area is one of {', '.join(self.sizes)}")
+        self.sizes[area] = round(min(AREA_MOST, max(AREA_LEAST, float(size))), 4)
+
+    def op_fold(self, section: str) -> None:
+        self._section(section).fold = "folded"
+
+    def op_unfold(self, section: str) -> None:
+        self._section(section).fold = "open"
+
+    def op_tear(self, section: str, x: float | None = None, y: float | None = None) -> None:
+        """The section out into a surface of its own, near where it was."""
+        src, c, _ = self.where(section)
+        r = self.rect(src.id)
+        w = max(0.16, r.w / max(1, len(src.columns)))
+        h = min(0.45, max(0.18, r.h / max(1, len(src.columns[c]))))
+        x = min(max(0.0, r.x - w * 0.6), 1 - w) if x is None else float(x)
+        y = min(r.y + 0.08, 1 - h) if y is None else float(y)
+        new = Surface(f"{section}~", self.sections[section].title, src.area, placement="floating",
+                      rect=Rect(x, y, w, h), made=True, options=dict(src.options),
+                      family=src.family)  # fmt: skip
+        k = 2
+        while any(s.id == new.id for s in self.surfaces):
+            new.id = f"{section}~{k}"
+            k += 1
+        self._take(section)
+        new.columns = [[section]]
+        self.sections[section].fold = "open"
+        self.surfaces.append(new)
+
+    def op_put(
+        self, section: str, surface: str, column: int = 0, row: int | None = None,
+        beside: bool = False,
+    ) -> None:  # fmt: skip
+        """Into another surface: ``beside``, a new column at ``column``; else into column
+        ``column`` at ``row``."""
+        target = self.surface(surface)
+        self._section(section)
+        cols = target.columns
+        if not beside and section in target.sections() and len(cols[column]) == 1:
+            return
+        self._take(section, keep=target)
+        cols = target.columns
+        if beside or not cols:
+            cols.insert(max(0, min(int(column), len(cols))), [section])
+        else:
+            col = cols[max(0, min(int(column), len(cols) - 1))]
+            col.insert(len(col) if row is None else max(0, min(int(row), len(col))), section)
+        self.sections[section].fold = "open"  # moved to be seen
+        target.shown = True
+        self._tidy()
+
+    def op_home(self, section: str) -> None:
+        sec = self._section(section)
+        home = self.surface(sec.home)
+        if not home.sections():  # it was hidden for want of sections: it shows again
+            home.shown = True
+        self._take(section, keep=home)
+        for c, std in enumerate(home.standard):
+            if section in std:
+                while len(home.columns) <= c:
+                    home.columns.append([])
+                col = home.columns[c]
+                before = [s for s in std[: std.index(section)] if s in col]
+                col.insert(col.index(before[-1]) + 1 if before else 0, section)
+        self._tidy()
+
+    def op_standard(self) -> None:
+        """Everything back as registered: docked, at home, open, shown as at the start, the
+        areas their first size, the view at 100%."""
+        for sid in list(self.sections):
+            if self.away(sid):
+                self.op_home(sid)
+            self.sections[sid].fold = "open"
+        for s in self.surfaces:
+            s.placement, s.rect = "docked", None
+            s.columns = [list(c) for c in s.standard]
+            s.shown = s.standard_shown
+        self.surfaces.sort(key=lambda s: self._registered(s.id))
+        self.sizes = dict(AREA_SIZES)
+        self.view = dict(HOME_VIEW)
+
+    def op_font(self, surface: str, scale: float) -> None:
+        """The surface's text size, as a share of the base size (1.0)."""
+        self.surface(surface).options["font"] = round(
+            min(FONT_MOST, max(FONT_LEAST, float(scale))), 3
+        )
+
+    def font(self, surface: str) -> float:
+        return float(self.surface(surface).options.get("font", 1.0))
+
+    def font_step(self, surface: str, steps: int) -> dict[str, Any]:
+        """The op for ``steps`` clicks of [+] (or [-]) from the size now."""
+        scale = round(self.font(surface) * FONT_STEP**steps, 3)
+        return {"op": "font", "surface": surface, "scale": scale}
+
+    def op_pref(self, key: str, value: Any) -> None:
+        """A section's own choice (``"console.wrap": False``); the same wherever it sits."""
+        self.prefs[str(key)] = value
+
+    def op_attention(self, surface: str, level: str) -> None:
+        if level not in ("auto", *ATTENTION):
+            raise LayoutError(f"attention is auto, {', '.join(ATTENTION)}")
+        self.surface(surface).attention = level
+
+    def op_guide_focus(self, surfaces: list[str], active: list[str] | None = None) -> None:
+        """A guide's step: ``surfaces`` high (the focus), ``active`` medium (in the talk), the
+        rest low (the person's own choices still win)."""
+        for sid in [*surfaces, *(active or [])]:
+            self.surface(sid)
+        self.guide = list(surfaces)
+        self.guide_active = [x for x in (active or []) if x not in surfaces]
+
+    def op_guide_clear(self) -> None:
+        self.guide, self.guide_active = None, []
+
+    def op_density(self, value: str) -> None:
+        self._look("density", value)
+
+    def op_motion(self, value: str) -> None:
+        self._look("motion", value)
+
+    def op_scheme(self, value: str) -> None:
+        self._look("scheme", value)
+
+    def op_tone(self, value: str) -> None:
+        self._look("tone", value)
+
+    def op_subject(self, item: str) -> None:
+        """The item every panel marks as the subject ("" clears it)."""
+        self.subject = str(item)
+
+    # ---- the desk view: zoom and pan ------------------------------------------------------------
+    def to_screen(self, r: Rect) -> Rect:
+        """A desk rect as fractions of the view."""
+        v = self.view
+        z = v["zoom"]
+        return Rect((r.x - v["x"]) * z, (r.y - v["y"]) * z, r.w * z, r.h * z)
+
+    def to_desk(self, sx: float, sy: float) -> tuple[float, float]:
+        """A point in view fractions as a desk point."""
+        v = self.view
+        return sx / v["zoom"] + v["x"], sy / v["zoom"] + v["y"]
+
+    def at_home(self) -> bool:
+        return self.view == HOME_VIEW
+
+    def op_zoom(self, value: float, at_x: float = 0.5, at_y: float = 0.5) -> None:
+        """Zoom to ``value``, keeping the desk point under (at_x, at_y) (view fractions)."""
+        z = _zoom(value)
+        dx, dy = self.to_desk(float(at_x), float(at_y))
+        self.view = {"zoom": z, "x": round(dx - at_x / z, 4), "y": round(dy - at_y / z, 4)}
+
+    def op_pan(self, x: float, y: float) -> None:
+        """The desk point (fractions) to show at the view's top-left."""
+        self.view = {**self.view, "x": round(float(x), 4), "y": round(float(y), 4)}
+
+    def op_view(self, zoom: float = 1.0, x: float = 0.0, y: float = 0.0) -> None:
+        self.view = {"zoom": _zoom(zoom), "x": round(float(x), 4), "y": round(float(y), 4)}
+
+    def op_fit(self, surfaces: list[str] | None = None, margin: float = 0.03) -> None:
+        """Zoom and pan so these surfaces (default: every shown one, and the home area) are in
+        view, never past 100%."""
+        ids = surfaces or self.visible()
+        rs = [self.rect(i) for i in ids]
+        if not surfaces:
+            rs.append(Rect(0, 0, 1, 1))
+        x0, y0 = min(r.x for r in rs), min(r.y for r in rs)
+        x1, y1 = max(r.x + r.w for r in rs), max(r.y + r.h for r in rs)
+        w, h = (x1 - x0) + 2 * margin, (y1 - y0) + 2 * margin
+        z = min(1.0, 1 / w, 1 / h)
+        self.op_view(z, (x0 + x1) / 2 - 0.5 / z, (y0 + y1) / 2 - 0.5 / z)
+
+    # ---- keeping --------------------------------------------------------------------------------
+    def to_json(self) -> dict[str, Any]:
+        """What lasts from one run to the next (a guide's step does not: it ends with the
+        guide)."""
+        return {
+            "surfaces": [_surface_json(s) for s in self.surfaces],
+            "folds": {k: s.fold for k, s in self.sections.items()},
+            "prefs": dict(self.prefs),
+            "sizes": dict(self.sizes),
+            "look": dict(self.look),
+            "subject": self.subject,
+            "view": dict(self.view),
+        }
+
+    def restore(self, data: dict[str, Any] | None) -> bool:
+        """Take a kept layout if it places exactly the sections registered (anything else: the
+        standard one stays). The window's shape (titles, areas, homes) comes from registering."""
+        if not isinstance(data, dict):
+            return False
+        try:
+            own = {s.id: s for s in self.surfaces}
+            surfaces = []
+            for x in data["surfaces"]:
+                x = dict(x)
+                x["rect"] = Rect(**x["rect"]) if x.get("rect") else None
+                s = own.get(x["id"])
+                if s is not None:
+                    keep = {k: getattr(s, k) for k in _SHAPE}
+                    s2 = Surface(**{**asdict(s), **x, **keep})
+                    s2.rect = x["rect"]
+                elif x.get("made"):
+                    x["shrink"] = tuple(x.get("shrink", (0.8, 0.75)))
+                    x.pop("float_at", None)
+                    s2 = Surface(**x)
+                else:
+                    continue
+                if s2.placement not in PLACEMENTS:
+                    s2.placement = "docked"
+                surfaces.append(s2)
+            placed = sorted(sec for s in surfaces for sec in s.sections())
+            if placed != sorted(self.sections) or set(own) - {s.id for s in surfaces}:
+                return False
+        except (KeyError, TypeError, ValueError):
+            return False
+        self.surfaces = surfaces
+        for k, f in (data.get("folds") or {}).items():
+            if k in self.sections and f in FOLDS:
+                self.sections[k].fold = f
+        self.prefs.update(data.get("prefs") or {})
+        for k, v in (data.get("sizes") or {}).items():
+            if k in self.sizes and isinstance(v, int | float):
+                self.sizes[k] = min(AREA_MOST, max(AREA_LEAST, float(v)))
+        for k, v in (data.get("look") or {}).items():
+            if k in LOOK and v in LOOK[k]:
+                self.look[k] = v
+        self.subject = str(data.get("subject") or "")
+        v = data.get("view") or {}
+        if all(isinstance(v.get(k), int | float) for k in ("zoom", "x", "y")):
+            self.op_view(v["zoom"], v["x"], v["y"])
+        return True
+
+    def layouts(self) -> dict[str, Layout]:
+        """The sections as MWidget items: each surface's own sections in order, those moved in
+        as ``<home>/<section>``, and ``away`` for those sent elsewhere (``mwidget.layout``)."""
+        out = {s.id: Layout(order=[], away={}) for s in self.surfaces}
+        for s in self.surfaces:
+            for sec in s.sections():
+                home = self.sections[sec].home
+                out[s.id].order.append(sec if home == s.id else f"{home}/{sec}")
+                if home != s.id and home in out:
+                    out[home].away[sec] = s.id
+        return out
+
+    # ---- helpers --------------------------------------------------------------------------------
+    def _registered(self, id: str) -> int:
+        return self.order.index(id) if id in self.order else len(self.order)
+
+    def _docked_in(self, area: str):
+        return (s for s in self.surfaces if s.shown and s.placement == "docked" and s.area == area)
+
+    def _first_float(self, s: Surface) -> Rect:
+        if s.float_at is None:
+            return self.home_rect(s.id) if not s.made else Rect(0.3, 0.2, 0.3, 0.4)
+        anchor, w, h = s.float_at
+        c = self.centre()
+        w, h = c.w * w, c.h * h
+        x = c.x + 0.01 if "left" in anchor else c.x + c.w - w - 0.01
+        y = c.y + 0.01 if anchor.startswith("top") else c.y + c.h - h - 0.01
+        if anchor == "top-centre":
+            x = c.x + (c.w - w) / 2
+        return Rect(round(x, 4), round(y, 4), round(w, 4), round(h, 4))
+
+    def _section(self, section: str) -> Section:
+        if section not in self.sections:
+            raise LayoutError(f"no section {section!r}")
+        return self.sections[section]
+
+    def _look(self, key: str, value: str) -> None:
+        if value not in LOOK[key]:
+            raise LayoutError(f"{key} is one of {', '.join(LOOK[key])}")
+        self.look[key] = value
+
+    def _take(self, section: str, keep: Surface | None = None) -> None:
+        s, c, r = self.where(section)
+        del s.columns[c][r]
+        self._tidy(keep)
+
+    def _tidy(self, keep: Surface | None = None) -> None:
+        """A made surface left empty goes; a registered one is hidden (its sections are all
+        away) until one comes home."""
+        for s in list(self.surfaces):
+            s.columns = [c for c in s.columns if c]
+            if s.made and not s.columns and s is not keep:
+                self.surfaces.remove(s)
+            elif not s.made and not s.columns and s is not keep:
+                s.shown = False
+
+    def _to_front(self, s: Surface) -> None:
+        self.surfaces.remove(s)
+        self.surfaces.append(s)
+
+    def _to_back(self, s: Surface) -> None:
+        self.surfaces.remove(s)
+        self.surfaces.insert(0, s)
+
+
+_SHAPE = ("title", "area", "standard", "shrink", "anchor", "float_at", "family", "standard_shown")
+OPS = sorted(n[3:] for n in dir(Desk) if n.startswith("op_"))
+
+
+def _zoom(value: float) -> float:
+    return round(min(ZOOM_MOST, max(ZOOM_LEAST, float(value))), 4)
+
+
+def _surface_json(s: Surface) -> dict[str, Any]:
+    d = asdict(s)
+    d.pop("standard", None)
+    return d
+
+
+def state(desk: Desk, hovered: str = "") -> dict[str, Any]:
+    """What a guide or an agent reads: each shown surface's placement, attention, rect (desk
+    fractions) and sections, the view, the look and the ops there are."""
+    return {
+        "surfaces": [
+            {
+                "id": s.id,
+                "title": s.title,
+                "shown": s.shown,
+                "placement": s.placement,
+                "area": s.area,
+                "attention": desk.attention(s.id, hovered),
+                "rect": {k: round(v, 3) for k, v in asdict(desk.rect(s.id)).items()},
+                "sections": [
+                    {"id": x, "title": desk.sections[x].title, "fold": desk.sections[x].fold}
+                    for x in s.sections()
+                ],
+            }
+            for s in desk.surfaces
+        ],
+        "view": dict(desk.view),
+        "look": dict(desk.look),
+        "guide": desk.guide,
+        "ops": OPS,
+    }
