@@ -77,10 +77,10 @@ def console_form(lines: float, state: ConsoleState, full: float = CONSOLE_FULL) 
     a = anchor(state)
     if lines >= full:
         return Form("full", True, ALL, True, a)
-    if lines < CONSOLE_LEAST:
-        if a == "input":
+    if lines < CONSOLE_LEAST:  # its content-anchor alone; an input slid away stays away
+        if not (state.running or state.input_hidden):
             return Form("below-useful", True, 0, False, a)
-        return Form("below-useful", False, max(1, int(lines)), False, a)
+        return Form("below-useful", False, max(1, int(lines)), False, "latest output")
     if not state.ran:
         return Form("empty", True, 0, True, a)
     if state.running or state.input_hidden:

@@ -58,3 +58,13 @@ def test_below_useful_keeps_only_its_content_anchor():
     s.start(constrained=True)
     busy = console_form(2, s)
     assert not busy.input and busy.output_lines == 2 and busy.anchor == "latest output"
+
+
+def test_below_useful_after_a_constrained_run_keeps_the_latest_output_until_a_click():
+    s = ConsoleState()
+    s.start(constrained=True)
+    s.finish()
+    f = console_form(2, s)
+    assert not f.input and f.output_lines == 2 and f.anchor == "latest output"
+    s.clicked()
+    assert console_form(2, s).input
