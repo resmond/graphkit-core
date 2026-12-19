@@ -1,0 +1,768 @@
+{
+ "layers": [
+  "presentation",
+  "return type",
+  "query",
+  "schema",
+  "lineage"
+ ],
+ "elements": [
+  {
+   "id": "label:Class",
+   "layer": "schema",
+   "name": "Class",
+   "says": [
+    "10,761 Class nodes in the graph"
+   ]
+  },
+  {
+   "id": "label:Function",
+   "layer": "schema",
+   "name": "Function",
+   "says": [
+    "94,101 Function nodes in the graph"
+   ]
+  },
+  {
+   "id": "step:Function-CALLS->Function",
+   "layer": "schema",
+   "name": "Function -CALLS-> Function",
+   "says": [
+    "a Function that has any has 1 (median), up to 244, CALLS links"
+   ]
+  },
+  {
+   "id": "step:Class-CONTAINS->Function",
+   "layer": "schema",
+   "name": "Class -CONTAINS-> Function",
+   "says": [
+    "a Class that has any has 8 (median), up to 337, CONTAINS links"
+   ]
+  },
+  {
+   "id": "step:Function-USES_TYPE->Class",
+   "layer": "schema",
+   "name": "Function -USES_TYPE-> Class",
+   "says": [
+    "a Function that has any has 2 (median), up to 278, USES_TYPE links"
+   ]
+  },
+  {
+   "id": "var:k",
+   "layer": "query",
+   "name": "k",
+   "says": [
+    "bound in clause 1, `MATCH (k:Class {project: $project})`",
+    "a Class"
+   ]
+  },
+  {
+   "id": "var:m",
+   "layer": "query",
+   "name": "m",
+   "says": [
+    "bound in clause 3, `OPTIONAL MATCH (k)-[:CONTAINS]->(m:Function)`",
+    "a Function",
+    "reached by `(k)-[:CONTAINS]->(m)`"
+   ]
+  },
+  {
+   "id": "var:c",
+   "layer": "query",
+   "name": "c",
+   "says": [
+    "bound in clause 4, `OPTIONAL MATCH (c:Function)-[:CALLS]->(m)`",
+    "a Function",
+    "reached by `(c)-[:CALLS]->(m)`"
+   ]
+  },
+  {
+   "id": "role:k",
+   "layer": "return type",
+   "name": "k",
+   "says": [
+    "1 returned"
+   ]
+  },
+  {
+   "id": "role:m",
+   "layer": "return type",
+   "name": "m",
+   "says": [
+    "81 returned"
+   ]
+  },
+  {
+   "id": "role:m and c",
+   "layer": "return type",
+   "name": "m and c",
+   "says": [
+    "60 returned"
+   ]
+  },
+  {
+   "id": "role:c",
+   "layer": "return type",
+   "name": "c",
+   "says": [
+    "8 returned",
+    "functions that CALL a method of the class and are not methods of it",
+    "the query returns one flat list, so the role was guessed from the returned links"
+   ]
+  },
+  {
+   "id": "interest",
+   "layer": "presentation",
+   "name": "[interest]",
+   "says": [
+    "focus = 'selection'",
+    "follow = CALLS, CONTAINS, USES_TYPE, either way",
+    "context = 1 step"
+   ]
+  },
+  {
+   "id": "selection",
+   "layer": "presentation",
+   "name": "selection",
+   "says": [
+    "App::DocumentObject, the target class"
+   ]
+  },
+  {
+   "id": "rule:1",
+   "layer": "presentation",
+   "name": "rule #1",
+   "says": [
+    "matches tier = focus",
+    "sets form = card, fields = ['file', 'line']",
+    "matched 1 of 150 nodes"
+   ]
+  },
+  {
+   "id": "rule:2",
+   "layer": "presentation",
+   "name": "rule #2",
+   "says": [
+    "matches tier = background",
+    "sets form = dot, opacity = 0.4, desaturate = 0.7",
+    "matched 4 of 150 nodes"
+   ]
+  },
+  {
+   "id": "rule:3",
+   "layer": "presentation",
+   "name": "rule #3",
+   "says": [
+    "matches edge = CONTAINS",
+    "sets style = dotted"
+   ]
+  },
+  {
+   "id": "look:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "layer": "presentation",
+   "name": "look of getPropertyByName",
+   "says": [
+    "a dot at 40% opacity",
+    "tier background, 2 steps from the focus",
+    "DocumentObject CONTAINS canLinkProperties; getPropertyByName CALLS canLinkProperties"
+   ]
+  },
+  {
+   "id": "item:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "layer": "return type",
+   "name": "getPropertyByName",
+   "says": [
+    "returned in role c"
+   ]
+  },
+  {
+   "id": "kind:code:calls",
+   "layer": "lineage",
+   "name": "code:calls",
+   "says": [
+    "the fact schema's `calls` (Function to Symbol)",
+    "one of 2 kinds stored as CALLS, told apart by the ends",
+    "439,407 in freecad at weekly-2026.12.09-157-g092a8de747"
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:CALL_EXPR",
+   "layer": "lineage",
+   "name": "libclang CALL_EXPR",
+   "says": [
+    "An expression that calls a function.",
+    "A call of the referenced function: the calls edge with its sites; callarg records; INTO from the call site in control flow."
+   ]
+  },
+  {
+   "id": "tool:libclang",
+   "layer": "lineage",
+   "name": "libclang",
+   "says": [
+    "libclang 21.1.8"
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-api:referenced",
+   "layer": "lineage",
+   "name": "libclang referenced",
+   "says": [
+    "What a call, type reference or name refers to: the far end of calls, uses_type, references, reads and writes.",
+    "What a call, type reference or name refers to: the far end of calls, uses_type, references, reads and writes."
+   ]
+  },
+  {
+   "id": "run:2026-12-18-freecad-092a8de747",
+   "layer": "lineage",
+   "name": "freecad run 092a8de747",
+   "says": [
+    "freecad at weekly-2026.12.09-157-g092a8de747, parsed 2026-12-19"
+   ]
+  },
+  {
+   "id": "limit:freecad:modules-off",
+   "layer": "lineage",
+   "name": "BUILD_DESIGNER_PLUGIN \u2026",
+   "says": [
+    "BUILD_DESIGNER_PLUGIN, BUILD_JTREADER, BUILD_TEMPLATE, BUILD_TRACY_FRAME_PROFILER: Their sources are not in the database, so not in the graph; every other BUILD_* module is ON."
+   ]
+  },
+  {
+   "id": "limit:freecad:profile-cpp-skip-tu",
+   "layer": "lineage",
+   "name": "cpp.skip_tu",
+   "says": [
+    "cpp.skip_tu = /3rdParty/: Whole translation units at these paths are not parsed."
+   ]
+  },
+  {
+   "id": "limit:freecad:profile-cpp-exclude",
+   "layer": "lineage",
+   "name": "cpp.exclude",
+   "says": [
+    "cpp.exclude = /3rdParty/: Code at these paths is not parsed as the project's own: calls into it become external symbols."
+   ]
+  },
+  {
+   "id": "limit:freecad:build-type",
+   "layer": "lineage",
+   "name": "CMAKE_BUILD_TYPE",
+   "says": [
+    "CMAKE_BUILD_TYPE: Code under #ifndef NDEBUG (debug checks, some asserts) is not parsed; a Debug configuration would show it."
+   ]
+  },
+  {
+   "id": "limit:freecad:profile-cpp-skip-tu-names",
+   "layer": "lineage",
+   "name": "cpp.skip_tu_names",
+   "says": [
+    "cpp.skip_tu_names = qrc_, moc_, mocs_compilation.cpp: These translation units (generated code) are not parsed."
+   ]
+  },
+  {
+   "id": "kind:code:contains_sym",
+   "layer": "lineage",
+   "name": "code:contains_sym",
+   "says": [
+    "the fact schema's `contains_sym` (Symbol to Symbol)",
+    "one of 6 kinds stored as CONTAINS, told apart by the ends"
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:FUNCTION_TEMPLATE",
+   "layer": "lineage",
+   "name": "libclang FUNCTION_TEMPLATE",
+   "says": [
+    "A C++ function template.",
+    "A sym record for each declaration and definition; a definition also gets a metric record (lines, cc) and, under the profile's flow paths, its control flow."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:UNION_DECL",
+   "layer": "lineage",
+   "name": "libclang UNION_DECL",
+   "says": [
+    "A C or C++ union.",
+    "A sym record; the scope for its members and base specifiers."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:FUNCTION_DECL",
+   "layer": "lineage",
+   "name": "libclang FUNCTION_DECL",
+   "says": [
+    "A function.",
+    "A sym record for each declaration and definition; a definition also gets a metric record (lines, cc) and, under the profile's flow paths, its control flow."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:STRUCT_DECL",
+   "layer": "lineage",
+   "name": "libclang STRUCT_DECL",
+   "says": [
+    "A C or C++ struct.",
+    "A sym record; the scope for its members and base specifiers."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:DESTRUCTOR",
+   "layer": "lineage",
+   "name": "libclang DESTRUCTOR",
+   "says": [
+    "A C++ destructor.",
+    "A sym record for each declaration and definition; a definition also gets a metric record (lines, cc) and, under the profile's flow paths, its control flow."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:CLASS_DECL",
+   "layer": "lineage",
+   "name": "libclang CLASS_DECL",
+   "says": [
+    "A C++ class.",
+    "A sym record; the scope for its members and base specifiers."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:CONSTRUCTOR",
+   "layer": "lineage",
+   "name": "libclang CONSTRUCTOR",
+   "says": [
+    "A C++ constructor.",
+    "A sym record for each declaration and definition; a definition also gets a metric record (lines, cc) and, under the profile's flow paths, its control flow."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-api:semantic_parent",
+   "layer": "lineage",
+   "name": "libclang semantic_parent",
+   "says": [
+    "The parent USR of a symbol, and its qualified name.",
+    "The parent USR of a symbol, and its qualified name."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:CLASS_TEMPLATE_PARTIAL_SPECIALIZATION",
+   "layer": "lineage",
+   "name": "libclang CLASS_TEMPLATE_PARTIAL_SPECIALIZATION",
+   "says": [
+    "A C++ class template partial specialization.",
+    "A sym record; the scope for its members and base specifiers."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:NAMESPACE",
+   "layer": "lineage",
+   "name": "libclang NAMESPACE",
+   "says": [
+    "A C++ namespace.",
+    "A sym record; a scope for qualified names."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:CLASS_TEMPLATE",
+   "layer": "lineage",
+   "name": "libclang CLASS_TEMPLATE",
+   "says": [
+    "A C++ class template.",
+    "A sym record; the scope for its members and base specifiers."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:CXX_METHOD",
+   "layer": "lineage",
+   "name": "libclang CXX_METHOD",
+   "says": [
+    "A C++ class method.",
+    "A sym record for each declaration and definition; a definition also gets a metric record (lines, cc) and, under the profile's flow paths, its control flow."
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:CONVERSION_FUNCTION",
+   "layer": "lineage",
+   "name": "libclang CONVERSION_FUNCTION",
+   "says": [
+    "A C++ conversion function.",
+    "A sym record for each declaration and definition; a definition also gets a metric record (lines, cc) and, under the profile's flow paths, its control flow."
+   ]
+  },
+  {
+   "id": "kind:code:uses_type",
+   "layer": "lineage",
+   "name": "code:uses_type",
+   "says": [
+    "the fact schema's `uses_type` (Function to Symbol)",
+    "245,638 in freecad at weekly-2026.12.09-157-g092a8de747"
+   ]
+  },
+  {
+   "id": "el:libclang:cursor-kinds:TYPE_REF",
+   "layer": "lineage",
+   "name": "libclang TYPE_REF",
+   "says": [
+    "A reference to a type declaration.",
+    "A type named in a function's signature or body."
+   ]
+  },
+  {
+   "id": "el:libclang:type-api:get_declaration",
+   "layer": "lineage",
+   "name": "libclang get_declaration",
+   "says": [
+    "Return the cursor for the declaration of the given type.",
+    "The declaration behind a type when a reference has none (uses_type)."
+   ]
+  }
+ ],
+ "links": [
+  [
+   "step:Function-CALLS->Function",
+   "label:Function",
+   "from"
+  ],
+  [
+   "step:Function-CALLS->Function",
+   "label:Function",
+   "to"
+  ],
+  [
+   "step:Function-CALLS->Function",
+   "kind:code:calls",
+   "stored as"
+  ],
+  [
+   "step:Class-CONTAINS->Function",
+   "label:Class",
+   "from"
+  ],
+  [
+   "step:Class-CONTAINS->Function",
+   "label:Function",
+   "to"
+  ],
+  [
+   "step:Class-CONTAINS->Function",
+   "kind:code:contains_sym",
+   "stored as"
+  ],
+  [
+   "step:Function-USES_TYPE->Class",
+   "label:Function",
+   "from"
+  ],
+  [
+   "step:Function-USES_TYPE->Class",
+   "label:Class",
+   "to"
+  ],
+  [
+   "step:Function-USES_TYPE->Class",
+   "kind:code:uses_type",
+   "stored as"
+  ],
+  [
+   "var:k",
+   "label:Class",
+   "names"
+  ],
+  [
+   "var:m",
+   "label:Function",
+   "names"
+  ],
+  [
+   "var:m",
+   "step:Class-CONTAINS->Function",
+   "reached by CONTAINS"
+  ],
+  [
+   "var:c",
+   "label:Function",
+   "names"
+  ],
+  [
+   "var:c",
+   "step:Function-CALLS->Function",
+   "reached by CALLS"
+  ],
+  [
+   "role:k",
+   "var:k",
+   "bound to"
+  ],
+  [
+   "role:m",
+   "var:m",
+   "bound to"
+  ],
+  [
+   "role:m and c",
+   "var:m",
+   "bound to"
+  ],
+  [
+   "role:m and c",
+   "var:c",
+   "bound to"
+  ],
+  [
+   "role:c",
+   "var:c",
+   "bound to"
+  ],
+  [
+   "selection",
+   "role:k",
+   "picks"
+  ],
+  [
+   "rule:1",
+   "interest",
+   "tier from"
+  ],
+  [
+   "rule:2",
+   "interest",
+   "tier from"
+  ],
+  [
+   "look:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "rule:2",
+   "matched"
+  ],
+  [
+   "look:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "interest",
+   "tier from"
+  ],
+  [
+   "look:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "selection",
+   "distance from"
+  ],
+  [
+   "look:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "item:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "look of"
+  ],
+  [
+   "item:Function:freecad:c:@N@Gui@S@ViewProviderLink@F@getPropertyByName#*1C#1",
+   "role:c",
+   "one of"
+  ],
+  [
+   "kind:code:calls",
+   "el:libclang:cursor-kinds:CALL_EXPR",
+   "fed by"
+  ],
+  [
+   "kind:code:calls",
+   "el:libclang:cursor-api:referenced",
+   "fed by"
+  ],
+  [
+   "kind:code:calls",
+   "run:2026-12-18-freecad-092a8de747",
+   "made in"
+  ],
+  [
+   "el:libclang:cursor-kinds:CALL_EXPR",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "tool:libclang",
+   "limit:freecad:modules-off",
+   "limited by"
+  ],
+  [
+   "tool:libclang",
+   "limit:freecad:profile-cpp-skip-tu",
+   "limited by"
+  ],
+  [
+   "tool:libclang",
+   "limit:freecad:profile-cpp-exclude",
+   "limited by"
+  ],
+  [
+   "tool:libclang",
+   "limit:freecad:build-type",
+   "limited by"
+  ],
+  [
+   "tool:libclang",
+   "limit:freecad:profile-cpp-skip-tu-names",
+   "limited by"
+  ],
+  [
+   "el:libclang:cursor-api:referenced",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:FUNCTION_TEMPLATE",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:UNION_DECL",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:FUNCTION_DECL",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:STRUCT_DECL",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:DESTRUCTOR",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:CLASS_DECL",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:CONSTRUCTOR",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-api:semantic_parent",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:CLASS_TEMPLATE_PARTIAL_SPECIALIZATION",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:NAMESPACE",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:CLASS_TEMPLATE",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:CXX_METHOD",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "el:libclang:cursor-kinds:CONVERSION_FUNCTION",
+   "fed by"
+  ],
+  [
+   "kind:code:contains_sym",
+   "run:2026-12-18-freecad-092a8de747",
+   "made in"
+  ],
+  [
+   "el:libclang:cursor-kinds:FUNCTION_TEMPLATE",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:UNION_DECL",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:FUNCTION_DECL",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:STRUCT_DECL",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:DESTRUCTOR",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:CLASS_DECL",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:CONSTRUCTOR",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-api:semantic_parent",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:CLASS_TEMPLATE_PARTIAL_SPECIALIZATION",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:NAMESPACE",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:CLASS_TEMPLATE",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:CXX_METHOD",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:cursor-kinds:CONVERSION_FUNCTION",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "kind:code:uses_type",
+   "el:libclang:cursor-kinds:TYPE_REF",
+   "fed by"
+  ],
+  [
+   "kind:code:uses_type",
+   "el:libclang:type-api:get_declaration",
+   "fed by"
+  ],
+  [
+   "kind:code:uses_type",
+   "el:libclang:cursor-api:referenced",
+   "fed by"
+  ],
+  [
+   "kind:code:uses_type",
+   "run:2026-12-18-freecad-092a8de747",
+   "made in"
+  ],
+  [
+   "el:libclang:cursor-kinds:TYPE_REF",
+   "tool:libclang",
+   "offered by"
+  ],
+  [
+   "el:libclang:type-api:get_declaration",
+   "tool:libclang",
+   "offered by"
+  ]
+ ]
+}

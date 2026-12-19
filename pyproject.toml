@@ -284,3 +284,17 @@ forbidden_modules = [
     "graphkit_core.claude_chat",
     "graphkit_core.local_llm",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Arrangements (D70) stand alone: any host can arrange a layered graph, and dropping planes in space touches nothing else"
+type = "forbidden"
+source_modules = ["graphkit_core.arrangement"]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.backstage",
+    "graphkit_core.perspective",
+    "graphkit_core.work_items",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+    "graphkit_core.settings",
+]
