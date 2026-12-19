@@ -192,7 +192,7 @@ def content_qss(scheme: str = "dark", density: str = "comfortable", base_px: int
   selection-color: {c["text"]}; }}
 {focused} {{ border: 1px solid {c["accent"]}; }}
 {p} QPushButton {{ background: {c["surface-raised"]}; color: {c["text"]};
-  border: 1px solid {c["border-strong"]}; border-radius: {rs}px; padding: {s0}px {s2}px; }}
+  border: 1px solid {c["border-strong"]}; border-radius: {rs}px; padding: {s0}px {s1}px; }}
 {p} QPushButton:hover {{ background: {c["hover"]}; }}
 {p} QPushButton:pressed {{ background: {c["pressed"]}; }}
 {p} QPushButton:focus {{ border: 1px solid {c["accent"]}; }}
