@@ -345,5 +345,6 @@ source_modules = [
     "graphkit_core.mwidget.spec",
     "graphkit_core.mwidget.tools",
     "graphkit_core.mwidget.unfolding",
+    "graphkit_core.mwidget.forms",
 ]
 forbidden_modules = ["graphkit_core.mwidget.design", "graphkit_core.perspective.palette"]
