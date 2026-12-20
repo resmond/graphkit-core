@@ -24,7 +24,7 @@ def test_every_scheme_has_the_signal_roles_and_alpha_colours_read_back():
     assert D.rgba("#e0a43a", 40) == "rgba(224, 164, 58, 40)"
 
 
-def test_counts_follow_the_night_hook_line_by_line():
+def test_the_hook_method_follows_the_night_hook_line_by_line():
     text = "\n".join(
         [
             'a = "#e0a43a"; b = "#fff"',  # colour (one line, two hits)
@@ -37,7 +37,50 @@ def test_counts_follow_the_night_hook_line_by_line():
             "p.drawRoundedRect(r, 7, 7)",  # radius
         ]
     )
-    assert H.count_text(text) == {"colour": 2, "px": 1, "margins": 3, "radius": 2}
+    assert H.count_text(text, "hook") == {"colour": 2, "px": 1, "margins": 3, "radius": 2}
+    # by value: the token padding and the all-zero margins are not hard-coded
+    assert H.count_text(text) == {"colour": 2, "px": 1, "margins": 1, "radius": 2}
+
+
+def test_values_count_only_real_values():
+    yes = [
+        'a = "#e0a43a"',
+        'b = "#fff"',
+        'c = "#11223344"',
+        "color: #abc;",
+        "QColor(240, 176, 64)",
+        "lay.setContentsMargins(8, 0, 0, 0)",
+        "lay.setContentsMargins(round(12 * z), 0, 0, 0)",
+        "lay.setSpacing(6)",
+        '"QLabel { padding: 0 10px; }"',
+        '"QLabel { margin: 2px; }"',
+        '"QLabel { border-radius: 6px; }"',
+        'f"QLabel {{ border-top-left-radius: 4px; }}"',
+        "p.drawRoundedRect(r, 7, 7)",
+        "p.drawRoundedRect(R(0, 0, w, h), 4, 4)",
+        "path.addRoundedRect(0, 0, w, h, 2.5, 2.5)",
+    ]
+    no = [
+        '"QFrame#mpanel { color: red; }"',  # a selector after a name
+        '"#add { color: red; }"',  # a bare id selector
+        '"#add-channel"',  # an id with a hyphen
+        '"#12345"',  # five digits is no colour
+        "QColor(*rgba_of(x, 3))",
+        "lay.setContentsMargins(0, 0, 0, 0)",
+        "lay.setContentsMargins(D.space(1), D.space(0, d), s, s)",
+        "lay.setSpacing(0)",
+        "lay.setSpacing(self.GAP)",
+        'f"QLabel {{ padding: {s0}px {2 * pad}px; margin: 0; }}"',
+        "f\"QLabel {{ border-radius: {D.radius('large')}px; }}\"",
+        "p.drawRoundedRect(r.adjusted(-3, -3, 3, 3), glow, glow)",
+        "p.drawRoundedRect(r, D.RADIUS, D.RADIUS)",
+        'p.drawRoundedRect(r, D.radius("small", z), D.radius("small", z))',
+        "x = radius(kind) + BORDER['thin']",
+    ]
+    for line in yes:
+        assert sum(H.count_text(line).values()) - H.count_text(line)["px"] == 1, line
+    for line in no:
+        assert sum(H.count_text(line).values()) - H.count_text(line)["px"] == 0, line
 
 
 def test_the_ratchet_holds_on_falls_and_names_each_rise(tmp_path: Path):
