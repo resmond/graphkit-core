@@ -2,12 +2,13 @@
 
 In the spirit of ``perspective.palette`` (named colours, each with the roles it plays): colours are
 named by **role** (surface, border, text, accent, the signal roles mark, info, ok, error ...,
-and the agent's own: ``agent`` when it talks and points, ``hearing`` an open microphone,
-``working`` while it thinks) for three **schemes** (dark, medium: a slate between the two,
-light), beside corner radii by kind (``RADII``, ``radius``), border widths, a spacing scale,
-shadow depths (elevation), a type scale, motion, two densities and a family accent per kind of
-panel (taken from the palette's swatches, so a palette file recolours them too). The style
-sheet generators turn them into Qt style sheet text (plain strings: a host only applies them):
+the agent's own: ``agent`` when it talks and points, ``hearing`` an open microphone, ``working``
+while it thinks; and ``selected``, the graph's selection yellow) for three **schemes** (dark,
+medium: a slate between the two, light), beside corner radii by kind (``RADII``, ``radius``),
+border widths, a spacing scale, shadow depths (elevation), a type scale, motion, two densities
+and a family accent per kind of panel (taken from the palette's swatches, so a palette file
+recolours them too). The style sheet generators turn them into Qt style sheet text (plain
+strings: a host only applies them):
 
 - ``chrome_qss``: a panel's frame, title bar, section headers, grips and drop marks;
 - ``content_qss``: the widgets inside a panel, with the same hover, pressed and keyboard focus
@@ -38,6 +39,7 @@ COLOURS: dict[str, dict[str, str]] = {
         "related": "#2f4a5c", "faded": "#5a616d", "canvas": "#181a1f",
         "mark": "#e0a43a", "on-mark": "#111111", "info": "#5b8bbd", "ok": "#7fc28a",
         "error": "#ff8a7a", "agent": "#ff9f1c", "hearing": "#e5484d", "working": "#4c9be8",
+        "selected": "#fecf2a",
     },
     "medium": {
         "window": "#3a4049", "surface": "#4a515c", "surface-raised": "#565e6a",
@@ -48,6 +50,7 @@ COLOURS: dict[str, dict[str, str]] = {
         "related": "#47616f", "faded": "#8c94a0", "canvas": "#434952",
         "mark": "#f0b85a", "on-mark": "#111111", "info": "#8fb4dc", "ok": "#9ad4a4",
         "error": "#ffa595", "agent": "#ffb347", "hearing": "#ff7b7b", "working": "#7db6ef",
+        "selected": "#fecf2a",
     },
     "light": {
         "window": "#e9ecf0", "surface": "#f7f8fa", "surface-raised": "#ffffff",
@@ -58,6 +61,7 @@ COLOURS: dict[str, dict[str, str]] = {
         "related": "#dce9f5", "faded": "#a3aab4", "canvas": "#eef1f4",
         "mark": "#a86d00", "on-mark": "#ffffff", "info": "#2f6fae", "ok": "#2e7d43",
         "error": "#c4302b", "agent": "#c25e00", "hearing": "#c4302b", "working": "#1f6fc0",
+        "selected": "#c99a00",
     },
 }  # fmt: skip
 

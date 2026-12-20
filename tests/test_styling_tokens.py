@@ -104,7 +104,7 @@ def test_the_ratchet_holds_on_falls_and_names_each_rise(tmp_path: Path):
 
 def test_the_agents_roles_in_every_scheme():
     for s in D.SCHEMES:
-        for role in ("agent", "hearing", "working"):
+        for role in ("agent", "hearing", "working", "selected"):
             assert D.colour(s, role).startswith("#") and len(D.colour(s, role)) == 7
     assert (D.colour("dark", "agent"), D.colour("dark", "working")) == ("#ff9f1c", "#4c9be8")
 
