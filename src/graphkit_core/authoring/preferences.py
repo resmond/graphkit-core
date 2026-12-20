@@ -118,7 +118,7 @@ TUNING_CHOICES: tuple[Item, ...] = (
         choices=NODES,
         default=0,
         section=TRANSITIONS,
-        needs=(("revelations", REVELATIONS[0]),),
+        only_when=(("revelations", REVELATIONS[0]),),
         details=(
             "travel from where they were to their new places and sizes",
             'appear in their new places at once, with no travel (was "none (pop)")',
@@ -131,7 +131,7 @@ TUNING_CHOICES: tuple[Item, ...] = (
         choices=LOOKS,
         default=0,
         section=TRANSITIONS,
-        needs=(("revelations", REVELATIONS[0]), ("nodes", NODES[0])),
+        only_when=(("revelations", REVELATIONS[0]), ("nodes", NODES[0])),
         details=(
             "the old look fades into the new while they travel",
             "they travel as they were, then the look changes",
@@ -144,7 +144,7 @@ TUNING_CHOICES: tuple[Item, ...] = (
         choices=GLIDES,
         default=0,
         section=TRANSITIONS,
-        needs=(("revelations", REVELATIONS[0]),),
+        only_when=(("revelations", REVELATIONS[0]),),
         details=(
             "follows the nodes as they travel, so the new focus ends up framed",
             "waits until the nodes have arrived, then glides to frame them",
@@ -162,7 +162,7 @@ TUNING_CHOICES: tuple[Item, ...] = (
         unit=" ms",
         default=PACE,
         look="pace",
-        needs=(("revelations", REVELATIONS[0]),),
+        only_when=(("revelations", REVELATIONS[0]),),
     ),
 )
 SHARE_TITLES = {

@@ -40,7 +40,9 @@ class Item:
     section: str = ""  # drawn under its own section strip
     details: tuple[str, ...] = ()  # one line for each choice, shown under it
     labels: tuple[str, ...] = ()  # longer names for the choices, where a widget shows them
-    needs: tuple[tuple[str, str], ...] = ()  # (key, choice) pairs: it applies only while each holds
+    only_when: tuple[
+        tuple[str, str], ...
+    ] = ()  # (key, choice) pairs: applies only while each holds
     look: str = ""  # a widget asked for by name ("ends": a switch with a dot at each end)
     level: int = 2  # the card's level from which it shows (2: open; 3: its next level)
 
@@ -136,7 +138,8 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         "section",
         "details",
         "labels",
-        "needs",
+        "only_when",
+        "needs",  # the old name of only_when, still read
         "look",
         "level",
     }
@@ -158,7 +161,10 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         section=str(raw.get("section", "")),
         details=tuple(str(c) for c in raw.get("details", ())),
         labels=tuple(str(c) for c in raw.get("labels", ())),
-        needs=tuple((str(k), str(v)) for k, v in (raw.get("needs") or {}).items()),
+        only_when=tuple(
+            (str(k), str(v))
+            for k, v in (raw.get("only_when") or raw.get("needs") or {}).items()  # needs: old name
+        ),
         look=str(raw.get("look", "")),
         level=int(raw.get("level", 2)),
     )

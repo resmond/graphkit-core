@@ -16,7 +16,7 @@ and shrinks by its grip but never tears free (Speak & Listen: it is home).
   be seen draws notice to what a newcomer did not know was there, so a choice of a few is radio
   buttons, not a drop-down;
 - ``ordered``: a choice's choices with the default always first;
-- ``applies``, ``explain_other``, ``compact``, ``move_cursor``: an item's ``needs`` (greyed when
+- ``applies``, ``explain_other``, ``compact``, ``move_cursor``: an item's ``only_when`` (greyed when
   they do not hold), the line for the end of a switch not chosen (the **road not taken**), a
   folded row, and the row cursor;
 - ``nudge``: the − and + beside a pace slider (×0.8, ×1.2, to the nearest 5 ms);
@@ -97,7 +97,7 @@ def chosen(item: Item, value: Any) -> str:
 def applies(item: Item, name_of: Callable[[str], str]) -> bool:
     """Whether an item applies now (else it is shown greyed): ``name_of(key)`` is another item's
     value by name."""
-    return all(name_of(k) == v for k, v in item.needs)
+    return all(name_of(k) == v for k, v in item.only_when)
 
 
 def explain_other(item: Item, value: Any) -> tuple[str, int] | None:

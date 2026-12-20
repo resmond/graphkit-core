@@ -128,10 +128,10 @@ def test_the_new_fields_read_from_yaml(tmp_path):
     p.write_text(
         "id: c\ntitle: C\nshape: card\nplace: top-left\nitems:\n"
         "  - {key: r, kind: choice, choices: [enabled, disabled], look: ends, section: S,\n"
-        "     labels: [Active, Still], details: [one, two], level: 3, needs: {x: y}}\n"
+        "     labels: [Active, Still], details: [one, two], level: 3, only_when: {x: y}}\n"
     )
     item = load_spec(p).item("r")
-    assert (item.look, item.section, item.level, item.needs) == ("ends", "S", 3, (("x", "y"),))
+    assert (item.look, item.section, item.level, item.only_when) == ("ends", "S", 3, (("x", "y"),))
     assert item.labels == ("Active", "Still") and item.details == ("one", "two")
 
 
@@ -254,3 +254,12 @@ def test_try_a_move_on_the_query():
     second = try_move(q, trail)  # from a child: its parent was visited, so another variable
     assert second not in ("c", first)
     assert trail.back() == first
+
+
+def test_the_old_name_needs_still_reads_as_only_when(tmp_path):
+    p = tmp_path / "card.yaml"
+    p.write_text(
+        "id: c\ntitle: C\nshape: card\nplace: top-left\nitems:\n"
+        "  - {key: r, kind: toggle, needs: {x: y}}\n"
+    )
+    assert load_spec(p).item("r").only_when == (("x", "y"),)
