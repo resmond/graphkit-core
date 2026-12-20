@@ -1,11 +1,14 @@
 """Design values for panels, without Qt (qt-graphkit D69): one table every look is drawn from.
 
 In the spirit of ``perspective.palette`` (named colours, each with the roles it plays): colours are
-named by **role** (surface, border, text, accent ...) for three **schemes** (dark, medium: a
-slate between the two, light), beside one corner radius, a spacing scale, shadow depths
-(elevation), a type scale, motion, two densities and a family accent per kind of panel (taken
-from the palette's swatches, so a palette file recolours them too). The style sheet generators
-turn them into Qt style sheet text (plain strings: a host only applies them):
+named by **role** (surface, border, text, accent, the signal roles mark, info, ok, error ...,
+the agent's own: ``agent`` when it talks and points, ``hearing`` an open microphone, ``working``
+while it thinks; and ``selected``, the graph's selection yellow) for three **schemes** (dark,
+medium: a slate between the two, light), beside corner radii by kind (``RADII``, ``radius``),
+border widths, a spacing scale, shadow depths (elevation), a type scale, motion, two densities
+and a family accent per kind of panel (taken from the palette's swatches, so a palette file
+recolours them too). The style sheet generators turn them into Qt style sheet text (plain
+strings: a host only applies them):
 
 - ``chrome_qss``: a panel's frame, title bar, section headers, grips and drop marks;
 - ``content_qss``: the widgets inside a panel, with the same hover, pressed and keyboard focus
@@ -34,6 +37,9 @@ COLOURS: dict[str, dict[str, str]] = {
         "accent-soft": "#2b3f55", "accent-text": "#9fc6ee", "warn": "#ebcb8b",
         "danger": "#e5484d", "hover": "#323844", "pressed": "#3b4252", "subject": "#88c0d0",
         "related": "#2f4a5c", "faded": "#5a616d", "canvas": "#181a1f",
+        "mark": "#e0a43a", "on-mark": "#111111", "info": "#5b8bbd", "ok": "#7fc28a",
+        "error": "#ff8a7a", "agent": "#ff9f1c", "hearing": "#e5484d", "working": "#4c9be8",
+        "selected": "#fecf2a",
     },
     "medium": {
         "window": "#3a4049", "surface": "#4a515c", "surface-raised": "#565e6a",
@@ -42,6 +48,9 @@ COLOURS: dict[str, dict[str, str]] = {
         "accent-soft": "#3e5b70", "accent-text": "#c2e6f7", "warn": "#f5d78e",
         "danger": "#ff7b7b", "hover": "#5f6774", "pressed": "#6b7482", "subject": "#a8d8ea",
         "related": "#47616f", "faded": "#8c94a0", "canvas": "#434952",
+        "mark": "#f0b85a", "on-mark": "#111111", "info": "#8fb4dc", "ok": "#9ad4a4",
+        "error": "#ffa595", "agent": "#ffb347", "hearing": "#ff7b7b", "working": "#7db6ef",
+        "selected": "#fecf2a",
     },
     "light": {
         "window": "#e9ecf0", "surface": "#f7f8fa", "surface-raised": "#ffffff",
@@ -50,10 +59,16 @@ COLOURS: dict[str, dict[str, str]] = {
         "accent-soft": "#dbe8f6", "accent-text": "#1d5a96", "warn": "#8a5a00",
         "danger": "#c4302b", "hover": "#eef1f5", "pressed": "#dde3ea", "subject": "#2f6fae",
         "related": "#dce9f5", "faded": "#a3aab4", "canvas": "#eef1f4",
+        "mark": "#a86d00", "on-mark": "#ffffff", "info": "#2f6fae", "ok": "#2e7d43",
+        "error": "#c4302b", "agent": "#c25e00", "hearing": "#c4302b", "working": "#1f6fc0",
+        "selected": "#c99a00",
     },
 }  # fmt: skip
 
-RADIUS, RADIUS_SMALL = 6, 4
+# corner radii by kind; "pill" is more than half of any height (Qt draws it as a half circle)
+RADII = {"tiny": 3, "small": 4, "medium": 6, "large": 8, "xlarge": 10, "pill": 999}
+RADIUS, RADIUS_SMALL = RADII["medium"], RADII["small"]
+BORDER = {"thin": 1, "thick": 2}  # line widths
 SPACE = (4, 8, 12, 16)
 ELEVATION = {0: (0, 0, 0), 1: (18, 4, 90), 2: (30, 8, 140)}  # level: (blur, y offset, alpha)
 TYPE = {"title": 1.15, "body": 1.0, "small": 0.85, "mono": 0.95}
@@ -127,6 +142,23 @@ EMPHASIS_ROLE = {"subject": "subject", "related": "related", "faded": "faded", "
 def emphasis_colour(scheme: str, emphasis: str) -> str:
     """The colour an item of this emphasis is marked with, in this scheme."""
     return colour(scheme, EMPHASIS_ROLE[emphasis])
+
+
+def radius(kind: str, zoom: float = 1.0) -> int:
+    """A corner radius of this kind (``RADII``), scaled by a zoom (a card drawn larger)."""
+    r = RADII[kind]
+    return r if kind == "pill" else max(1, round(r * zoom))
+
+
+def rgba_of(hex_colour: str, alpha: int) -> tuple[int, int, int, int]:
+    """(r, g, b, alpha) of a #rrggbb colour, for a host's colour type."""
+    r, g, b = (int(hex_colour[i : i + 2], 16) for i in (1, 3, 5))
+    return r, g, b, alpha
+
+
+def rgba(hex_colour: str, alpha: int) -> str:
+    """A #rrggbb colour with an alpha (0-255), as style sheet text ``rgba(r, g, b, a)``."""
+    return "rgba({}, {}, {}, {})".format(*rgba_of(hex_colour, alpha))
 
 
 def px(base_px: int, kind: str) -> int:
