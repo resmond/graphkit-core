@@ -57,3 +57,22 @@ def test_the_ratchet_holds_on_falls_and_names_each_rise(tmp_path: Path):
     assert not r.held and r.rises == [("pkg/new.py", "colour", 0, 1)]
     assert "pkg/new.py: colour rose 0 -> 1" in H.report(r)
     assert H.main([str(tmp_path), "--baseline", str(baseline)]) == 1
+
+
+def test_the_agents_roles_in_every_scheme():
+    for s in D.SCHEMES:
+        for role in ("agent", "hearing", "working"):
+            assert D.colour(s, role).startswith("#") and len(D.colour(s, role)) == 7
+    assert (D.colour("dark", "agent"), D.colour("dark", "working")) == ("#ff9f1c", "#4c9be8")
+
+
+def test_the_authoring_cards_looks_are_one_table_per_contrast():
+    from graphkit_core.mwidget.card_looks import CARD_LOOKS, PARTS
+
+    assert set(CARD_LOOKS) == {"strong", "soft"}
+    for table in CARD_LOOKS.values():
+        assert tuple(table) == PARTS
+        for look in table.values():
+            assert all(c.startswith("#") for c in (look.fill, look.border, look.text))
+            assert 0 < look.rest <= 1
+    assert CARD_LOOKS["strong"]["chosen"].border == D.colour("dark", "accent-text")

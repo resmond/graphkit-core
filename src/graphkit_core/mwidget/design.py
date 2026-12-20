@@ -1,12 +1,13 @@
 """Design values for panels, without Qt (qt-graphkit D69): one table every look is drawn from.
 
 In the spirit of ``perspective.palette`` (named colours, each with the roles it plays): colours are
-named by **role** (surface, border, text, accent, and the signal roles mark, info, ok, error ...)
-for three **schemes** (dark, medium: a slate between the two, light), beside corner radii by kind
-(``RADII``, ``radius``), border widths, a spacing scale, shadow depths
-(elevation), a type scale, motion, two densities and a family accent per kind of panel (taken
-from the palette's swatches, so a palette file recolours them too). The style sheet generators
-turn them into Qt style sheet text (plain strings: a host only applies them):
+named by **role** (surface, border, text, accent, the signal roles mark, info, ok, error ...,
+and the agent's own: ``agent`` when it talks and points, ``hearing`` an open microphone,
+``working`` while it thinks) for three **schemes** (dark, medium: a slate between the two,
+light), beside corner radii by kind (``RADII``, ``radius``), border widths, a spacing scale,
+shadow depths (elevation), a type scale, motion, two densities and a family accent per kind of
+panel (taken from the palette's swatches, so a palette file recolours them too). The style
+sheet generators turn them into Qt style sheet text (plain strings: a host only applies them):
 
 - ``chrome_qss``: a panel's frame, title bar, section headers, grips and drop marks;
 - ``content_qss``: the widgets inside a panel, with the same hover, pressed and keyboard focus
@@ -36,7 +37,7 @@ COLOURS: dict[str, dict[str, str]] = {
         "danger": "#e5484d", "hover": "#323844", "pressed": "#3b4252", "subject": "#88c0d0",
         "related": "#2f4a5c", "faded": "#5a616d", "canvas": "#181a1f",
         "mark": "#e0a43a", "on-mark": "#111111", "info": "#5b8bbd", "ok": "#7fc28a",
-        "error": "#ff8a7a",
+        "error": "#ff8a7a", "agent": "#ff9f1c", "hearing": "#e5484d", "working": "#4c9be8",
     },
     "medium": {
         "window": "#3a4049", "surface": "#4a515c", "surface-raised": "#565e6a",
@@ -46,7 +47,7 @@ COLOURS: dict[str, dict[str, str]] = {
         "danger": "#ff7b7b", "hover": "#5f6774", "pressed": "#6b7482", "subject": "#a8d8ea",
         "related": "#47616f", "faded": "#8c94a0", "canvas": "#434952",
         "mark": "#f0b85a", "on-mark": "#111111", "info": "#8fb4dc", "ok": "#9ad4a4",
-        "error": "#ffa595",
+        "error": "#ffa595", "agent": "#ffb347", "hearing": "#ff7b7b", "working": "#7db6ef",
     },
     "light": {
         "window": "#e9ecf0", "surface": "#f7f8fa", "surface-raised": "#ffffff",
@@ -56,7 +57,7 @@ COLOURS: dict[str, dict[str, str]] = {
         "danger": "#c4302b", "hover": "#eef1f5", "pressed": "#dde3ea", "subject": "#2f6fae",
         "related": "#dce9f5", "faded": "#a3aab4", "canvas": "#eef1f4",
         "mark": "#a86d00", "on-mark": "#ffffff", "info": "#2f6fae", "ok": "#2e7d43",
-        "error": "#c4302b",
+        "error": "#c4302b", "agent": "#c25e00", "hearing": "#c4302b", "working": "#1f6fc0",
     },
 }  # fmt: skip
 
