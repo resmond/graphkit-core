@@ -1,0 +1,59 @@
+"""Design's radius, border and signal-colour tokens (D69, 2026-12-20) and the hard-coded styling
+count behind qt-graphkit's ratchet."""
+
+from pathlib import Path
+
+from graphkit_core.mwidget import design as D
+from graphkit_core.mwidget import hard_coded as H
+
+
+def test_radii_scale_with_zoom_and_a_pill_stays_a_pill():
+    assert D.RADIUS == D.radius("medium") and D.RADIUS_SMALL == D.radius("small")
+    sizes = [D.radius(k) for k in ("tiny", "small", "medium", "large", "xlarge", "pill")]
+    assert sizes == sorted(sizes)
+    assert D.radius("small", 2.0) == 2 * D.radius("small") and D.radius("tiny", 0.01) == 1
+    assert D.radius("pill", 0.5) == D.radius("pill")
+    assert D.BORDER["thin"] < D.BORDER["thick"]
+
+
+def test_every_scheme_has_the_signal_roles_and_alpha_colours_read_back():
+    for s in D.SCHEMES:
+        for role in ("mark", "on-mark", "info", "ok", "error", "warn", "danger"):
+            assert D.colour(s, role).startswith("#") and len(D.colour(s, role)) == 7
+    assert D.rgba_of("#e0a43a", 40) == (224, 164, 58, 40)
+    assert D.rgba("#e0a43a", 40) == "rgba(224, 164, 58, 40)"
+
+
+def test_counts_follow_the_night_hook_line_by_line():
+    text = "\n".join(
+        [
+            'a = "#e0a43a"; b = "#fff"',  # colour (one line, two hits)
+            "QColor(240, 176, 64)",  # colour
+            "QColor(*rgba_of(x, 3))",  # a token: not counted
+            "QLabel { border: 1px solid; border-radius: 4px; padding: 2px; }",  # px radius margins
+            "padding: {s0}px",  # margins (any padding line), not px (no digit)
+            "lay.setContentsMargins(0, 0, 0, 0)",  # margins
+            "lay.setContentsMargins(s, s, s, s)",  # a token
+            "p.drawRoundedRect(r, 7, 7)",  # radius
+        ]
+    )
+    assert H.count_text(text) == {"colour": 2, "px": 1, "margins": 3, "radius": 2}
+
+
+def test_the_ratchet_holds_on_falls_and_names_each_rise(tmp_path: Path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "a.py").write_text('C = "#123456"\nM = "margin: 2px"\n')
+    (tmp_path / "pkg" / "plain.py").write_text("x = 1\n")
+    counts = H.count_tree(tmp_path)
+    assert counts == {"pkg/a.py": {"colour": 1, "px": 1, "margins": 1, "radius": 0}}
+    baseline = tmp_path / "baseline.json"
+    assert H.main([str(tmp_path), "--baseline", str(baseline), "--write"]) == 0
+    assert H.load(baseline) == counts and H.main([str(tmp_path), "--baseline", str(baseline)]) == 0
+    (tmp_path / "pkg" / "a.py").write_text('C = "#123456"\n')  # fell: still held
+    r = H.compare(H.load(baseline), H.count_tree(tmp_path))
+    assert r.held and ("pkg/a.py", "px", 1, 0) in r.falls
+    (tmp_path / "pkg" / "new.py").write_text('X = "#abcdef"\n')  # a new file counts from 0
+    r = H.compare(H.load(baseline), H.count_tree(tmp_path))
+    assert not r.held and r.rises == [("pkg/new.py", "colour", 0, 1)]
+    assert "pkg/new.py: colour rose 0 -> 1" in H.report(r)
+    assert H.main([str(tmp_path), "--baseline", str(baseline)]) == 1
