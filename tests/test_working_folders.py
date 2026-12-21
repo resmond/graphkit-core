@@ -10,10 +10,15 @@ from __future__ import annotations
 import json
 import os
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from graphkit_core.lens import LensError, LensStore, combine, members
+from graphkit_core.lens.format import loads
+from graphkit_core.lens.tools import lens_tools
+from graphkit_core.tools import DirectTools
 from graphkit_core.working import compile_record, compile_rows, load, why, why_text
 from graphkit_core.working.candidate import CandidateLens, candidate, rebuild
 from graphkit_core.working.folders import folders_answer
@@ -150,6 +155,89 @@ def test_a_candidate_lens_is_saved_rebuilt_and_says_when_it_is_stale(pd, tmp_pat
     assert any("asked with" in w for w in rebuild(back, other).why)
     with pytest.raises(ValueError, match="not a candidate lens"):
         CandidateLens.from_dict({"format": "something else"})
+
+
+LENS = """
+name = "PartDesign: pad and its family"
+description = "One group of PartDesign's files grouped by their links"
+[grouping]
+candidate = "partdesign-by-links.yaml"
+holding = "src/Mod/PartDesign/App/FeaturePad"
+key = "freecad:{id}"
+"""
+
+
+@pytest.fixture
+def lenses(pd, tmp_path):
+    g = group(pd.graph, pd.nodes_in("members"), BY_LINKS)
+    candidate("partdesign-by-links", pd, g, made="2026-12-21").save(
+        tmp_path / "partdesign-by-links.yaml"
+    )
+    store = LensStore(tmp_path)
+    store.save(LENS)
+    return store, g
+
+
+def test_a_lens_of_one_group_names_its_files_as_the_source_keys_them(lenses):
+    store, g = lenses
+    lens = store.load("PartDesign: pad and its family")
+    assert lens.kind == "grouping" and lens.describe()["holding"].endswith("FeaturePad")
+    m = members(lens)
+    i = g.group_of()["src/Mod/PartDesign/App/FeaturePad"]
+    assert m.group == i
+    units = g.named[i]
+    assert "freecad:src/Mod/PartDesign/App/FeaturePad.cpp" in m.uids
+    assert "freecad:src/Mod/PartDesign/App/FeaturePad.h" in m.uids
+    assert len(m.uids) >= len(units) and all(
+        u.startswith("freecad:src/Mod/PartDesign/") for u in m.uids
+    )
+    about = m.about()
+    assert f"Group {i + 1} of {len(g.named)}" in about and "not a fact" in about
+    assert "d24e6c55fc" in about
+
+
+def test_a_grouping_lens_by_number_by_file_and_combined(lenses, tmp_path):
+    store, g = lenses
+    by_file = loads(LENS.replace('App/FeaturePad"', 'App/FeaturePad.h"'))
+    by_file = replace(by_file, folder=tmp_path)
+    assert members(by_file).uids == members(store.load("PartDesign: pad and its family")).uids
+    first = replace(
+        loads(LENS.replace('holding = "src/Mod/PartDesign/App/FeaturePad"', "group = 1")),
+        folder=tmp_path,
+    )
+    assert members(first).group == 0 and len(set(members(first).uids)) >= len(g.named[0])
+    both = combine([members(first).uids, members(by_file).uids], "all")
+    assert both == ([] if members(by_file).group else list(members(first).uids))
+
+
+def test_a_grouping_lens_says_what_is_wrong(lenses, tmp_path):
+    with pytest.raises(LensError, match="holding .* or group"):
+        loads(LENS.replace('holding = "src/Mod/PartDesign/App/FeaturePad"', ""))
+    with pytest.raises(LensError, match="with \\{id\\}"):
+        loads(LENS.replace('"freecad:{id}"', '"freecad"'))
+    with pytest.raises(LensError, match="one of \\[results\\]"):
+        loads(LENS + '[query]\nname = "x"\n')
+    far = replace(
+        loads(LENS.replace('holding = "src/Mod/PartDesign/App/FeaturePad"', "group = 99")),
+        folder=tmp_path,
+    )
+    with pytest.raises(LensError, match="not a number 99"):
+        members(far)
+    elsewhere = replace(loads(LENS.replace('App/FeaturePad"', 'App/Nowhere"')), folder=tmp_path)
+    with pytest.raises(LensError, match="none of the"):
+        members(elsewhere)
+    with pytest.raises(LensError, match="candidate"):
+        members(replace(loads(LENS), folder=tmp_path / "missing"))
+
+
+def test_read_lens_tells_an_agent_what_a_grouping_lens_is(lenses):
+    store, _ = lenses
+    tools = DirectTools(lens_tools(lambda: store, lambda name: None))
+    got = tools.call("read_lens", {"name": "PartDesign: pad and its family"})
+    assert not got.is_error, got.content
+    out = json.loads(got.content)
+    assert out["kind"] == "grouping" and "candidate lens" in out["about"]
+    assert out["page"][0].startswith("freecad:src/Mod/PartDesign/")
 
 
 # ---- live: the shape holds on today's graph (opt-in) ---------------------------------------

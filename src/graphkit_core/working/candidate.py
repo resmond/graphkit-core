@@ -2,7 +2,9 @@
 never as a fact (requirement 3). Saved as YAML; read back, it is rebuilt from the facts of a
 working graph, and says when the graph is not the one it was made on and how much of it holds.
 
-The groups are kept beside the rule only to compare a rebuild with: the rule is the lens.
+The groups are kept beside the rule only to compare a rebuild with, and the files of each unit
+so that a lens of one group (``graphkit_core.lens``, ``[grouping]``) can name its members without
+working it out again: the rule is the lens.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from typing import Any
 import yaml
 
 from graphkit_core.working.compile import WorkingGraph
-from graphkit_core.working.grouping import Grouping, GroupingRule, group, pair_share
+from graphkit_core.working.grouping import Grouping, GroupingRule, group, pair_share, units_of
 
 FORMAT = "graphkit/candidate-lens/1"
 
@@ -31,6 +33,23 @@ class CandidateLens:
     made: str = ""  # ISO date
     groups: tuple[tuple[str, ...], ...] = ()  # the named groups when it was made
     note: str = ""
+    files: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # unit -> member ids
+    stability: float | None = None  # when it was made
+    top: tuple[tuple[str, ...], ...] = ()  # each named group's most linked units
+
+    def group_holding(self, unit: str) -> int:
+        """The index of the named group that holds ``unit`` (a unit, or one of its files)."""
+        for i, g in enumerate(self.groups):
+            if unit in g or any(unit in self.files.get(u, ()) for u in g):
+                return i
+        raise KeyError(f"{unit!r} is in none of the {len(self.groups)} groups of {self.name}")
+
+    def members_of(self, i: int) -> list[str]:
+        """The member ids (files) of named group ``i``; a unit stands for itself when its files
+        were not kept."""
+        if not 0 <= i < len(self.groups):
+            raise IndexError(f"{self.name} has {len(self.groups)} groups, not a number {i + 1}")
+        return [f for u in self.groups[i] for f in self.files.get(u, (u,))]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -43,7 +62,10 @@ class CandidateLens:
             "revision": self.revision,
             "made": self.made,
             "note": self.note,
+            "stability": self.stability,
             "groups": [list(g) for g in self.groups],
+            "top": [list(t) for t in self.top],
+            "files": {u: list(f) for u, f in self.files.items()},
         }
 
     @classmethod
@@ -61,6 +83,9 @@ class CandidateLens:
             str(d.get("made", "")),
             tuple(tuple(g) for g in d.get("groups") or ()),
             str(d.get("note", "")),
+            {u: tuple(f) for u, f in (d.get("files") or {}).items()},
+            d.get("stability"),
+            tuple(tuple(t) for t in d.get("top") or ()),
         )
 
     def save(self, path: Path) -> Path:
@@ -78,6 +103,10 @@ def candidate(
     name: str, wg: WorkingGraph, grouping: Grouping, note: str = "", made: str = ""
 ) -> CandidateLens:
     """Keep a grouping worked out on ``wg`` as a candidate lens."""
+    named = [sorted(g) for g in grouping.named]
+    kept = {u for g in named for u in g}
+    files = units_of(wg.graph, wg.nodes_in("members"), grouping.rule.unit)
+    index = {g: i for i, g in enumerate(grouping.groups)}
     return CandidateLens(
         name,
         wg.question.id,
@@ -85,8 +114,11 @@ def candidate(
         grouping.rule,
         wg.revision,
         made or date.today().isoformat(),
-        tuple(tuple(sorted(g)) for g in grouping.named),
+        tuple(tuple(g) for g in named),
         note,
+        {u: tuple(sorted(f)) for u, f in files.items() if u in kept},
+        grouping.stability,
+        tuple(tuple(grouping.top.get(index[g], ())) for g in grouping.named),
     )
 
 

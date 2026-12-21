@@ -168,8 +168,8 @@ where = { directness = "direct" }
         "name": "x"
     }
     for text, message in [
-        ('name = "x"\n', "one of them"),
-        ('name = "x"\n[results]\nrun = "r"\n[query]\nname = "q"\n', "one of them"),
+        ('name = "x"\n', "give one of"),
+        ('name = "x"\n[results]\nrun = "r"\n[query]\nname = "q"\n', "give one of"),
         ('name = ""\n[query]\nname = "q"\n', "name: a non-empty string"),
         ('name = "x"\ncolour = 1\n[query]\nname = "q"\n', "unknown keys"),
         ('name = "x"\n[results]\nrun = "r"\nreview = "all"\n', "results.review: one of"),

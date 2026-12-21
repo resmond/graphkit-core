@@ -52,6 +52,8 @@ def lens_tools(
         m = members(lens, results_for, run_query)
         page = m.uids[offset : offset + limit]
         out: dict[str, Any] = {**lens.describe(), "members": len(m.uids), "offset": offset}
+        if m.grouping is not None:
+            out["about"] = m.about()
         if m.results is None:
             out["page"] = list(page)
             return out
