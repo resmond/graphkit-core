@@ -290,3 +290,40 @@ def test_live_answers_keep_their_shape(question, type_name):
     assert a.halves and a.halves[0].tests > 0 and a.who_knows
     inherited = any("has no execute() of its own" in i.text for i in a.not_seen)
     assert inherited is (type_name == "Part::Cut")
+
+
+# ---- the form: parts, and a link's type from a column ------------------------------------
+def test_each_step_names_its_part_and_a_wrong_one_is_refused(question):
+    assert [s.part for s in question.steps] == [
+        "subject", "reach", "shared", "shared", "reach", "reach", "tests", "history",
+    ]  # fmt: skip
+    raw = {
+        "id": "q", "inputs": {"x": {"ask": ""}},
+        "step": [{"id": "a", "ask": "", "part": "nonsense", "inputs": {"x": "inputs.x"},
+                  "cypher": "RETURN $x AS y", "nodes": [{"key": "y", "label": "L"}], "limits": []}],
+    }  # fmt: skip
+    with pytest.raises(StepsError, match="part must be one of"):
+        parse(raw)
+
+
+def test_a_link_takes_its_type_from_a_column():
+    raw = {
+        "id": "q", "inputs": {},
+        "step": [
+            {"id": "n", "ask": "", "inputs": {}, "cypher": "RETURN 1 AS k",
+             "nodes": [{"key": "k", "label": "F"}], "limits": []},
+            {"id": "l", "ask": "", "inputs": {}, "cypher": "RETURN 1",
+             "nodes": [], "links": [{"from": "a", "to": "b", "type": {"column": "kind"}}],
+             "limits": []},
+        ],
+    }  # fmt: skip
+    q = parse(raw)
+    assert q.step("l").columns == {"a", "b", "kind"}
+    rows = {"n": [{"k": "x"}, {"k": "y"}], "l": [{"a": "x", "b": "y", "kind": "CALLS"},
+                                                 {"a": "x", "b": "y", "kind": "READS"}]}  # fmt: skip
+    wg = compile_rows(q, {}, rows, "r")
+    assert sorted(e.type for e in wg.edges_of("l")) == ["CALLS", "READS"]
+    bad = {**raw, "step": [raw["step"][0], {**raw["step"][1], "links": [
+        {"from": "a", "to": "b", "type": {"col": "kind"}}]}]}  # fmt: skip
+    with pytest.raises(StepsError, match="a link's type is a name"):
+        parse(bad)

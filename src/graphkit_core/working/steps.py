@@ -23,6 +23,9 @@ Rows = list[dict[str, Any]]
 Ask = Callable[[str, dict[str, Any]], tuple[list[str], Rows]]
 
 _NEEDED = {"id", "ask", "inputs", "cypher", "nodes", "limits"}
+# Which part of an answer a step feeds: the same words in every question (codegraph's form), so
+# that an answer is read by part and kind of edge, never by a question's step names
+PARTS = ("subject", "reach", "shared", "members", "links", "history", "tests")
 
 
 class StepsError(ValueError):
@@ -40,8 +43,12 @@ class NodeSpec:
 class LinkSpec:
     source: str  # column of the "from" end
     target: str  # column of the "to" end
-    type: str
+    type: str  # the relationship's type, or "" when a column holds it
     about: Mapping[str, str]
+    type_column: str = ""  # the column holding the type ({ column = "kind" } in the form)
+
+    def type_of(self, row: Mapping[str, Any]) -> str:
+        return str(row[self.type_column]) if self.type_column else self.type
 
 
 @dataclass(frozen=True)
@@ -53,10 +60,12 @@ class Step:
     nodes: tuple[NodeSpec, ...]
     links: tuple[LinkSpec, ...]
     limits: tuple[str, ...]
+    part: str = ""  # one of PARTS; "": none
 
     @property
     def columns(self) -> set[str]:
         out = {n.key for n in self.nodes} | {c for ln in self.links for c in (ln.source, ln.target)}
+        out |= {ln.type_column for ln in self.links if ln.type_column}
         for part in (*self.nodes, *self.links):
             out |= set(part.about.values())
         return out
@@ -69,6 +78,10 @@ class Question:
     project: str
     inputs: Mapping[str, Mapping[str, Any]]  # name -> {ask, default?}
     steps: tuple[Step, ...]
+
+    def in_part(self, part: str) -> tuple[Step, ...]:
+        """The steps that feed one part of the answer, in order."""
+        return tuple(s for s in self.steps if s.part == part)
 
     def step(self, step_id: str) -> Step:
         for s in self.steps:
@@ -93,6 +106,15 @@ def _about(raw: Any) -> dict[str, str]:
     return out
 
 
+def _link(name: str, sid: str, ln: Mapping[str, Any]) -> LinkSpec:
+    kind = ln["type"]
+    if isinstance(kind, Mapping):
+        if set(kind) != {"column"}:
+            raise StepsError(f"{name}, step {sid}: a link's type is a name, or {{ column = ... }}")
+        return LinkSpec(ln["from"], ln["to"], "", _about(ln.get("about")), str(kind["column"]))
+    return LinkSpec(ln["from"], ln["to"], str(kind), _about(ln.get("about")))
+
+
 def parse(raw: Mapping[str, Any]) -> Question:
     """A question from its TOML tables, checked: every input names something earlier."""
     name = raw.get("id", "?")
@@ -109,6 +131,8 @@ def parse(raw: Mapping[str, Any]) -> Question:
             where, _, column = source.partition(".")
             if column not in known.get(where, ()):
                 raise StepsError(f"{name}, step {sid}: input {source} is not from before it")
+        if s.get("part", "") not in ("", *PARTS):
+            raise StepsError(f"{name}, step {sid}: part must be one of {', '.join(PARTS)}")
         used = set(re.findall(r"\$(\w+)", s["cypher"])) - {"project"}
         if used != set(sources):
             raise StepsError(f"{name}, step {sid}: Cypher uses {sorted(used)}, not its inputs")
@@ -118,11 +142,9 @@ def parse(raw: Mapping[str, Any]) -> Question:
             sources,
             s["cypher"],
             tuple(NodeSpec(n["key"], n["label"], _about(n.get("about"))) for n in s["nodes"]),
-            tuple(
-                LinkSpec(ln["from"], ln["to"], ln["type"], _about(ln.get("about")))
-                for ln in s.get("links", ())
-            ),
+            tuple(_link(name, sid, ln) for ln in s.get("links", ())),
             tuple(s["limits"]),
+            s.get("part", ""),
         )
         known[sid] = step.columns
         steps.append(step)

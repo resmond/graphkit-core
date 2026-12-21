@@ -3,8 +3,10 @@ this code?", read from a working graph, in four parts: affected, would notice, w
 seen. Plain data with a short text form; every item names the nodes and edges it stands for, and
 ``why`` explains any of them: the step that found it, or the rule and the edges beneath it.
 
-Which step plays which part is in ``Reading``; its defaults are the step names of codegraph's
-``change-execute``. Nothing here names a project's types.
+The answer is read by **part** (each step says which part of the answer it feeds, codegraph's
+form) and by kind of edge, never by a question's step names, so any question with these parts
+can be answered (requirement 13). ``Reading`` names the kinds of edge. Nothing here names a
+project's types.
 """
 
 from __future__ import annotations
@@ -22,20 +24,29 @@ from graphkit_core.working.derive import ABOUT, WOULD_NOTICE, Edges, reach, shor
 
 @dataclass(frozen=True)
 class Reading:
-    """Which step plays which part, and the person's inputs that matter here."""
+    """The kinds of edge the answer reads, as the source names them. Parts: ``subject`` (the
+    thing asked about -RUNS-> the function it runs), ``shared`` (who else calls what it calls;
+    which other things run those), ``reach`` (what is called in turn, and written), ``tests``
+    and ``history``. The threshold for following a function is the person's input that the
+    ``shared`` part takes (default ``FEW``)."""
 
-    start: str = "execute"  # the type -> the function its recompute runs
-    shared: str = "shared"  # who else calls what the start calls
-    types: str = "types"  # every type that runs one of the followed functions
-    inside: str = "inside"  # what the followed functions call in turn
-    writes: str = "writes"
-    tests: str = "tests"
-    history: str = "history"
-    subject: str = "type"  # the input naming what is changed
-    few: str = "few"  # the input: more callers than this is a general helper
     edges: Edges = Edges()
     writes_type: str = "WRITES"
-    inherited: str = "inherited"  # on the start's link: the function is a base class's
+    function: str = "Function"  # the label of what is called
+    inherited: str = "inherited"  # on the subject's link: the function is a base class's
+
+
+FEW = 5
+
+
+def _given(wg: WorkingGraph, part: str) -> list[Any]:
+    """The person's inputs that the steps of a part take, in order."""
+    out = []
+    for step in wg.question.in_part(part):
+        for sources in step.inputs.values():
+            if sources[0].startswith("inputs."):
+                out.append(wg.inputs.get(sources[0].removeprefix("inputs.")))
+    return out
 
 
 @dataclass(frozen=True)
@@ -118,14 +129,14 @@ def _name(wg: WorkingGraph, node_id: str) -> str:
 def answer(wg: WorkingGraph, reading: Reading = Reading()) -> Answer:
     """Derive *would notice* (afresh) and read the four parts from the working graph."""
     g, r = wg.graph, reading
-    few = int(wg.inputs.get(r.few, 5))
-    subject = wg.inputs.get(r.subject, "")
+    few = next((int(v) for v in _given(wg, "shared") if isinstance(v, int)), FEW)
+    subject = next((str(v) for v in _given(wg, "subject")), "")
     g.discard_derived(WOULD_NOTICE)
     noticed = would_notice(g, few, r.edges)
 
-    starts = [e for e in wg.edges_of(r.start, r.edges.runs)]
+    starts = wg.edges_in("subject", r.edges.runs)
     start_fns = list(dict.fromkeys(e.target for e in starts))
-    shared_calls = wg.edges_of(r.shared, r.edges.calls)
+    shared_calls = wg.edges_in("shared", r.edges.calls)
     shared_fns = list(dict.fromkeys(e.target for e in shared_calls if e.target not in start_fns))
     runs = [e for e in g.edges.values() if e.type == r.edges.runs]
 
@@ -163,7 +174,7 @@ def answer(wg: WorkingGraph, reading: Reading = Reading()) -> Answer:
                 {"kind": "shared"},
             )
         )
-    inside = [n for n in wg.nodes_of(r.inside) if n.id not in start_fns + shared_fns]
+    inside = [n for n in wg.nodes_in("reach", r.function) if n.id not in (*start_fns, *shared_fns)]
     own = [n for n in inside if n.properties.get(r.edges.callers) == 1]
     for n in own:
         affected.append(Item(f"{n.label}: called from here only", (n.id,), {"kind": "own"}))
@@ -175,11 +186,11 @@ def answer(wg: WorkingGraph, reading: Reading = Reading()) -> Answer:
                 f"{len(counted)} more functions called, each with other callers too (up to "
                 f"{top.label}, {top.properties.get(r.edges.callers, 0):,} callers): counted, "
                 "not followed",
-                (r.inside, *(n.id for n in counted)),
+                (*(s.id for s in wg.question.in_part("reach")), *(n.id for n in counted)),
                 {"kind": "counted", "count": len(counted)},
             )
         )
-    for e in wg.edges_of(r.writes, r.writes_type):
+    for e in wg.edges_in("reach", r.writes_type):
         if not any(e.target in i.ids for i in affected if i.facts.get("kind") == "writes"):
             affected.append(
                 Item(f"writes {_name(wg, e.target)}", (e.target, e.id), {"kind": "writes"})
@@ -220,7 +231,7 @@ def answer(wg: WorkingGraph, reading: Reading = Reading()) -> Answer:
 
     # ---- who knows ---------------------------------------------------------------------
     knows = []
-    for n in wg.nodes_of(r.history):
+    for n in wg.nodes_in("history"):
         p = n.properties
         top = ", ".join(p.get("top_authors") or ())
         knows.append(
@@ -238,9 +249,9 @@ def answer(wg: WorkingGraph, reading: Reading = Reading()) -> Answer:
     if not starts:
         unseen.append(
             Item(
-                f"Could not follow {subject}: step {r.start} found no function that its "
-                "recompute runs; nothing below it was asked.",
-                (r.start,),
+                f"Could not follow {subject}: nothing was found for it to run; nothing below "
+                "it was asked.",
+                tuple(s.id for s in wg.question.in_part("subject")),
             )
         )
     for e in starts:

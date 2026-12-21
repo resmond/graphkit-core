@@ -51,6 +51,24 @@ class WorkingGraph:
             and (type_ is None or self.graph.edges[i].type == type_)
         ]
 
+    def nodes_in(self, part: str, label: str | None = None) -> list[Node]:
+        """The nodes the steps of one part found (``Step.part``), each once, in order."""
+        out: dict[str, Node] = {}
+        for step in self.question.in_part(part):
+            out.update((n.id, n) for n in self.nodes_of(step.id, label) if n.id not in out)
+        return list(out.values())
+
+    def edges_in(self, part: str, type_: str | None = None) -> list[Edge]:
+        """The edges the steps of one part found, each once, in order."""
+        out: dict[str, Edge] = {}
+        for step in self.question.in_part(part):
+            out.update((e.id, e) for e in self.edges_of(step.id, type_) if e.id not in out)
+        return list(out.values())
+
+    def rows_in(self, part: str) -> bool:
+        """Whether any step of the part found anything."""
+        return any(self.rows.get(s.id) for s in self.question.in_part(part))
+
     @property
     def limits(self) -> dict[str, tuple[str, ...]]:
         """Each step's known limits, by step id: what it cannot see."""
@@ -93,11 +111,12 @@ def compile_rows(
                     continue
                 props = {p: row[c] for p, c in ln.about.items() if row.get(c) is not None}
                 a, b = _value(a), _value(b)
-                eid = edge_id(ln.type, a, b)
+                kind = ln.type_of(row)
+                eid = edge_id(kind, a, b)
                 before = wg.graph.edges.get(eid)
                 if before is not None:  # found again: keep what the earlier step said of it
                     props = {**before.properties, **props}
-                edges.append(Edge(eid, ln.type, a, b, props))
+                edges.append(Edge(eid, kind, a, b, props))
         wg.graph.merge(Subgraph(tuple(nodes), tuple(edges)))
         for n in nodes:
             found(n.id, step.id)

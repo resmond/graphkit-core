@@ -22,6 +22,9 @@ dependencies = [
 neo4j = ["neo4j>=6.4"]
 # graphkit_core.claude_chat (Claude through the Anthropic API)
 claude = ["anthropic>=2.16.0"]
+# graphkit_core.working.grouping (groupings in the working-graph engine: Louvain, as codegraph's
+# cg-structure, so the engine can reproduce its clusters)
+analysis = ["networkx>=3.4"]
 
 [project.scripts]
 # Claude Code starts it as a stdio MCP server (D18).
@@ -39,6 +42,8 @@ dev = [
     # The [neo4j] extra's driver, for the adapter's tests and live checks.
     "neo4j>=6.4",
     "anthropic>=2.16.0",
+    # The [analysis] extra, for the working-graph engine's groupings.
+    "networkx>=3.4",
 ]
 
 [build-system]
