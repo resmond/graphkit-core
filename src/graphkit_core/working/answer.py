@@ -98,6 +98,15 @@ class Answer:
         return "\n".join(out)
 
 
+def test_name(name: str) -> str:
+    """A test's name as a person reads it beside its file: a dotted Python name keeps its
+    last two parts (``a.b.TestPad.TestPad.testBoxCase`` -> ``TestPad.testBoxCase``); a C++
+    name (with ``::``) stays whole."""
+    if "::" in name or name.count(".") < 2:
+        return name
+    return ".".join(name.rsplit(".", 2)[-2:])
+
+
 def _tests(n: int) -> str:
     return "1 test that creates" if n == 1 else f"{n} tests that create"
 
@@ -187,10 +196,10 @@ def answer(wg: WorkingGraph, reading: Reading = Reading()) -> Answer:
             if e.properties["strength"] == ABOUT:
                 n = g.node(e.source)
                 via = short_name(str(e.properties["via"]))
+                file = PurePath(str(n.properties.get("file", ""))).name
                 notice.append(
                     Item(
-                        f"{n.label} ({PurePath(str(n.properties.get('file', ''))).name}): "
-                        f"about {via}{extra}",
+                        f"{test_name(n.label)} ({file}): about {via}{extra}",
                         (e.id,),
                         {"strength": ABOUT, "function": h.function},
                     )

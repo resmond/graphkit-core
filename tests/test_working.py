@@ -176,6 +176,18 @@ def test_every_item_can_say_why_it_is_there(pad):
     assert "resting on" in why_text(pad, edge)
 
 
+def test_test_names_are_short_beside_their_file(pad):
+    from graphkit_core.working.answer import test_name
+
+    assert test_name("Mod.PartDesign.PartDesignTests.TestPad.TestPad.testBoxCase") == (
+        "TestPad.testBoxCase"
+    )
+    assert test_name("PadTest_X_Test::TestBody") == "PadTest_X_Test::TestBody"
+    assert test_name("plain") == "plain"
+    texts = [i.text for i in answer(pad).would_notice]
+    assert "TestPad.testBoxCase (TestPad.py): about Pad" in texts
+
+
 def test_the_answer_is_plain_data_with_a_text_form(pad):
     a = answer(pad)
     json.dumps(a.to_dict())
