@@ -93,8 +93,8 @@ def findings_tools(
         provider, n = text(), node(node_id)
         if n is None:
             return {"node": node_id, "none": "not shown in the view"}
-        if provider is None:
-            return {"node": node_id, "none": "the open source has no node text"}
+        if provider is None or not hasattr(provider, "tables"):
+            return {"node": node_id, "none": "the open source has no tables of node text"}
         try:
             return findings_report(provider, n, show)
         except TextUnavailable as exc:

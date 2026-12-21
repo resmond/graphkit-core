@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from graphkit_core.findings_tools import findings_report, findings_text, findings_tools
 from graphkit_core.model import Node
-from graphkit_core.node_text import TableSpec, TableText, Texts
+from graphkit_core.node_text import NoText, TableSpec, TableText, Texts
 
 FINDINGS = TableSpec(frozenset({"Function"}), "Findings", ("Line", "Rule"), "$key", "Some lag.")
 MEASURES = TableSpec(frozenset({"Function", "File"}), "Measures", ("Measure", "Value"), "$key")
@@ -56,7 +56,9 @@ def test_the_tool_finds_the_node_and_says_why_not():
     assert tool.handler(FN.id, show=1)["findings"][0]["rule"] == "a"
     assert tool.handler("Function:gone")["none"] == "not shown in the view"
     (bare,) = findings_tools(lambda: None, shown.get)
-    assert bare.handler(FN.id)["none"] == "the open source has no node text"
+    assert bare.handler(FN.id)["none"] == "the open source has no tables of node text"
+    (plain,) = findings_tools(lambda: NoText(), shown.get)
+    assert plain.handler(FN.id)["none"] == "the open source has no tables of node text"
 
     def broken(spec, key):
         raise RuntimeError("database gone")
