@@ -2,7 +2,8 @@
 id: brief-2026-12-21-working-graph-engine-second-slice
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: graphkit-core@754ec31
 read_first:
   - src/graphkit_core/working/__init__.py
   - src/graphkit_core/working/answer.py
@@ -86,3 +87,13 @@ choosing its own steps, Rust.
 - A saved candidate lens rebuilds, and says when it is stale.
 - Both questions read their parts from the form.
 - This repository's checks pass, and the owner has read one answer and found it useful.
+
+## Outcome
+
+- The grouping by links reproduces the server's clusters exactly: PartDesign 9 groups (stability 0.64), Part 11 (0.94),
+  Gui 10 (0.52). The grouping by shared commits gives PartDesign 6 groups (0.90).
+- PartDesign: 8 of the 9 link groups span App and Gui (feature families); shared commits follow the folders instead
+  (78% of changed-together pairs share a folder, 54% of linked pairs).
+- Gui answers live only with a null-safe `history` step; the fix is in codegraph's
+  brief-2026-12-21-history-step-null-date. Until then the live Gui test is marked as an expected failure.
+- Step vocabularies (requirement 5): `docs/notes/2026-12-21-step-vocabularies.md`; its proposal is not yet agreed.
