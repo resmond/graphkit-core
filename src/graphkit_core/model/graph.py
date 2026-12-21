@@ -66,6 +66,8 @@ class Node:
 
 @dataclass(frozen=True)
 class Edge:
+    """A relationship: a fact from a source, or derived by a rule from other edges."""
+
     id: str
     type: str
     source: str  # node id
@@ -73,9 +75,20 @@ class Edge:
     properties: Mapping[str, Any] = field(default_factory=dict)
     source_port: str | None = None  # None = the node type's default output port
     target_port: str | None = None  # None = the node type's default input port
+    # derived: the rule that made it ("" for a fact), and the ids of the edges it rests on
+    rule: str = ""
+    rests_on: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "properties", _read_only(self.properties))
+        object.__setattr__(self, "rests_on", tuple(self.rests_on))
+        if self.rests_on and not self.rule:
+            raise ValueError(f"edge {self.id!r}: rests on edges but names no rule")
+
+    @property
+    def derived(self) -> bool:
+        """Worked out by a rule, not said by the source: it can go without touching a fact."""
+        return bool(self.rule)
 
 
 @dataclass(frozen=True)
@@ -296,6 +309,14 @@ class Graph:
                     and self._edges.get(e.id) != e
                 ):
                     self.add_edge(e)
+
+    def discard_derived(self, rule: str | None = None) -> int:
+        """Remove the edges a rule derived (every rule's, when None); facts stay. How many."""
+        gone = [e.id for e in self._edges.values() if e.derived and rule in (None, e.rule)]
+        with self.batch():
+            for edge_id in gone:
+                self.remove_edge(edge_id)
+        return len(gone)
 
     def clear(self) -> None:
         with self.batch():

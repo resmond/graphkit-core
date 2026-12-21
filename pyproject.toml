@@ -105,6 +105,26 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "The working-graph engine knows the model: queries reach it through an ask function, never a source"
+type = "forbidden"
+source_modules = [
+    "graphkit_core.working.steps",
+    "graphkit_core.working.compile",
+    "graphkit_core.working.derive",
+    "graphkit_core.working.answer",
+]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.source_config",
+    "graphkit_core.perspective",
+    "graphkit_core.tools",
+    "graphkit_core.work_items",
+    "graphkit_core.viewer",
+    "graphkit_core.rpc",
+    "neo4j",
+]
+
+[[tool.importlinter.contracts]]
 name = "Live nodes and their rules know the model and perspectives, not where facts come from"
 type = "forbidden"
 source_modules = ["graphkit_core.live"]

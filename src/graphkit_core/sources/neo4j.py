@@ -368,6 +368,13 @@ class Neo4jSource:
         rows = self._run(self.mapping.text.revision, project=project)
         return str(rows[0]["rev"]) if rows and rows[0]["rev"] else None
 
+    def read(self, cypher: str, params: Mapping[str, Any]) -> tuple[list[str], list[dict]]:
+        """One read-only query, as plain data: its columns and its rows (the working-graph
+        engine's ``ask``). The session is opened for reading, so a write is refused."""
+        with self._driver.session(database=self.database, default_access_mode="READ") as s:
+            result = s.run(cypher, dict(params))
+            return list(result.keys()), result.data()
+
     def probe(self, sample: int | None = None):
         """The schema of the database (qt-graphkit D35), for the defaults' project: labels,
         relationships, fan-out and property values, counted (property values over a sample).
