@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -376,6 +376,10 @@ class TableSpec:
     title: str
     columns: tuple[str, ...]
     query: str
+    note: str = ""  # shown under the table: what it cannot see
+
+
+Rows = Sequence[Mapping[str, object]]
 
 
 class TableText:
@@ -396,17 +400,21 @@ class TableText:
     def state(self, node: Node) -> TextState:
         return AVAILABLE if self._specs(node) else NONE
 
-    def text(self, node: Node) -> NodeText:
-        specs = self._specs(node)
-        if not specs:
-            raise TextUnavailable(f"{node.label}: no text")
+    def tables(self, node: Node) -> list[tuple[TableSpec, Rows]]:
+        """Each of the node's tables with its rows, as plain data (for tools)."""
         key = node.id.split(":", 1)[1] if ":" in node.id else node.id
-        parts, total = [], 0
-        for spec in specs:
+        out = []
+        for spec in self._specs(node):
             try:
-                rows = self.rows(spec, key)
+                out.append((spec, self.rows(spec, key)))
             except Exception as exc:  # noqa: BLE001 - said in the reason, not raised as is
                 raise TextUnavailable(f"{spec.title}: {type(exc).__name__}: {exc}") from None
+        return out
+
+    def markdown(self, node: Node) -> tuple[str, int]:
+        """The node's tables as Markdown, and their line count."""
+        parts, total = [], 0
+        for spec, rows in self.tables(node):
             sections: dict[str, list[list[object]]] = {}
             for r in rows:
                 cells = ["" if r.get(c) is None else r.get(c) for c in spec.columns]
@@ -414,9 +422,17 @@ class TableText:
             md, lines = table_markdown(spec.title, spec.columns, list(sections.items()))
             if not rows:
                 md, lines = f"**{spec.title}**\n\nNone.", 3
+            if spec.note:
+                md, lines = f"{md}\n\n*{' '.join(spec.note.split())}*", lines + 2
             parts.append(md)
             total += lines + 1
-        md = f"**{node.label}**  \n`{node.type}`\n\n" + "\n\n".join(parts)
+        return "\n\n".join(parts), total
+
+    def text(self, node: Node) -> NodeText:
+        if not self._specs(node):
+            raise TextUnavailable(f"{node.label}: no text")
+        tables, _ = self.markdown(node)
+        md = f"**{node.label}**  \n`{node.type}`\n\n" + tables
         return NodeText(node.id, node.label, md, len(md.splitlines()), node.type)
 
 
@@ -437,10 +453,33 @@ class Texts:
         return TextState(False, "; ".join(reasons))
 
     def text(self, node: Node) -> NodeText:
+        """The first provider's text; tables of later providers follow it (a function's
+        source, then its findings). A table that cannot be read says why, in its place."""
+        first = next((p for p in self.providers if p.state(node).available), None)
+        if first is None:
+            raise TextUnavailable(f"{node.label}: no text")
+        out = first.text(node)
+        parts = []
         for p in self.providers:
-            if p.state(node).available:
-                return p.text(node)
-        raise TextUnavailable(f"{node.label}: no text")
+            if p is first or not isinstance(p, TableText) or not p.state(node).available:
+                continue
+            try:
+                parts.append(p.markdown(node)[0])
+            except TextUnavailable as exc:
+                parts.append(f"*Not read: {cell(str(exc))}*")
+        if not parts:
+            return out
+        md = out.markdown + "\n\n" + "\n\n".join(parts)
+        return replace(out, markdown=md, lines=len(md.splitlines()))
+
+    def tables(self, node: Node) -> list[tuple[TableSpec, Rows]]:
+        """Every table the providers have for the node, with its rows."""
+        return [
+            t
+            for p in self.providers
+            if isinstance(p, TableText) and p.state(node).available
+            for t in p.tables(node)
+        ]
 
     def source(self, node: Node) -> SourceRange | None:
         """The source range of the first provider that knows one (``SourceText``)."""

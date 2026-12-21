@@ -46,6 +46,54 @@ RETURN x.owner AS section, x.rank AS rank, name AS Property, x.type AS Type,
        x.grp AS Group, x.doc AS Doc
 ORDER BY rank, section, Group, Property'''
 
+
+# Findings and measures of a function or a file (open-source analysis base): what the night
+# run's analyzers found (codegraph's cg-findings: ruff, clang-tidy) and the measures already
+# in the graph. Shown after the source text, and read by the findings_for tool, which looks
+# for these two titles.
+[[text.tables]]
+types = ["Function", "PyFunc", "File"]
+title = "Measures"
+columns = ["Measure", "Value"]
+cypher = '''
+CALL () {
+  MATCH (x:Function {uid: $key}) RETURN x
+  UNION MATCH (x:PyFunc {uid: $key}) RETURN x
+  UNION MATCH (x:File {uid: $key}) RETURN x
+}
+OPTIONAL MATCH (file:File {project: x.project, path: x.file})
+WITH x, coalesce(file, x) AS f
+UNWIND [
+  ['Lines', CASE WHEN x:File THEN null ELSE coalesce(x.lines, x.end - x.line + 1) END],
+  ['Complexity (cc)', x.cc],
+  ['Commits to the file', f.commits],
+  ['Authors of the file', f.authors],
+  ['Most commits by', reduce(s = '', a IN coalesce(f.top_authors, []) |
+                             s + CASE s WHEN '' THEN '' ELSE ', ' END + a)],
+  ['Last change to the file', CASE WHEN f.last IS NULL THEN null
+                                   ELSE toString(date(datetime({epochSeconds: toInteger(f.last)}))) END],
+  ['Units that use the file', f.users]
+] AS m
+WITH m WHERE m[1] IS NOT NULL AND m[1] <> ''
+RETURN m[0] AS Measure, m[1] AS Value'''
+note = "History is per file, not per function. Units that use the file: FreeCAD only (cg-structure)."
+
+[[text.tables]]
+types = ["Function", "PyFunc", "File"]
+title = "Findings"
+columns = ["Line", "Tool", "Rule", "Level", "Seen", "Message"]
+cypher = '''
+CALL () {
+  MATCH (x:Function {uid: $key}) RETURN x
+  UNION MATCH (x:PyFunc {uid: $key}) RETURN x
+  UNION MATCH (x:File {uid: $key}) RETURN x
+}
+MATCH (f:Finding)-[:FOUND_IN]->(x)
+RETURN f.state AS section, f.line AS Line, f.tool AS Tool, f.rule AS Rule, f.level AS Level,
+       f.last_seen AS Seen, f.message AS Message
+ORDER BY CASE f.state WHEN 'new' THEN 0 WHEN 'unchanged' THEN 1 ELSE 2 END, f.line, f.rule'''
+note = "A finding reaches its function only when the scan read the revision the graph holds; otherwise only its file. clang-tidy reads changed files plus a rotating share each night, so a C++ file's findings can be a few nights old (Seen)."
+
 [[labels]]
 label = "Function"
 key = "uid"

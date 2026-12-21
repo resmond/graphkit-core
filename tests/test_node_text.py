@@ -303,3 +303,43 @@ def test_mapping_text_tables():
     with pytest.raises(MappingError, match="not node types"):
         mapping_from_dict({**base, "text": {"tables": [{**table, "types": ["X"]}]}})
     assert "DocumentObjectType" in CODEGRAPH.text.tables[0].types
+
+
+def test_tables_follow_the_source_text_and_carry_their_note():
+    class Source:
+        def state(self, node):
+            return TextState(True)
+
+        def text(self, node):
+            return node_text.NodeText(node.id, node.label, "```\n1 code\n```", 3, "a.cpp:1-1")
+
+    spec = TableSpec(frozenset({"Fn"}), "Findings", ("Rule",), "$key", note="Only some files.")
+
+    def rows(s, key):
+        if key == "broken":
+            raise RuntimeError("database gone")
+        return [{"section": "new", "Rule": "r1"}]
+
+    texts = Texts([Source(), TableText([spec], rows)])
+    fn = Node("Fn:f", "Fn", "f")
+    out = texts.text(fn)
+    assert out.markdown.startswith("```\n1 code\n```\n\n**Findings**")
+    assert out.markdown.endswith("*Only some files.*") and out.where == "a.cpp:1-1"
+    assert out.lines == len(out.markdown.splitlines())
+    assert [r["Rule"] for _, rs in texts.tables(fn) for r in rs] == ["r1"]
+    broken = texts.text(Node("Fn:broken", "Fn", "broken")).markdown
+    assert broken.startswith("```") and "Not read: Findings: RuntimeError: database gone" in broken
+    other = Node("X:x", "X", "x")
+    assert texts.text(other).markdown.startswith("```") and texts.tables(other) == []
+
+
+def test_a_mapping_table_may_have_a_note():
+    base = {"format": FORMAT, "name": "t", "labels": [{"label": "Fn", "key": "id"}]}
+    table = {"types": ["Fn"], "columns": ["A"], "cypher": "RETURN $key AS A", "note": " Some. "}
+    assert mapping_from_dict({**base, "text": {"tables": [table]}}).text.tables[0].note == "Some."
+
+
+def test_codegraph_has_findings_and_measures_for_functions_and_files():
+    titles = {t.title: t for t in CODEGRAPH.text.tables}
+    for title in ("Findings", "Measures"):
+        assert titles[title].types == {"Function", "PyFunc", "File"} and titles[title].note

@@ -57,6 +57,7 @@ without code. Read with ``load_mapping(path)``; every problem is reported with i
     title = "Films"
     columns = ["Title", "Role"]          # returned columns; plus section (one table each)
     cypher = "MATCH (:Person {name: $key})-[r]->(m) RETURN type(r) AS section, ..."
+    note = "Only films in this database."  # optional: shown under the table
 
     [write]                              # optional: label -> properties that may be set.
     Person = ["born"]                    # Off unless the source is also opened writable.
@@ -88,7 +89,7 @@ TOP = {
     "text",
 }
 TEXT = {"types", "file", "line", "end", "project", "revision", "tables", "whole"}
-TABLE = {"types", "title", "columns", "cypher"}
+TABLE = {"types", "title", "columns", "cypher", "note"}
 LABEL = {"label", "type", "key", "text", "color"}
 REL = {"relationship", "type", "title", "color"}
 QUERY = {"name", "title", "params", "doc", "cypher", "returns"}
@@ -223,6 +224,7 @@ def mapping_from_dict(data: Mapping[str, Any], where: str = "mapping") -> Neo4jM
                     s.get("title", ""),
                     tuple(s["columns"]),
                     s["cypher"].strip(),
+                    str(s.get("note", "")).strip(),
                 )
             )
         text = TextMap(
