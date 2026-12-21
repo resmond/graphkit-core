@@ -2,7 +2,8 @@
 id: brief-2026-12-21-working-graph-engine-first-slice
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: graphkit-core@b7bc3e8
 read_first:
   - src/graphkit_core/model/graph.py
   - src/graphkit_core/schema/walk.py
