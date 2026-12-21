@@ -299,6 +299,15 @@ def why(wg: WorkingGraph, item_id: str) -> dict[str, Any]:
     if edge is None:
         if item_id not in wg.graph:
             raise KeyError(item_id)
+        node = wg.graph.node(item_id)
+        if node.computed and not found:
+            members = [e for e in wg.graph.edges_of(item_id, "in") if e.derived]
+            return {
+                "id": item_id,
+                "node": node.label,
+                "derived": node.properties.get("rule", ""),
+                "members": len(members),
+            }
         return {"id": item_id, "node": _name(wg, item_id), "found_by": found}
     out: dict[str, Any] = {
         "id": item_id,
@@ -317,6 +326,8 @@ def why_text(wg: WorkingGraph, item_id: str) -> str:
     def lines(w: Mapping[str, Any], depth: int) -> list[str]:
         pad = "  " * depth
         head = w.get("edge") or w.get("node") or f"step {w['step']}: {w['ask']}"
+        if "derived" in w:
+            return [f"{pad}{head}  [derived by rule {w['derived']}: {w['members']} members]"]
         if "rule" in w:
             props = ", ".join(f"{k} {v}" for k, v in w["properties"].items())
             out = [f"{pad}{head}  [rule {w['rule']}: {props}], resting on"]

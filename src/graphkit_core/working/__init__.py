@@ -10,6 +10,11 @@ them, without writing any of it back.
 - **derivation**, **derived edge**: relationships added by a rule, not in the source
   (``derive.would_notice``; ``Edge.rule``, ``Edge.rests_on``, ``Graph.discard_derived``).
 - **walk**: going from node to adjacent node (``schema.walk``).
+- **candidate lens**: a way of looking kept as its rule and revision, rebuilt from facts
+  (``candidate``; the first: groupings of a module's files, ``grouping`` and ``folders``).
+
+Which answer a question gets follows its parts: ``subject`` (what a change reaches, ``answer``)
+or ``members`` (does it hang together, ``folders.folders_answer``, with the ``[analysis]`` extra).
 
 Deciding what to ask and when belongs to a separate partner (the intent-engine); this answers.
 

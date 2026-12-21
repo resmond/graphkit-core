@@ -1,4 +1,6 @@
 """Answer a question made of several steps, from a recording or live from a configured source.
+Which answer is read follows the question's parts: ``members`` (what something is made of: does it
+hang together) or ``subject`` (what a change reaches).
 
     python -m graphkit_core.working QUESTION.toml --recorded RUN.json
     python -m graphkit_core.working QUESTION.toml type=Part::Cut [--source codegraph] [--json]
@@ -46,7 +48,12 @@ def main(argv: list[str] | None = None) -> int:
             wg = compile_live(q, values, source.read, revision)
         finally:
             source.close()
-    result = answer(wg)
+    if wg.question.in_part("members"):  # a question about what something is made of
+        from graphkit_core.working.folders import folders_answer
+
+        result = folders_answer(wg)
+    else:
+        result = answer(wg)
     if a.why:
         print(why_text(wg, a.why))
     elif a.json:

@@ -117,6 +117,9 @@ source_modules = [
     "graphkit_core.working.compile",
     "graphkit_core.working.derive",
     "graphkit_core.working.answer",
+    "graphkit_core.working.grouping",
+    "graphkit_core.working.folders",
+    "graphkit_core.working.candidate",
 ]
 forbidden_modules = [
     "graphkit_core.sources",
