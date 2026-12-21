@@ -319,8 +319,8 @@ def test_a_link_takes_its_type_from_a_column():
     }  # fmt: skip
     q = parse(raw)
     assert q.step("l").columns == {"a", "b", "kind"}
-    rows = {"n": [{"k": "x"}, {"k": "y"}], "l": [{"a": "x", "b": "y", "kind": "CALLS"},
-                                                 {"a": "x", "b": "y", "kind": "READS"}]}  # fmt: skip
+    links = [{"a": "x", "b": "y", "kind": k} for k in ("CALLS", "READS")]
+    rows = {"n": [{"k": "x"}, {"k": "y"}], "l": links}
     wg = compile_rows(q, {}, rows, "r")
     assert sorted(e.type for e in wg.edges_of("l")) == ["CALLS", "READS"]
     bad = {**raw, "step": [raw["step"][0], {**raw["step"][1], "links": [
