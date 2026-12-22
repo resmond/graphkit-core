@@ -42,4 +42,4 @@ call (below).
 
 - The audit table and the owner's answers are in this brief.
 - An agent write has been made once from Claude Code and once from the app's chat, each approved, with the
-  marker showing; the milestone is then marked reached in cadcam-kg (with the commit).
+  marker showing; the milestone is reported reached to the owner (with the commit), for the hub session to record in cadcam-kg.

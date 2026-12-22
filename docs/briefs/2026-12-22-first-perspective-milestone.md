@@ -31,4 +31,4 @@ depth, the store, `save_perspective` (approved), and the VS Code Perspectives vi
 
 ## Done when
 
-- The trial has been done once by the owner; the milestone is marked reached in cadcam-kg (with the commit).
+- The trial has been done once by the owner; the milestone is reported reached to the owner (with the commit), for the hub session to record in cadcam-kg.
