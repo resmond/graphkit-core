@@ -1,7 +1,7 @@
 """Question C, "does a module hang together the way its folders say?", on the working-graph engine.
 
 ``fixtures/working/`` holds codegraph's ``hangs-together.toml`` and the rows of one run for
-``Mod/PartDesign`` (FreeCAD at d24e6c55fc, recorded 2026-12-21; codegraph@c1551fa). The numbers are
+``Mod/PartDesign`` (FreeCAD at d24e6c55fc, recorded 2026-12-21; codegraph@ac382c7). The numbers are
 the recording's, not today's graph.
 """
 
@@ -250,14 +250,8 @@ URI = os.environ.get("QT_GRAPHKIT_NEO4J_URI")
     "module",
     [
         "Mod/Part",
-        pytest.param(
-            "Gui",
-            marks=pytest.mark.xfail(
-                reason="codegraph's history step fails on a file with no last commit date "
-                "(File.last null); passes with that fixed",
-                strict=False,
-            ),
-        ),
+        "Gui",
+        "Mod/Robot",  # files with no history (.inl): last commit date null
     ],
 )
 def test_live_modules_keep_their_shape(question, module):

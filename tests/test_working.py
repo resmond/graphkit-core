@@ -1,8 +1,9 @@
 """The working-graph engine on a recorded run, on small hand-made rows, and (opt-in) live.
 
 ``fixtures/working/`` holds codegraph's question ``change-execute.toml`` and the rows of one run
-for ``PartDesign::Pad`` (FreeCAD at d24e6c55fc, recorded 2026-12-21; codegraph@ed2d0fb). The
-graph is reloaded every night: these numbers are the recording's, not today's.
+for ``PartDesign::Pad`` (FreeCAD at d24e6c55fc, recorded 2026-12-21; codegraph@ed2d0fb,
+question as of codegraph@ac382c7). The graph is reloaded every night: these numbers are the
+recording's, not today's.
 """
 
 from __future__ import annotations
@@ -156,6 +157,17 @@ def test_pad_who_knows_and_what_is_not_seen(pad):
     assert "no test reaches it over CALLS" in unseen
     assert "History is per file" in unseen
     assert unseen.count("A virtual call leads") == 1  # said by two steps, shown once
+    assert "has no commits and no date" in unseen  # the history step's second limit
+
+
+def test_a_file_with_no_last_commit_date_is_no_date_not_a_fault(question):
+    # codegraph@ac382c7: history gives last = null for a file the history pass does not read
+    record = json.loads((HERE / "change-execute.PartDesign-Pad.json").read_text())
+    for row in record["steps"]["history"]:
+        row["last"] = None
+    a = answer(compile_record(question, record))
+    assert a.who_knows and all("last" not in i.text for i in a.who_knows)
+    assert a.who_knows[1].text.startswith("src/Mod/PartDesign/App/FeaturePad.cpp: 104 commits")
 
 
 def test_every_item_can_say_why_it_is_there(pad):
