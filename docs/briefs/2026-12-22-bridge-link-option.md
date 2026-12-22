@@ -2,7 +2,8 @@
 id: brief-2026-12-22-bridge-link-option
 kind: brief
 track: T2
-status: open
+status: done
+closed_by: graphkit-core@b5a030c
 read_first:
   - src/graphkit_core/rpc/mcp.py
   - src/graphkit_core/rpc/discovery.py
@@ -48,3 +49,21 @@ repository). Report the commit to qt-graphkit-freecad.
 ## Not in this brief
 
 Option (b) of decision 0001 (a Qt `LinkServer` shared through qt-graphkit) and anything FreeCAD-specific.
+
+## Done (2026-12-22, graphkit-core@b5a030c): for qt-graphkit-freecad
+
+`graphkit_core.rpc.mcp.Host` and `Bridge.for_host(host, out, read_only=False)`; on the command line
+`qt-graphkit-mcp --link NAME [--server-name] [--instructions] [--status-tool] [--status-text] [--absent]`.
+The FreeCAD probe's bridge as a thin call:
+
+```python
+HOST = Host(NAME, "freecad-probe", instructions=INSTRUCTIONS,
+            read_only_note="This connection is read-only: recompute is not offered.",
+            status_tool=STATUS, status_text=STATUS_TEXT,
+            absent="No FreeCAD with the agent probe on: in FreeCAD, Tools > Agent probe (Graphkit).",
+            label="freecad", hello_keys=("pid", "freecad"))
+Bridge.for_host(HOST, sys.stdout, args.read_only).serve(sys.stdin)
+```
+
+The probe no longer needs to write the discovery directory as its `work_items_dir`: the link takes the newest
+process under `NAME` whatever it writes there. Its present subclass keeps working until it is changed.
