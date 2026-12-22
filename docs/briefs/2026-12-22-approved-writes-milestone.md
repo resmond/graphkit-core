@@ -93,3 +93,21 @@ call (below).
 1. **Claude Code's prompt is the approval of a `host-agent` write; the app also shows each such write as it
    happens and keeps a log, without asking again.**
 2. **The write journal is later**, not part of this milestone (read back when it is planned, as the sift agreed).
+
+## Closing the gaps (2026-12-22)
+
+The owner also asked (2026-12-22): publish_view and exhibit_comment get `needs_approval`; the bridge's
+instructions tell Claude Code to claim the work item it writes to; one test that every write tool needs approval
+unless listed (the marker tools).
+
+- graphkit-core@d478237: publish_view and exhibit_comment need approval; the MCP bridge's instructions say to claim
+  a work item before writing to it and release it when done; `tests/test_write_approval.py` scans every
+  `ToolSpec(...)` in the package and fails on a write tool without approval unless it is listed (claim_work_item,
+  release_work_item).
+- graphkit-core@969ef11: `agent_writes`: each `host-agent` write to a core tool is kept (the user's state
+  directory) and sent to the app as `present.write`; `agent_writes.line` says it in one line.
+- qt-graphkit-app brief `brief-2026-12-22-show-agent-writes` (qt-graphkit-app@cc5d2e0): the app shows
+  `present.write`, lists the log, and records Claude Code's writes made through its own link.
+
+**Left:** that app brief; then the trial (one write from Claude Code, one from the app's chat, each approved, the
+marker showing), and the milestone reported to the owner.
