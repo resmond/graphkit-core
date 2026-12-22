@@ -2,7 +2,8 @@
 id: brief-2026-12-22-locate-editor-positions
 kind: brief
 track: T2
-status: open
+status: done
+closed_by: graphkit-core@a08a408
 read_first:
   - src/graphkit_core/sidecar.py
   - src/graphkit_core/presenter.py
@@ -58,3 +59,20 @@ it is told.
 
 The app's "Open in editor" menu item (qt-graphkit-app), the extension's commands (qt-graphkit-vscode). No upstream
 code is touched (NodeGraphQt stays as it is).
+
+## Done (2026-12-22, graphkit-core@a08a408): for qt-graphkit-vscode's brief
+
+The rule is `graphkit_core.locate`; the methods are on the sidecar (its docstring, "Locate"). The core reads
+the candidates from the source itself (the config's sources with `checkouts`, opened in the core with the
+config's own credentials); the source the app shows is tried first. The hello's `methods` and
+`notifications` say a core has them.
+
+- `locate.at` {path (absolute), line, source?} -> `{nodes: [{id, label, type}], source, shown, message}`;
+  no node there: `nodes: []` and a message; outside every checkout: the same, saying so.
+- `locate.source` {node, source?} -> `{path, line, end, revision, moved, message}` (`end` 0: the whole file;
+  `moved`: true, false, or null when it cannot be told), or only `{message}` when there is no place.
+- `locate.open` {node, source?}: as `locate.source`, and every client gets the notification
+  `editor.open` {path, line, end, revision, moved, message}; so does the app's `events.open` {id} (its menu item:
+  qt-graphkit-app's part).
+- Tree rows: no panel's rows stand for a graph node yet, so no row offers "open in editor"; a panel that gets
+  such rows adds the action and calls the same `open_in_editor`.
