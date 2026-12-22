@@ -35,6 +35,14 @@ changes no file) and says so in ``graphkit_status``. Restarting asks the core to
 
     claude mcp add -s local graphkit-read -- qt-graphkit-mcp --read-only --directory /path
 
+**A host that is not a repository** (``--link NAME``, or ``Bridge.for_host``): one link, the
+newest process that writes discovery files under ``NAME`` (e.g. the FreeCAD probe,
+``qt-graphkit-freecad``), no core, and nothing is ever started. The host gives the server name,
+the instructions and its status tool (``Host``); every tool goes to that one process.
+
+    claude mcp add -s local freecad-probe -- qt-graphkit-mcp --link qt-graphkit-freecad \
+        --server-name freecad-probe --status-tool freecad_probe_status
+
 MCP over stdio is JSON-RPC 2.0, one message per line; only what tools need is implemented:
 ``initialize``, ``ping``, ``tools/list``, ``tools/call``.
 """
@@ -49,6 +57,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -115,10 +124,40 @@ def start_core(directory: Path) -> None:
         raise OSError(ready["error"])
 
 
-class Link:
-    """A connection to one kind of process (the app or the core) open on the directory."""
+@dataclass(frozen=True)
+class Host:
+    """A host that is not a repository, for ``Bridge.for_host``: the discovery name of its one
+    link, and what the bridge says of it."""
 
-    def __init__(self, directory: Path, name: str) -> None:
+    link: str  # discovery name (a directory under $XDG_RUNTIME_DIR)
+    name: str = ""  # the MCP server's name (default: the link's)
+    version: str = "0.1"
+    instructions: str = ""  # what Claude Code is told on initialize
+    read_only_note: str = ""  # added to the instructions when read-only
+    status_tool: str = ""  # the status tool's name (default: <name>_status)
+    status_text: str = ""  # its description
+    absent: str = ""  # its text when no such process runs (how to start one)
+    label: str = ""  # the key of the process's part in the status (default: the link)
+    hello_keys: tuple[str, ...] = ("pid",)  # what of its hello the status shows
+
+    @property
+    def server(self) -> str:
+        return self.name or self.link
+
+    @property
+    def status(self) -> dict[str, Any]:
+        name = self.status_tool or "".join(
+            c if c.isalnum() else "_" for c in f"{self.server}_status"
+        )
+        text = self.status_text or f"Whether {self.link} is running, and which process."
+        return {**STATUS_TOOL, "name": name, "description": text}
+
+
+class Link:
+    """A connection to one kind of process (the app or the core) open on the directory; with
+    no directory, the newest process of that kind (a host that is not a repository)."""
+
+    def __init__(self, directory: Path | None, name: str) -> None:
         self.directory = directory
         self.name = name
         self.agent = ""  # the MCP client's own name, once it has said it
@@ -128,7 +167,11 @@ class Link:
         self.problem = ""  # why its tools are not offered while it runs
 
     def instance(self) -> discovery.Instance | None:
-        return discovery.for_directory(self.directory, discovery.runtime_dir(self.name))
+        runtime = discovery.runtime_dir(self.name)
+        if self.directory is None:
+            found = discovery.instances(runtime) if runtime.is_dir() else []
+            return found[0] if found else None
+        return discovery.for_directory(self.directory, runtime)
 
     def connect(self) -> Client | None:
         inst = self.instance()
@@ -191,13 +234,28 @@ class Bridge:
         self.start = start  # how to start a core when none runs (None: never)
         self.lock = threading.Lock()  # one writer to stdout; one call at a time
         self.app = Link(directory, discovery.APP_DIR)
-        self.core = Link(directory, discovery.CORE_DIR)
+        self.core: Link | None = Link(directory, discovery.CORE_DIR)  # None: a host's bridge
+        self.host: Host | None = None
+        self.status_tool = STATUS_TOOL
         self.routes: dict[str, Link] = {}  # tool name -> where the last list found it
         self.stopped = threading.Event()
 
+    @classmethod
+    def for_host(cls, host: Host, out: TextIO, read_only: bool = False) -> Bridge:
+        """A bridge to one host that is not a repository: its newest process under
+        ``host.link``, no core, nothing started."""
+        b = cls(discovery.runtime_dir(host.link), out, start=None, read_only=read_only)
+        b.app, b.core, b.host, b.status_tool = Link(None, host.link), None, host, host.status
+        return b
+
+    def _links(self) -> list[Link]:
+        return [x for x in (self.app, self.core) if x is not None]
+
     # ---- the processes ---------------------------------------------------------------------
-    def _core(self) -> Link:
+    def _core(self) -> Link | None:
         """The core, started first if none runs on the directory and starting is allowed."""
+        if self.core is None:
+            return None
         if self.core.instance() is None and self.start is not None:
             try:
                 self.start(self.directory)
@@ -207,6 +265,8 @@ class Bridge:
 
     def _stale(self) -> bool:
         """Whether the core the bridge is connected to runs older code than is on disk."""
+        if self.core is None:
+            return False
         inst = self.core.instance()
         if inst is None or self.core.client is None or self.core.pid != inst.pid:
             return False
@@ -214,6 +274,8 @@ class Bridge:
 
     def _restart(self, force: bool) -> tuple[str, bool]:
         """Stop the core (if it agrees) and start a new one; the text and whether it failed."""
+        if self.core is None:
+            return "This bridge has no graphkit-core.", True
         client = self.core.connect()
         if client is None:
             return "No graphkit-core runs on this repository: the next call starts one.", False
@@ -247,14 +309,15 @@ class Bridge:
         return f"graphkit-core restarted (pid {old} -> {new}) on the code now on disk.", False
 
     def _tools(self) -> list[dict[str, Any]]:
-        core = self._core().call("tools.list", initiator=INITIATOR) or []
+        core_link = self._core()
+        core = (core_link.call("tools.list", initiator=INITIATOR) if core_link else None) or []
         app = self.app.call("tools.list", initiator=INITIATOR) or []
         app_names = {t["name"] for t in app}
         routes: dict[str, Link] = {}
         listed: list[dict[str, Any]] = []
         for t in core:
             if t.get("group") in CORE_GROUPS or t["name"] not in app_names:
-                routes[t["name"]] = self.core
+                routes[t["name"]] = core_link
                 listed.append(t)
         for t in app:
             if t["name"] not in routes:
@@ -267,7 +330,21 @@ class Bridge:
         self.routes = routes
         return listed
 
+    def _host_status(self, host: Host) -> tuple[str, bool]:
+        client = self.app.connect()
+        hello = client.hello if client is not None else None
+        label = host.label or host.link
+        if not hello:
+            text = self.app.problem or host.absent or f"No {host.link} is running."
+            return json.dumps({label: text}, ensure_ascii=False), True
+        parts: dict[str, Any] = {label: {k: hello.get(k) for k in host.hello_keys}}
+        if self.read_only:
+            parts["read_only"] = True
+        return json.dumps(parts, ensure_ascii=False), False
+
     def _status(self) -> tuple[str, bool]:
+        if self.host is not None or self.core is None:
+            return self._host_status(self.host or Host(self.app.name))
         parts: dict[str, Any] = {}
         for link, what in ((self.core, "core"), (self.app, "app")):
             client = link.connect()
@@ -305,8 +382,20 @@ class Bridge:
     def _result(self, method: str, params: dict[str, Any]) -> Any:
         if method == "initialize":
             who = params.get("clientInfo") or {}
-            for link in (self.app, self.core):
+            for link in self._links():
                 link.agent = str(who.get("title") or who.get("name") or "")
+            if self.host is not None:
+                note = (
+                    f" {self.host.read_only_note}"
+                    if self.read_only and self.host.read_only_note
+                    else ""
+                )
+                return {
+                    "protocolVersion": params.get("protocolVersion") or DEFAULT_VERSION,
+                    "capabilities": {"tools": {"listChanged": True}},
+                    "serverInfo": {"name": self.host.server, "version": self.host.version},
+                    "instructions": self.host.instructions + note,
+                }
             return {
                 "protocolVersion": params.get("protocolVersion") or DEFAULT_VERSION,
                 "capabilities": {"tools": {"listChanged": True}},
@@ -338,16 +427,16 @@ class Bridge:
                     }
                     for t in tools
                 ]
-                + [STATUS_TOOL]
+                + [self.status_tool]
                 + ([RESTART_TOOL] if self._stale() else [])
             }
         if method == "tools/call":
             name, args = params.get("name"), params.get("arguments") or {}
             with self.lock:
-                if name == STATUS_TOOL["name"]:
+                if name == self.status_tool["name"]:
                     text, error = self._status()
                     return _content(text, error)
-                if name == RESTART_TOOL["name"]:
+                if name == RESTART_TOOL["name"] and self.core is not None:
                     text, error = self._restart(bool(args.get("force")))
                     return _content(text, error)
                 link = self.routes.get(str(name))
@@ -360,7 +449,8 @@ class Bridge:
                     return _content(f"{name}: no running graphkit process offers it.", True)
                 out = link.call("tools.call", name=name, args=args, initiator=INITIATOR)
             if out is None:
-                return _content(f"{link.name} is not running on this repository.", True)
+                where = "" if self.core is None else " on this repository"
+                return _content(f"{link.name} is not running{where}.", True)
             return _content(out["content"], out["is_error"], out.get("images", ()))
         raise KeyError(method)
 
@@ -381,7 +471,8 @@ class Bridge:
                 self.send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 
     def _seen(self) -> tuple[int | None, int | None, bool]:
-        app, core = self.app.instance(), self.core.instance()
+        app = self.app.instance()
+        core = self.core.instance() if self.core is not None else None
         return (app.pid if app else None, core.pid if core else None, self._stale())
 
     def serve(self, stdin: TextIO) -> None:
@@ -398,8 +489,8 @@ class Bridge:
             if reply is not None:
                 self.send(reply)
         self.stopped.set()
-        self.app.drop()
-        self.core.drop()
+        for link in self._links():
+            link.drop()
 
 
 def _ended(pid: int) -> bool:
@@ -452,7 +543,27 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="offer only tools that read or change the view, none that write",
     )
+    host = parser.add_argument_group(
+        "a host that is not a repository (one link, no core, nothing started)"
+    )
+    host.add_argument("--link", metavar="NAME", help="its discovery name, e.g. qt-graphkit-freecad")
+    host.add_argument("--server-name", default="", help="the MCP server's name (default: NAME)")
+    host.add_argument("--instructions", default="", help="what Claude Code is told about it")
+    host.add_argument("--status-tool", default="", help="the status tool's name")
+    host.add_argument("--status-text", default="", help="the status tool's description")
+    host.add_argument("--absent", default="", help="the status when none runs (how to start one)")
     args = parser.parse_args(argv)
+    if args.link:
+        h = Host(
+            args.link,
+            args.server_name,
+            instructions=args.instructions,
+            status_tool=args.status_tool,
+            status_text=args.status_text,
+            absent=args.absent,
+        )
+        Bridge.for_host(h, sys.stdout, args.read_only).serve(sys.stdin)
+        return
     start = None if args.no_core else start_core
     Bridge(args.directory.resolve(), sys.stdout, start, args.read_only).serve(sys.stdin)
 
