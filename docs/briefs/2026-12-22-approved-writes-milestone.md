@@ -2,7 +2,8 @@
 id: brief-2026-12-22-approved-writes-milestone
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: graphkit-core@969ef11
 read_first:
   - src/graphkit_core/rpc/protocol.py
   - src/graphkit_core/rpc/mcp.py
@@ -111,3 +112,6 @@ unless listed (the marker tools).
 
 **Left:** that app brief; then the trial (one write from Claude Code, one from the app's chat, each approved, the
 marker showing), and the milestone reported to the owner.
+
+## Tried by the owner (2026-12-22)
+Two Claude Code writes, approved in its prompt, showed in the app's status bar and in Agent writes; a write from the app's chat was approved in its dialog; the work item showed who was driving. The app's part: qt-graphkit-app@b5ac32a. Milestone Approved writes reached; recorded in cadcam-kg by the hub.
