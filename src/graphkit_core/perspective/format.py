@@ -212,7 +212,8 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
         "selection": "query (a named query of the source) and args; or lenses (saved lenses' "
         "names) and combine: all (in every lens, the default) or any",
         "interest": {
-            "focus": "'selection' (the view's selection; the default) or a list of node ids",
+            "focus": "'selection' (the view's selection; the default) or a list of node ids "
+            "or names (a name: the nodes whose label is exactly it, e.g. '{target}')",
             "follow": "edge types walked from the focus (default: all)",
             "direction": f"one of {', '.join(DIRECTIONS)} (default both)",
             "context": "nodes within this many steps of the focus are context (default 2); "

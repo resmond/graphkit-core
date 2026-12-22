@@ -205,6 +205,37 @@ def test_parameter_moves_the_focus():
     assert looks.nodes["a"].tier == "background"  # out-edges only: a is upstream
 
 
+def test_the_focus_may_be_a_name():
+    """A focus entry that is no node id names nodes by label (the owner, 2026-12-22): the test
+    bed's ``{target}`` is a class name, its node id a codegraph uid."""
+    g = Graph()
+    g.add_node(Node("Class:freecad:c:@N@App@S@DocumentObject", "Class", "App::DocumentObject"))
+    g.add_node(Node("Function:freecad:f1", "Function", "App::DocumentObject::execute"))
+    g.add_node(Node("Function:freecad:f2", "Function", "Part::Feature::execute"))
+    g.add_edge(
+        Edge("k", "CONTAINS", "Class:freecad:c:@N@App@S@DocumentObject", "Function:freecad:f1")
+    )
+    p = parse({**TIERED, "interest": {**TIERED["interest"], "follow": None, "direction": "both"}})
+    looks = resolve(p.bind(target="App::DocumentObject"), g)
+    assert looks.focus == ("Class:freecad:c:@N@App@S@DocumentObject",)
+    assert looks.nodes["Function:freecad:f1"].tier == "context"
+    assert looks.nodes["Function:freecad:f2"].tier == "background"
+    assert resolve(p.bind(target="Function:freecad:f2"), g).focus == ("Function:freecad:f2",)
+    assert resolve(p.bind(target="No::Such"), g).focus == ()  # no node: no focus, all context
+
+
+def test_a_name_held_by_several_nodes_focuses_them_all():
+    from graphkit_core.perspective import Interest, focus_of
+
+    class Live:  # the live graph's node: the fact inside
+        def __init__(self, label):
+            self.fact = Node("x", "T", label)
+
+    here = {"1": Live("run"), "2": Live("run"), "3": Live("stop")}
+    assert focus_of(Interest(focus=("run", "3")), (), here) == ("1", "2", "3")
+    assert focus_of(Interest(focus=("run",)), (), {"1", "2"}) == ()  # ids only: no labels
+
+
 def test_focus_on_the_selection_and_without_one():
     p = parse({"name": "sel", "interest": {}, "rules": [{"match": {"tier": "focus"}, "scale": 2}]})
     assert p.uses_selection

@@ -362,11 +362,36 @@ def edge_look(
 def focus_of(
     interest: Interest | None, selected: Iterable[str], here: Collection[str]
 ) -> tuple[str, ...]:
-    """The focus nodes that are ``here``: the selected ones, or those the interest lists."""
+    """The focus nodes that are ``here``: the selected ones, or those the interest lists. A
+    listed entry that is no node id here names nodes by their label, exactly (``{target}`` given
+    as ``App::DocumentObject``); ``here`` must then map ids to nodes."""
     if interest is None:
         return ()
-    wanted = dict.fromkeys(selected) if interest.focus == "selection" else interest.focus
-    return tuple(f for f in wanted if f in here)
+    if interest.focus == "selection":
+        return tuple(f for f in dict.fromkeys(selected) if f in here)
+    out: list[str] = []
+    names: dict[str, list[str]] | None = None
+    for f in interest.focus:
+        if f in here:
+            out.append(f)
+            continue
+        if names is None:
+            names = _by_label(here)
+        out.extend(names.get(f, ()))
+    return tuple(dict.fromkeys(out))
+
+
+def _by_label(here: Collection[str]) -> dict[str, list[str]]:
+    """Node ids by label, for a mapping of ids to nodes (a ``Node``, or what holds one as
+    ``fact``); empty for a bare collection of ids."""
+    out: dict[str, list[str]] = {}
+    if not isinstance(here, Mapping):
+        return out
+    for i, n in here.items():
+        label = getattr(n, "label", None) or getattr(getattr(n, "fact", None), "label", None)
+        if isinstance(label, str) and label:
+            out.setdefault(label, []).append(i)
+    return out
 
 
 def resolve(
