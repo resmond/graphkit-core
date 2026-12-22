@@ -12,7 +12,8 @@ where; the core looks every ``poll`` seconds) and:
   and ``editor.focus``, what the person selected in the editor, for the app's own chat;
 - hears ``events.*`` notifications, only events of note: ``events.selection`` (coalesced by the
   app), ``events.input`` (the answer to ``present.input``), ``events.perspective`` (the
-  perspective shown, after a step of the trail; coalesced) and ``events.closing``.
+  perspective shown, after a step of the trail; coalesced), ``events.open`` (the person asked
+  to open a node in the editor) and ``events.closing``.
 
 Nothing here requires the app: without it every ``send`` is dropped and ``connected`` is false.
 Sends go out on one worker thread, in order, so an event from an editor never waits for the app.

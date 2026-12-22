@@ -78,3 +78,18 @@ def test_ids_resolve_after_a_fresh_source(source):
 def test_read_only(source):
     with pytest.raises(NotSupported):
         source.apply(None)
+
+
+def test_nodes_in_a_file_and_the_innermost_at_a_line(source):
+    """locate.at's two halves on the live graph: the source's candidates, the core's rule."""
+    from graphkit_core.locate import innermost
+
+    file = "src/Mod/PartDesign/App/FeaturePad.cpp"
+    nodes = source.nodes_in_file(file)
+    assert any(n.type == "File" for n in nodes) and any(n.type == "Function" for n in nodes)
+    (execute,) = [n for n in nodes if n.label == "PartDesign::Pad::execute"]
+    line = execute.properties["line"]
+    assert innermost(nodes, source.text_fields, file, line) == [execute]
+    assert [n.type for n in innermost(nodes, source.text_fields, file, 1)] == ["File"]
+    assert source.node(execute.id).properties["file"] == file
+    assert source.node("Function:freecad:no such function") is None

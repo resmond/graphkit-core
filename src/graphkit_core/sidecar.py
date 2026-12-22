@@ -37,6 +37,19 @@ trail (``events.perspective``, the file form with the camera). The core keeps th
 over the bridge). A saved perspective's ``show`` action sends ``present.perspective``. Over the
 bridge, the tools that change the view (``use_perspective``, ``turn_view``...) go to the app.
 
+**Locate (VS Code trees: reveal, open).** ``locate.at`` {path, line, source?}: the graph
+node or nodes an editor position means (``graphkit_core.locate`` holds the rule), selected in
+the app when it is there; the answer is ``{nodes: [{id, label, type}], source, shown, message}``,
+an empty list when no node is there (never the nearest). ``locate.source`` {node, source?}:
+where a node's text is, ``{path, line, end, revision, moved, message}`` (``path`` absolute in
+the checkout; ``end`` 0: the whole file; ``moved``: the working copy's file differs from the
+graph's revision, null when that cannot be told), or only ``{message}``. ``locate.open`` {node,
+source?} answers the same and sends editors ``editor.open`` {path, line, end, moved, message};
+so does the app's ``events.open`` {id}. The sources are the config's with ``checkouts``, opened
+in the core with the config's own credentials; the source the app shows is tried first. The
+hello's ``methods`` and ``notifications`` say what a core offers, for an editor to tell an
+older one.
+
 **One per repository.** A lock file (named after the work items directory) makes a second
 start find the first and exit, printing where it listens. So every VS Code window on the
 repository, and Claude Code's bridge, share one core and one writer.
@@ -81,6 +94,7 @@ from graphkit_core.job_builder.tools import draft_tools, part_tools
 from graphkit_core.lens import LensStore, Results, find_run, runs_in
 from graphkit_core.lens.results import RECORDS, git_source_lines
 from graphkit_core.lens.tools import lens_tools
+from graphkit_core.locate import Locator, Place
 from graphkit_core.perspective import Perspective, PerspectiveError, PerspectiveStore, parse
 from graphkit_core.presenter import PresenterLink
 from graphkit_core.projection import builder as job_panel
@@ -118,6 +132,13 @@ DRIVING_WRITES = frozenset({"claim_work_item", "release_work_item"})  # the mark
 PART_WRITES = frozenset({"save_part"})
 VIEW_WRITES = frozenset({"publish_view"})
 PERSPECTIVE_WRITES = frozenset({"save_perspective"})
+NOTIFICATIONS = (
+    "describe.changed",
+    "workItems.changed",
+    "parts.changed",
+    "views.changed",
+    "editor.open",
+)
 log = logging.getLogger("graphkit_core.sidecar")
 MADE_WITH = {"host-agent": "Claude Code (MCP bridge)", "agent": "a model (editor link)"}
 
@@ -130,8 +151,10 @@ class Core:
         work_items_dir: Path,
         settings: Settings | None = None,
         state_dir: Path | None = None,
+        places: Callable[[], list[Place]] | None = None,
     ) -> None:
         self.work_items_dir = Path(work_items_dir)
+        self.locator = Locator(places or self.places)  # editor positions <-> graph nodes
         self.settings = settings if settings is not None else load_settings()
         self.focus = EditorFocus()
         self.session = SessionState(self.work_items_dir, state_dir)
@@ -199,6 +222,9 @@ class Core:
         self.dispatcher.add_method("describe.form", self.describe_form)
         self.dispatcher.add_method("events.submit", self.submit)
         self.dispatcher.add_method("core.stop", self.stop)
+        self.dispatcher.add_method("locate.at", self.locate_at)
+        self.dispatcher.add_method("locate.source", self.locate_source)
+        self.dispatcher.add_method("locate.open", self.locate_open)
         self.server: SocketServer | None = None
         self.code = code_stamp.stamp()  # the code this process imported (see info)
         self.on_stop: Callable[[str], None] | None = None  # set by serve(): end the process
@@ -294,6 +320,57 @@ class Core:
     def lens_source_lines(self, results: Results):
         e = self._source_of(str(results.run_dir))
         return git_source_lines(e.checkouts, results.project) if e else None
+
+    # ---- locate: editor positions and graph nodes -------------------------------------------
+    def places(self) -> list[Place]:
+        """The config's sources that know where their files are (``checkouts``)."""
+        try:
+            entries = source_config.registry(lenient=True)
+        except (source_config.ConfigError, OSError, ValueError):
+            return []
+        return [Place(n, e.checkouts, e.factory) for n, e in entries.items() if e.checkouts]
+
+    def _prefer(self, params: Any) -> list[str]:
+        """The source asked for, then the one the app shows (its last selection says which)."""
+        return [str(params.get("source") or ""), str(self.focus.graph.get("source") or "")]
+
+    def locate_at(self, params: Any) -> dict[str, Any]:
+        """``locate.at`` {path, line, source?}: the nodes there, selected in the app if open."""
+        path, line = params.get("path"), params.get("line")
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise RpcError(INVALID_PARAMS, "path is the file's absolute path")
+        if not isinstance(line, int) or isinstance(line, bool) or line < 1:
+            raise RpcError(INVALID_PARAMS, "line is a number from 1")
+        found = self.locator.at(path, line, self._prefer(params))
+        out = found.to_dict()
+        shown = bool(found.nodes) and self.presenter.offers("present.select")
+        if shown:
+            self.presenter.send("present.select", ids=[n.id for n in found.nodes])
+        elif found.nodes:
+            out["message"] += " (qt-graphkit-app is not open on this repository: not shown)"
+        out["shown"] = shown
+        return out
+
+    def _node_param(self, params: Any, key: str = "node") -> str:
+        node = params.get(key)
+        if not isinstance(node, str) or not node:
+            raise RpcError(INVALID_PARAMS, f"{key} is a graph node's id")
+        return node
+
+    def locate_source(self, params: Any) -> dict[str, Any]:
+        """``locate.source`` {node, source?}: where the node's text is in the working copy."""
+        return self.locator.source(self._node_param(params), self._prefer(params)).to_dict()
+
+    def locate_open(self, params: Any) -> dict[str, Any]:
+        """``locate.open`` {node, source?}: as ``locate.source``, and editors open it."""
+        return self.open_in_editor(self._node_param(params), self._prefer(params))
+
+    def open_in_editor(self, node: str, prefer: list[str]) -> dict[str, Any]:
+        where = self.locator.source(node, prefer)
+        out = where.to_dict()
+        if where.found and self.server is not None:
+            self.server.notify("editor.open", out)
+        return out
 
     # ---- projections (B3): panels described as data, events from the hosts ------------------
     def panel(self, params: Any) -> Any:
@@ -465,6 +542,9 @@ class Core:
                 name = self.shown_name()
                 self.focus.note("graph perspective", name or "the plain look")
                 self.session.bump()  # the Perspectives panel shows it
+            elif method == "events.open":  # the app's "Open in editor"
+                out = self.open_in_editor(str(params.get("id") or ""), self._prefer(params))
+                self.focus.note("graph open", out["message"])
             elif method == "events.query":
                 ok = "ok" if params.get("ok") else f"failed: {params.get('error', '')}"
                 self.focus.note("graph query", f"{params.get('query', '')}: {ok}")
@@ -497,6 +577,7 @@ class Core:
             "work_items_dir": str(self.work_items_dir),
             "clients": self.server.clients if self.server else [],
             "code": self.code,
+            "notifications": list(NOTIFICATIONS),
         }
 
     def stop(self, params: Any) -> dict[str, Any]:
@@ -665,6 +746,7 @@ def serve(
         log.info("stopping: %s", life.reason or "asked to")
     finally:
         core.presenter.stop()
+        core.locator.close()
         server.stop()
         lock.close()
     return 0

@@ -395,6 +395,51 @@ class Neo4jSource:
         """A text table's rows for a node key (read only; defaults such as project passed)."""
         return [dict(r) for r in self._run(spec.query, **{**self.defaults, "key": key})]
 
+    # ---- where text is (graphkit_core.locate) -------------------------------------------
+    @property
+    def text_fields(self) -> SourceFields | None:
+        """Which node properties say where a node's text is; None: the mapping has no text."""
+        return self.mapping.text.fields if self.mapping.text is not None else None
+
+    def nodes_in_file(self, file: str, project: str = "") -> list[Node]:
+        """Every node whose text is in ``file`` (relative to its project's checkout): nodes of
+        the text-bearing types with that file, and nodes of the whole types naming it. Which of
+        them a line means is ``locate.innermost``'s rule, not this query's. ``project`` empty:
+        the defaults' project."""
+        f = self.text_fields
+        if f is None:
+            return []
+        project = project or str(self.defaults.get("project", ""))
+        whole, out, seen = dict(f.whole), {}, set()
+        for m in self.mapping.labels:
+            if m.label in seen:
+                continue
+            seen.add(m.label)
+            prop = whole.get(m.type) or (f.file if not f.types or m.type in f.types else None)
+            if prop is None:
+                continue
+            rows = self._run(
+                f"MATCH (n:`{m.label}`) WHERE n[$prop] = $file "
+                f"AND ($project = '' OR n[$pp] = $project) RETURN {FACTS} AS n",
+                prop=prop,
+                file=file,
+                project=project,
+                pp=f.project,
+            )
+            for row in rows:
+                node = self._node(row["n"])
+                out.setdefault(node.id, node)
+        return list(out.values())
+
+    def node(self, node_id: str) -> Node | None:
+        """One node by its model id (or a bare key), with its properties; None if not there."""
+        try:
+            (eid,) = self._resolve([node_id])
+        except KeyError:
+            return None
+        rows = self._run(f"MATCH (n) WHERE elementId(n) = $eid RETURN {FACTS} AS n", eid=eid)
+        return self._node(rows[0]["n"]) if rows else None
+
     # ---- internals ---------------------------------------------------------------------
     def _run(self, cypher: str, **params) -> list:
         with self._driver.session(database=self.database, default_access_mode="READ") as s:
