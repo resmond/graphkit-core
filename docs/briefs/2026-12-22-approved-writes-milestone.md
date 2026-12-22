@@ -87,3 +87,9 @@ call (below).
    `test_agents_are_refused_what_needs_approval`), not "every write tool needs approval unless listed".
 5. Aside: the app's chat writes work items and materials through its own toolbox, not through the core, so there
    are two writers (both write new immutable versions, so nothing is lost).
+
+## The owner's answers (2026-12-22)
+
+1. **Claude Code's prompt is the approval of a `host-agent` write; the app also shows each such write as it
+   happens and keeps a log, without asking again.**
+2. **The write journal is later**, not part of this milestone (read back when it is planned, as the sift agreed).
