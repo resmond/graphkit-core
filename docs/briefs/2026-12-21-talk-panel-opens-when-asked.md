@@ -33,7 +33,8 @@ pointer crossing the bottom of the window opens it.
    call; don't change them here.)
 2. **`Presence.click()`**: open, like `key()`, when `CLICK` is in `wakes_by`. Whether it should toggle
    (a second click on the label of an open panel rests it) is a choice: propose toggle in the reply,
-   build open-only unless the owner says toggle.
+   build open-only unless the owner says toggle. *The owner, 2026-12-22: **toggle**: a second click on the chip of an
+   open panel rests it.*
 3. **The pointer still holds an open panel.** Today `look()` keeps the panel open only through
    `wakes` (which needs `POINTER`) or `held_by`. Without `POINTER` in `wakes_by`, a panel opened by a
    click would recede 1.5 s later even with the pointer on it. Separate the two: the pointer being
