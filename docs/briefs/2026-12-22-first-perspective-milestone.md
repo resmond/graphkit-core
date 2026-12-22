@@ -2,7 +2,7 @@
 id: brief-2026-12-22-first-perspective-milestone
 kind: brief
 track: T2
-status: open
+status: in-progress
 read_first:
   - src/graphkit_core/perspective/store.py
   - src/graphkit_core/perspective/write.py
@@ -32,3 +32,24 @@ depth, the store, `save_perspective` (approved), and the VS Code Perspectives vi
 ## Done when
 
 - The trial has been done once by the owner; the milestone is reported reached to the owner (with the commit), for the hub session to record in cadcam-kg.
+
+## Notes: the check (step 1, 2026-12-22)
+
+The test bed (qt-graphkit `docs/perspectives.md` section 6): `class_callers` for `App::DocumentObject`; its
+perspective is qt-graphkit-app's `examples/perspectives/type-use-and-calls.toml` (150 nodes, 403 edges on today's
+graph; resolved in the core, log `~/claude-logs/first-perspective-check.log`).
+
+| Part of the definition | Built? |
+|---|---|
+| a perspective with a name | yes: the example file, `name = "type-use-and-calls"` |
+| saved | **no**: the app's store (`~/src/FreeCAD/.work-items/perspectives`, also the core's and VS Code's) does not exist yet; nothing has been saved |
+| node forms | yes: card (focus), name, dot (background) |
+| interest tiers and depth | **only with the class selected**: the focus is the selection; opened with nothing selected all 150 nodes are context, one form, depth 0.5. `focus = "{target}"` did not work: the language took node ids only, and the target is a class name |
+| a model changes it in conversation and saves it | built and tested with a fake view (`use_perspective` saved, `change_perspective`, `save_perspective` approved; `tests/test_perspective_tools.py`); over Claude Code, `save_perspective` is the core's and saves what the app last reported. Not yet done for real: the trial |
+
+**The owner's answer (2026-12-22):** a focus may be a name. graphkit-core@1af28dc: a focus entry that is no node id
+means the nodes whose label is exactly it. With `focus = ["{target}"]` the test bed opens with 1 focus (card,
+depth 0), 147 context (name, 0.5) and 2 background (dot, 1.0), no selection needed.
+
+**Left:** the trial. Its first step saves the test bed (with the focus on the target) under a name; the second
+changes it in conversation and saves again; the saved file is reopened.
