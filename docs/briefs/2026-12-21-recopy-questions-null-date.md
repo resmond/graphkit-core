@@ -2,7 +2,8 @@
 id: brief-2026-12-21-recopy-questions-null-date
 kind: brief
 track: T2
-status: open
+status: done
+closed_by: graphkit-core@234f521
 read_first:
   - tests/fixtures/working/change-execute.toml
   - tests/fixtures/working/hangs-together.toml
