@@ -5,7 +5,10 @@ small that still says what matters, and opens when it is wanted:
 
 - **hidden**: not in the window at all;
 - **resting**: small, with what it ``always_shows``;
-- **near**: the person is at it (the pointer comes close, a key, its pin): all of it;
+- **near**: the person is at it (the pointer comes close, a key, its pin): all of it. A panel
+  the pointer does not wake (``POINTER`` not in ``wakes_by``, e.g. the talk panel) opens only
+  when asked: a click on its chip (``CLICK``), a key or its pin; a second click rests it. The
+  pointer then only keeps an open panel open (``POINTER`` in ``held_by``), never opens one;
 - **presented**: a guide points at something in it: all of it, until the guide moves on.
 
 What makes a panel change is its ``Traits``; panels of one kind share them (``TYPES``). ``Presence``
@@ -19,8 +22,8 @@ from dataclasses import dataclass
 
 HIDDEN, RESTING, NEAR, PRESENTED = "hidden", "resting", "near", "presented"
 STATES = (HIDDEN, RESTING, NEAR, PRESENTED)
-POINTER, GUIDE, KEY = "pointer", "guide", "key"  # what wakes a panel
-BUTTON, MENU, KEYBOARD = "button", "menu", "keyboard"  # what holds it open
+POINTER, GUIDE, KEY, CLICK = "pointer", "guide", "key", "click"  # what wakes a panel
+BUTTON, MENU, KEYBOARD = "button", "menu", "keyboard"  # what holds it open (and POINTER)
 OVER, ROOM = "over", "room"
 CLOSE = 40  # px from a panel that count as near
 
@@ -44,8 +47,14 @@ TYPES = {
     # says something by itself and is never worked in: a message, a sign
     "signal": Traits(frozenset({GUIDE}), OVER, 0.0, frozenset()),
 }
+# The talk panel: a tool, but opened only when asked (a click on its chip, a key, a guide),
+# never by a pointer crossing the bottom of the window (the owner, 2026-12-21); the pointer on
+# it keeps it open.
 TALK = Traits(
-    *(getattr(TYPES["tool"], n) for n in ("wakes_by", "opens", "recedes_after", "held_by")),
+    frozenset({GUIDE, KEY, CLICK}),
+    TYPES["tool"].opens,
+    TYPES["tool"].recedes_after,
+    TYPES["tool"].held_by | {POINTER},
     always_shows=("speaking", "listening", "selecting", "voice"),
 )
 
@@ -98,18 +107,32 @@ class Presence:
             self.shown, self._open, self._left = True, True, None
         return self.state
 
+    def click(self) -> str:
+        """A click on its chip: opens it like its key; on an open panel, rests it (a pinned one
+        stays open: its pin says so)."""
+        if CLICK not in self.traits.wakes_by:
+            return self.state
+        if self.open:
+            self._presented = False
+            return self.rest()
+        self.shown, self._open, self._left = True, True, None
+        return self.state
+
     def rest(self) -> str:
         """The person sends it away (Escape)."""
         self._open, self._left, self._away = False, None, True
         return self.state
 
     def look(self, near: bool, held: Sequence[str], now: float) -> str:
-        """The pointer is close to it, or not; ``held``: what keeps it open all the same."""
+        """The pointer is close to it, or not; ``held``: what keeps it open all the same. The
+        pointer wakes a resting panel only with ``POINTER`` in ``wakes_by``; it holds an open
+        one with ``POINTER`` in ``held_by``."""
         if not self.shown:
             return self.state
         if not near:
             self._away = False
         wakes = near and not self._away and POINTER in self.traits.wakes_by
+        held = (*held, POINTER) if near else tuple(held)
         if wakes or (self._open and any(h in self.traits.held_by for h in held)):
             self._open, self._left = True, None
         elif self._open and self.traits.recedes_after is not None:
