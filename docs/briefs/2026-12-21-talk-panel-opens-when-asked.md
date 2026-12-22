@@ -2,7 +2,8 @@
 id: brief-2026-12-21-talk-panel-opens-when-asked
 kind: brief
 track: T2
-status: open
+status: done
+closed_by: graphkit-core@eedea7d
 read_first:
   - src/graphkit_core/presence.py
   - tests/test_presence.py
