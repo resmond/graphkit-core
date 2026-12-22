@@ -234,6 +234,7 @@ def exhibit_tools(desk: Desk, author: Callable[[], Author]) -> list[ToolSpec]:
                     ("text",),
                 ),
                 effect="write",
+                needs_approval=True,
             ),
             ToolSpec(
                 "exhibit_close",

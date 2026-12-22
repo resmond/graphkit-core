@@ -81,7 +81,8 @@ def test_tools(views):
     tools = DirectTools(view_tools(lambda: views, lambda: "Ada", lambda: "Claude (test)"))
     specs = {s.name: s for s in tools.specs}
     assert set(specs) == {"publish_view", "read_view"}
-    assert not any(s.needs_approval for s in specs.values())  # a page to look at, nothing else
+    # publishing writes a page file: approved like any other write (the owner, 2026-12-22)
+    assert specs["publish_view"].needs_approval and not specs["read_view"].needs_approval
     assert all(s.group == "viewer" for s in specs.values())
     out = tools.call("publish_view", {"markdown": PAGE, "title": "Pad"})
     assert not out.is_error, out.content

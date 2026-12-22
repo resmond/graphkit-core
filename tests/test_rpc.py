@@ -196,6 +196,7 @@ def test_mcp_bridge(tmp_path, monkeypatch):
 
     init = ask(1, "initialize", protocolVersion="2025-06-18")["result"]
     assert init["protocolVersion"] == "2025-06-18" and init["capabilities"]["tools"]["listChanged"]
+    assert "claim it with claim_work_item" in init["instructions"]  # who is driving shows
     assert bridge.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     # nothing running: only the status tool, which says so
     assert [t["name"] for t in ask(2, "tools/list")["result"]["tools"]] == ["graphkit_status"]

@@ -55,6 +55,7 @@ def view_tools(
                     "additionalProperties": False,
                 },
                 effect="write",
+                needs_approval=True,
             ),
             ToolSpec(
                 "read_view",

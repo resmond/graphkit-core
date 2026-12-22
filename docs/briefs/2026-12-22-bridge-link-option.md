@@ -57,11 +57,17 @@ Option (b) of decision 0001 (a Qt `LinkServer` shared through qt-graphkit) and a
 The FreeCAD probe's bridge as a thin call:
 
 ```python
-HOST = Host(NAME, "freecad-probe", instructions=INSTRUCTIONS,
-            read_only_note="This connection is read-only: recompute is not offered.",
-            status_tool=STATUS, status_text=STATUS_TEXT,
-            absent="No FreeCAD with the agent probe on: in FreeCAD, Tools > Agent probe (Graphkit).",
-            label="freecad", hello_keys=("pid", "freecad"))
+HOST = Host(
+    NAME,
+    "freecad-probe",
+    instructions=INSTRUCTIONS,
+    read_only_note="This connection is read-only: recompute is not offered.",
+    status_tool=STATUS,
+    status_text=STATUS_TEXT,
+    absent="No FreeCAD with the agent probe on: in FreeCAD, Tools > Agent probe (Graphkit).",
+    label="freecad",
+    hello_keys=("pid", "freecad"),
+)
 Bridge.for_host(HOST, sys.stdout, args.read_only).serve(sys.stdin)
 ```
 
