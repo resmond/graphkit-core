@@ -8,7 +8,8 @@ where; the core looks every ``poll`` seconds) and:
   ``present.query`` (run a named query of a source), ``present.select`` (select and frame
   nodes, with no ``events.selection`` echoed back), ``present.input`` (the next selection,
   confirmed in the app, fills a field), ``present.clear``, ``present.perspective`` (show the
-  graph under a perspective, given in its file form) and ``present.camera`` (turn the view);
+  graph under a perspective, given in its file form), ``present.camera`` (turn the view) and
+  ``present.write`` (a write Claude Code made, approved in its prompt: shown, not asked again);
   and ``editor.focus``, what the person selected in the editor, for the app's own chat;
 - hears ``events.*`` notifications, only events of note: ``events.selection`` (coalesced by the
   app), ``events.input`` (the answer to ``present.input``), ``events.perspective`` (the
@@ -39,6 +40,7 @@ PRESENT = (
     "present.clear",
     "present.perspective",
     "present.camera",
+    "present.write",
 )
 
 

@@ -37,6 +37,10 @@ trail (``events.perspective``, the file form with the camera). The core keeps th
 over the bridge). A saved perspective's ``show`` action sends ``present.perspective``. Over the
 bridge, the tools that change the view (``use_perspective``, ``turn_view``...) go to the app.
 
+**Agent writes (Approved writes).** A write from Claude Code (``host-agent``) is approved in
+Claude Code's prompt; the core keeps it (``agent_writes``, in the user's state directory) and
+sends the app ``present.write`` {at, tool, who, work_item?, driver?, args?, error?} to show.
+
 **Locate (VS Code trees: reveal, open).** ``locate.at`` {path, line, source?}: the graph
 node or nodes an editor position means (``graphkit_core.locate`` holds the rule), selected in
 the app when it is there; the answer is ``{nodes: [{id, label, type}], source, shown, message}``,
@@ -87,6 +91,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from graphkit_core import code_stamp, source_config, tool_profiles
+from graphkit_core.agent_writes import AgentWrites
 from graphkit_core.graph_tools import perspective_file_tools
 from graphkit_core.job_builder.parts import PartsCatalog, project_places
 from graphkit_core.job_builder.scan import Facts
@@ -159,6 +164,7 @@ class Core:
         self.focus = EditorFocus()
         self.session = SessionState(self.work_items_dir, state_dir)
         self.session.on_change = self.changed
+        self.writes = AgentWrites(self.work_items_dir, state_dir)  # Claude Code's writes, shown
         self.builder = JobBuilder(self.store, self.catalog, self.facts, self.session, self.author)
         # qt-graphkit-app as the presenter (B5), when it runs; started by serve()
         self.presenter = PresenterLink(self.work_items_dir, self.presented, self.presenter_state)
@@ -598,6 +604,23 @@ class Core:
         self.on_stop(f"asked by {params.get('client') or 'a client'}")
         return {"stopping": True, "reasons": reasons}
 
+    def agent_wrote(self, name: str, args: Any, outcome: ToolOutcome) -> None:
+        """A write from Claude Code, approved in its prompt: kept and shown in the app."""
+        spec = next((s for s in self.specs if s.name == name), None)
+        if spec is None or spec.side_effect not in ("write", "run"):
+            return
+        entry = self.writes.entry(
+            name,
+            args if isinstance(args, dict) else {},
+            MADE_WITH["host-agent"],
+            outcome.content if outcome.is_error else "",
+        )
+        try:
+            self.writes.record(entry)
+        except OSError as exc:  # the write itself stands; say why it is not kept
+            log.warning("agent write not kept: %s", exc)
+        self.presenter.send("present.write", **entry)
+
     def calling(self, _name: str, initiator: str) -> None:
         self.caller = initiator
         self._started = time.monotonic()
@@ -617,6 +640,8 @@ class Core:
                 len(outcome.content),
                 ms,
             )
+        if initiator == "host-agent":
+            self.agent_wrote(name, args, outcome)
         if outcome.is_error:
             return
         if name in WORK_ITEM_WRITES | MATERIAL_WRITES | PERSPECTIVE_WRITES | DRIVING_WRITES:
