@@ -27,7 +27,7 @@ shape: bar
 place: bottom
 items:
   - {key: console, label: Console, kind: action}
-  - {key: talk, label: Talk, kind: part}
+  - {key: talk, label: Talk, kind: part, group: window}
   - {key: fit, label: Fit all, kind: action, hidden: true}
 """
 
@@ -52,6 +52,7 @@ def test_a_spec_reads_from_yaml(tmp_path):
     )
     assert s.item("fit").hidden
     assert s.direction == "row"  # unless the spec says column
+    assert [i.group for i in s.items] == ["", "window", ""]
 
 
 @pytest.mark.parametrize(

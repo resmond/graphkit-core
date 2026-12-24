@@ -45,6 +45,7 @@ class Item:
     ] = ()  # (key, choice) pairs: applies only while each holds
     look: str = ""  # a widget asked for by name ("ends": a switch with a dot at each end)
     level: int = 2  # the card's level from which it shows (2: open; 3: its next level)
+    group: str = ""  # in a bar: neighbours of one group share a box
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -142,6 +143,7 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         "needs",  # the old name of only_when, still read
         "look",
         "level",
+        "group",
     }
     unknown = set(raw) - known
     if unknown:
@@ -167,6 +169,7 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         ),
         look=str(raw.get("look", "")),
         level=int(raw.get("level", 2)),
+        group=str(raw.get("group", "")),
     )
 
 
