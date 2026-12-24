@@ -54,9 +54,12 @@ def camera_dict(camera: Camera) -> dict[str, Any]:
     return out
 
 
-def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str, Any]:
+def to_dict(
+    perspective: Perspective, camera: Camera | None = None, chosen: bool = False
+) -> dict[str, Any]:
     """The dict form of ``perspective`` (``parse`` reads it back); ``camera`` replaces the
-    perspective's own (where the view was turned to)."""
+    perspective's own (where the view was turned to). ``chosen``: with the rule set that is
+    chosen, as a saved file keeps it (D77)."""
     p = perspective
     out: dict[str, Any] = {"name": p.name}
     if p.description:
@@ -65,6 +68,8 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
         out["from"] = p.provenance
     if p.tags:
         out["tags"] = list(p.tags)
+    if chosen and p.chosen is not None:
+        out["chosen"] = p.chosen
     if p.params:
         out["params"] = _plain(p.params)
     if p.selection is not None:
@@ -73,6 +78,10 @@ def to_dict(perspective: Perspective, camera: Camera | None = None) -> dict[str,
             sel["query"] = p.selection.query
             if p.selection.args:
                 sel["args"] = _plain(p.selection.args)
+        elif p.selection.nodes:
+            sel["nodes"] = list(p.selection.nodes)
+            if p.selection.source:
+                sel["source"] = p.selection.source
         else:
             sel["lenses"] = list(p.selection.lenses)
             if p.selection.combine != "all":

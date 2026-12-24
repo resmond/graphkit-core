@@ -125,6 +125,7 @@ def test_card_default_fields(graph):
             {"name": "x", "rules": [{"match": {"where": {"f": {"like": 1}}}, "opacity": 1}]},
             "rules[0].match.where.f: one operator",
         ),
+        ({"name": "x", "chosen": "z"}, "chosen: one of the rule sets: there are none"),
         ({"name": "x", "selection": {"name": "q"}}, "selection: unknown .'name'.; keys: query"),
     ],
 )
@@ -334,9 +335,29 @@ def test_a_selection_from_lenses_round_trips():
         ("lenses = []", "a lens's name"),
         ('lenses = ["a"]\ncombine = "both"', "all .in every lens"),
         ('query = "q"\ncombine = "any"', "query: a string"),
+        ('query = "q"\nnodes = ["a"]', "one of them"),
+        ("nodes = []", "not empty"),
+        ('query = "q"\nsource = "demo"', "goes with nodes"),
     ):
         with pytest.raises(PerspectiveError, match=msg):
             loads(f'name = "x"\n[selection]\n{bad}\n')
+
+
+def test_a_selection_of_nodes_and_the_chosen_rule_set_are_kept(tmp_path):
+    from graphkit_core.perspective import PerspectiveStore
+    from graphkit_core.perspective.write import to_dict
+
+    p = loads(
+        'name = "x"\nchosen = "calls"\n[selection]\nnodes = ["a:1", "b:2", "a:1"]\n'
+        'source = "demo"\n[[rule_sets]]\nname = "calls"\ntitle = "Calls"\n'
+    )
+    assert p.selection.nodes == ("a:1", "b:2") and p.selection.source == "demo"
+    assert p.bind().selection == p.selection and p.chosen == "calls"
+    store = PerspectiveStore(tmp_path)
+    store.save(p)
+    kept = store.load("x")
+    assert kept.selection == p.selection and kept.chosen == "calls"
+    assert "chosen" not in to_dict(p)  # a step of the trail: the choice is a step of its own
 
 
 def test_looks_repr_is_short(graph):

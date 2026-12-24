@@ -8,7 +8,7 @@ subscribe/apply paths can be exercised without a real source.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from graphkit_core.model import Graph, GraphChange, Subgraph, TypeRegistry
 from graphkit_core.sources.protocol import (
@@ -40,6 +40,10 @@ class InMemorySource:
         from graphkit_core.schema import probe_graph
 
         return probe_graph(self.graph, self._description.name)
+
+    def known(self, ids: Iterable[str]) -> list[str]:
+        """Those of ``ids`` the source has, in their order."""
+        return [i for i in ids if i in self.graph]
 
     def query(self, q: GraphQuery) -> Subgraph:
         if q.walk is not None:

@@ -467,6 +467,26 @@ class Neo4jSource:
         with self._lock:
             return self._alias.get(node_id, node_id)
 
+    def known(self, ids: Iterable[str]) -> list[str]:
+        """Those of ``ids`` (model ids, as a saved view keeps them) the database has, in their
+        order: one query per node type, and none for a node seen before. A node a query computed
+        is not in the database."""
+        ids = list(ids)
+        with self._lock:
+            new = [i for i in ids if i not in self._eid and i not in self._derived]
+        for m in self.mapping.labels:
+            keys = [i.partition(":")[2] for i in new if i.partition(":")[0] == m.type]
+            if keys:
+                rows = self._run(
+                    # the key by name, not n[$key]: an index can be used, however many nodes
+                    f"MATCH (n:`{m.label}`) WHERE n.`{m.key}` IN $values RETURN {FACTS} AS n",
+                    values=keys,
+                )
+                for row in rows:
+                    self._node(row["n"])  # caches its elementId
+        with self._lock:
+            return [i for i in ids if i in self._eid and i not in self._derived]
+
     def _resolve(self, ids: Iterable[str]) -> list[str]:
         """elementIds for model ids: cached, or looked up by "<type>:<key>". An id with no
         known type in front is taken as a bare key (codegraph's ``uid`` in run records and

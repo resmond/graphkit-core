@@ -171,6 +171,7 @@ TOP = (
     "from",
     "rule_sets",
     "compose",
+    "chosen",
 )
 RULE_SET = ("name", "title", "intent", "applies_to", "from", "layer", "rules", "compose", "propose")
 PROPOSALS = {"code-order": ("kind", "file", "function")}
@@ -210,7 +211,9 @@ VOCABULARY: Mapping[str, Any] = MappingProxyType(
         + ", ".join(OPERATORS),
         "params": "defaults for '{name}' placeholders in strings; set when applying",
         "selection": "query (a named query of the source) and args; or lenses (saved lenses' "
-        "names) and combine: all (in every lens, the default) or any",
+        "names) and combine: all (in every lens, the default) or any; or nodes (node ids, "
+        "exactly these) and source (the source they were kept from)",
+        "chosen": "the name of the rule set that is chosen when the perspective is opened",
         "interest": {
             "focus": "'selection' (the view's selection; the default) or a list of node ids "
             "or names (a name: the nodes whose label is exactly it, e.g. '{target}')",
@@ -301,6 +304,8 @@ class Selection:
     args: Mapping[str, Any] = field(default_factory=dict)
     lenses: tuple[str, ...] = ()  # saved lenses' members (D26), the host finds them
     combine: str = "all"  # lenses: in all (intersection) or in any (union)
+    nodes: tuple[str, ...] = ()  # or exactly these nodes, as a view kept them (D77)
+    source: str = ""  # nodes: the source they were kept from, to say so where they are missing
 
 
 @dataclass(frozen=True)
@@ -373,6 +378,12 @@ class Perspective:
     rule_sets: tuple[RuleSet, ...] = ()  # D65: one per intent
     composites: tuple[CompositeRule, ...] = ()  # D65: [[compose]], by name from the sets
     chosen: str | None = None  # the rule set chosen: the view's intent
+
+    @property
+    def plain(self) -> bool:
+        """It says which nodes, not how they look: drawn as with no perspective (D77)."""
+        looks = (self.rules, self.rule_sets, self.interest, self.arrangement, self.pose, self.nest)
+        return not any(looks)
 
     # ---- rule sets (D65) -----------------------------------------------------------------
     def rule_set(self, name: str) -> RuleSet:
@@ -701,6 +712,9 @@ def parse(data: Mapping[str, Any]) -> Perspective:
     names = [s.name for s in rule_sets]
     if twice := sorted({n for n in names if names.count(n) > 1}):
         raise _fail("rule_sets", f"names are unique; twice: {twice}")
+    chosen = data.get("chosen")
+    if chosen is not None and chosen not in names:
+        raise _fail("chosen", f"one of the rule sets: {', '.join(names) or 'there are none'}")
     params = data.get("params", {})
     if not isinstance(params, Mapping):
         raise _fail("params", "a table of defaults, e.g. {module = 'src/App/'}")
@@ -708,13 +722,28 @@ def parse(data: Mapping[str, Any]) -> Perspective:
     if "selection" in data:
         raw = data["selection"]
         if not isinstance(raw, Mapping):
-            raise _fail("selection", "a table: query and args, or lenses and combine")
-        extra = set(raw) - {"query", "args", "lenses", "combine"}
+            raise _fail("selection", "a table: query and args, lenses and combine, or nodes")
+        keys = ("query", "args", "lenses", "combine", "nodes", "source")
+        extra = set(raw) - set(keys)
         if extra:
-            raise _fail("selection", f"unknown {sorted(extra)}; keys: query, args, lenses, combine")
-        if ("query" in raw) == ("lenses" in raw):
-            raise _fail("selection", "query (a named query) or lenses (saved lenses), one of them")
-        if "query" in raw:
+            raise _fail("selection", f"unknown {sorted(extra)}; keys: {', '.join(keys)}")
+        if sum(k in raw for k in ("query", "lenses", "nodes")) != 1:
+            raise _fail(
+                "selection",
+                "query (a named query), lenses (saved lenses) or nodes (their ids), one of them",
+            )
+        if "source" in raw and "nodes" not in raw:
+            raise _fail("selection.source", "goes with nodes")
+        if "nodes" in raw:
+            nodes, source = raw["nodes"], raw.get("source", "")
+            if not isinstance(nodes, list) or not nodes or {"args", "combine"} & set(raw):
+                raise _fail("selection.nodes", "a list of node ids, not empty")
+            if not all(isinstance(x, str) and x for x in nodes):
+                raise _fail("selection.nodes", "node ids are strings")
+            if not isinstance(source, str):
+                raise _fail("selection.source", "a string: the source's name")
+            sel = Selection(nodes=tuple(dict.fromkeys(nodes)), source=source)
+        elif "query" in raw:
             if not isinstance(raw["query"], str) or "combine" in raw:
                 raise _fail("selection", "query: a string, with optional args")
             args = raw.get("args", {})
@@ -763,6 +792,7 @@ def parse(data: Mapping[str, Any]) -> Perspective:
         provenance=provenance,
         rule_sets=rule_sets,
         composites=composites,
+        chosen=chosen,
     )
 
 

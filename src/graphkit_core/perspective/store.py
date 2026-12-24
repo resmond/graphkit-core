@@ -79,7 +79,7 @@ class PerspectiveStore:
         if path.exists() and not overwrite:
             raise PerspectiveError(f"{path.name} exists; save with overwrite to replace it")
         self.root.mkdir(parents=True, exist_ok=True)
-        text = dumps(to_dict(p, camera))
+        text = dumps(to_dict(p, camera, chosen=True))
         loads(text)  # written only if it reads back
         path.write_text(text, encoding="utf-8")
         return path

@@ -282,12 +282,20 @@ def graph_tools(view: View) -> list[ToolSpec]:
     )
 
 
+KEPT_SHOWN = 20  # a perspective's own node ids in a summary, at most
+
+
 def summary(view: View) -> dict[str, Any]:
     """The perspective in use, briefly: its file form, the tiers and the relation planes."""
     p, looks = view.perspective, view.looks
     if p is None or looks is None:
         return {"perspective": None}
     out: dict[str, Any] = {"perspective": to_dict(p, view.camera)}
+    kept = p.selection.nodes if p.selection is not None else ()
+    if len(kept) > KEPT_SHOWN:  # briefly: the ids are in the file, and in the view
+        some = {**out["perspective"]["selection"], "nodes": list(kept[:KEPT_SHOWN])}
+        out["perspective"]["selection"] = some
+        out["nodes_left_out_here"] = len(kept) - KEPT_SHOWN
     tiers = Counter(lk.tier for lk in looks.nodes.values() if lk.tier)
     if tiers:
         out["tiers"] = dict(tiers)
@@ -501,7 +509,7 @@ def perspective_file_tools(
         return s.entries() if s is not None else []
 
     def read_perspective(name: str) -> dict[str, Any]:
-        return to_dict(_store().load(name))
+        return to_dict(_store().load(name), chosen=True)
 
     def save_perspective(
         name: str, description: str = "", tags: list[str] | None = None, overwrite: bool = False

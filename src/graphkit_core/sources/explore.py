@@ -40,6 +40,12 @@ class Explorer:
         self.limit = limit
         self._exhausted: set[tuple[str, Direction, frozenset[str] | None]] = set()
 
+    def known(self, ids: Iterable[str]) -> list[str]:
+        """Those of ``ids`` the source can show again (all of them when it cannot say)."""
+        ids = list(ids)
+        ask = getattr(self.source, "known", None)
+        return list(ask(ids)) if callable(ask) else ids
+
     # Each action is two halves: build the query from what is shown (GUI thread), run it
     # (``source.query``: anywhere, e.g. a worker thread), then merge the result (GUI thread).
     # ``load``/``expand`` do all three in one call; the widget runs the middle part off-thread.

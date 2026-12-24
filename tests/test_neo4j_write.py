@@ -157,6 +157,25 @@ def test_a_bare_key_resolves_to_its_model_id(driver):
         s.canonical("Nobody")
 
 
+def test_known_asks_once_per_type_and_leaves_out_what_is_gone(driver):
+    s = source(writable=False)
+    ask, reads = s._run, []
+
+    def run(cypher, **p):
+        reads.append(p["values"])
+        assert "n.`name` IN $values" in cypher  # by name, so an index can be used
+        return [{"n": n} for n in driver.nodes.values() if n.get("name") in p["values"]]
+
+    s._run = run
+    ids = ["Person:Nobody", "Person:Keanu Reeves", "Person:Someone"]
+    assert s.known(ids) == ["Person:Keanu Reeves"]
+    assert len(reads) == 1 and len(reads[0]) == 3
+    assert s.known(["Person:Keanu Reeves"]) == ["Person:Keanu Reeves"] and len(reads) == 1
+    s._derived.add("Person:Computed")
+    assert s.known(["Person:Computed"]) == [] and len(reads) == 1
+    s._run = ask
+
+
 def test_a_named_query_can_return_a_derived_graph(driver, monkeypatch):
     from graphkit_core.sources import GraphQuery
     from graphkit_core.sources.mapping_file import mapping_from_dict
