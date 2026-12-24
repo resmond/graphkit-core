@@ -112,3 +112,13 @@ def test_look_inside(repo):
     assert look_inside(repo.git, FileRow(repo.path, "none")).note
     gone = repo.commit("gone")
     assert "two" in look_inside(repo.git, read_touched(repo.git, gone)[0]).html
+
+
+def test_the_page_is_the_reviews_without_its_box(repo):
+    repo.write(**{"a.txt": "one\n2\nthree\n", "n.txt": "x\n" * 5000})
+    rows = {r.path: r for r in repo.status().changes}
+    page = d.page_of(d.exhibit_of(read_diff(repo.git, ref_of(rows["a.txt"]))), True, "standard")
+    assert "Viewed" not in page and "ev:line:" in page
+    long = d.exhibit_of(read_diff(repo.git, ref_of(rows["n.txt"])))
+    page = d.page_of(long, True, "standard")
+    assert page.count("ev:line:") == d.MAX_SHOWN and "All 3000 lines" in page

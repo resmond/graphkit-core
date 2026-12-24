@@ -5,14 +5,23 @@ new file (all of it added), and what a commit did to it."""
 from __future__ import annotations
 
 import os
+import re
 import stat
 from dataclasses import dataclass, replace
 
-from graphkit_core.exhibit.change import MAX_BYTES, Change, change_of, questions
+from graphkit_core.exhibit.change import (
+    MAX_BYTES,
+    Change,
+    ChangeExhibit,
+    change_exhibit,
+    change_of,
+    questions,
+)
+from graphkit_core.exhibit.change_page import change_page
+from graphkit_core.exhibit.places import Lines
 from graphkit_core.explorer import git as g
 from graphkit_core.explorer.git import Git, GitError
 from graphkit_core.explorer.read import (
-    DELETED,
     DISK,
     INDEX,
     UNTRACKED,
@@ -186,6 +195,29 @@ def _readable(change: Change) -> Change:
     return replace(change, files=files)
 
 
+MAX_SHOWN = 2000  # rows on the page at first; the rest is behind the page's own "show more"
+_VIEWED = re.compile(r' {4}<a href="ev:viewed:[^>]*>[^<]*</a>')
+
+
+def exhibit_of(shown_: Shown) -> ChangeExhibit | None:
+    """The change as the review page's exhibit: open, whatever its size, but not all of it."""
+    if shown_.change is None:
+        return None
+    made = change_exhibit(shown_.change, shown_.ref.path, shown(shown_.ref.path))
+    left, parts = MAX_SHOWN, []
+    for p in made.parts:
+        if left <= 0:
+            break
+        parts.append(Lines(p.first, min(p.last, p.first + left - 1)))
+        left -= p.last - p.first + 1
+    return replace(made, folded=frozenset(), parts=tuple(parts))
+
+
+def page_of(exhibit: ChangeExhibit, dark: bool, colours: str) -> str:
+    """The review's page, without its box to tick: nothing is reviewed here."""
+    return _VIEWED.sub("", change_page(exhibit, dark, colours))
+
+
 def as_text(change: Change) -> str:
     """The changed parts as plain text with their signs, for an agent."""
     signs = {"same": " ", "added": "+", "removed": "-", "note": "\\ "}
@@ -203,7 +235,20 @@ def as_text(change: Change) -> str:
 
 
 __all__ = [
-    "BINARY", "COMMIT", "DELETED", "NEW", "NOT_STAGED", "SAME", "STAGED", "TOO_LARGE",
-    "DiffRef", "Shown", "as_text", "blob", "disk_bytes", "head_words", "is_binary", "read_diff",
-    "ref_of", "stamp",
-]  # fmt: skip
+    "BINARY",
+    "COMMIT",
+    "NEW",
+    "NOT_STAGED",
+    "SAME",
+    "STAGED",
+    "TOO_LARGE",
+    "DiffRef",
+    "Shown",
+    "as_text",
+    "exhibit_of",
+    "head_words",
+    "page_of",
+    "read_diff",
+    "ref_of",
+    "stamp",
+]
