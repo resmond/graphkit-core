@@ -17,7 +17,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
@@ -234,9 +234,18 @@ def resolve(git: Git, commit: str) -> str:
 def read_change(git: Git, base: str, head: str) -> Change:
     """``base..head``. The options are said out loud, so nobody's own git settings change it."""
     base, head = resolve(git, base), resolve(git, head)
+    names, patch = (git.ask(*q) for q in questions(base, head))
+    if names is None or patch is None:
+        raise ExhibitError(f"git could not compare {base[:10]} with {head[:10]}")
+    return change_of(
+        names, patch, lambda f: git.lines(base, f), lambda f: git.lines(head, f), base, head
+    )
+
+
+def questions(*sides: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """What git is asked about two ``sides`` (as ``git diff`` takes them): the files, the diff."""
     common = ("-M", "-O/dev/null", "--no-ext-diff", "--no-textconv", "--submodule=short")
-    names = git.ask("diff", "--name-status", "-z", *common, base, head)
-    patch = git.ask(
+    return ("diff", "--name-status", "-z", *common, *sides), (
         "diff",
         "--no-color",
         "--full-index",
@@ -246,11 +255,20 @@ def read_change(git: Git, base: str, head: str) -> Change:
         "--inter-hunk-context=0",
         f"-U{CONTEXT}",
         *common,
-        base,
-        head,
+        *sides,
     )
-    if names is None or patch is None:
-        raise ExhibitError(f"git could not compare {base[:10]} with {head[:10]}")
+
+
+def change_of(
+    names: bytes,
+    patch: bytes,
+    lines_before: Callable[[str], list[str] | None],
+    lines_after: Callable[[str], list[str] | None],
+    base: str,
+    head: str,
+) -> Change:
+    """The change in git's two answers. ``lines_before`` and ``lines_after`` give a file's lines on
+    each side, which need not be commits; ``base`` and ``head`` say what the sides are."""
     if len(patch) > MAX_BYTES:
         raise ExhibitError(f"the change is too large to read here ({len(patch) // 10**6} MB)")
     files = _names(names.decode("utf-8", "replace"))
@@ -262,8 +280,8 @@ def read_change(git: Git, base: str, head: str) -> Change:
     made: list[FileChange] = []
     rows: list[Row] = []
     for (status, old, new), part in zip(files, parts, strict=True):
-        before = git.lines(base, old) if status != "A" and not part.binary else None
-        after = git.lines(head, new) if status != "D" and not part.binary else None
+        before = lines_before(old) if status != "A" and not part.binary else None
+        after = lines_after(new) if status != "D" and not part.binary else None
         made.append(_file(len(made), STATUS.get(status, ""), old, new, part, before, after, rows))
     said = "\n".join(
         [

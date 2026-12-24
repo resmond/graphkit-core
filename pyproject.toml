@@ -377,3 +377,30 @@ source_modules = [
     "graphkit_core.mwidget.forms",
 ]
 forbidden_modules = ["graphkit_core.mwidget.design", "graphkit_core.perspective.palette"]
+
+[[tool.importlinter.contracts]]
+name = "The Explorer reads git itself: it knows no source, no store and no transport"
+type = "forbidden"
+source_modules = ["graphkit_core.explorer"]
+forbidden_modules = [
+    "graphkit_core.sources",
+    "graphkit_core.work_items",
+    "graphkit_core.perspective.store",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
+name = "In the Explorer only its tools know the tool registry"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "graphkit_core.explorer.actions",
+    "graphkit_core.explorer.diff",
+    "graphkit_core.explorer.git",
+    "graphkit_core.explorer.look",
+    "graphkit_core.explorer.read",
+    "graphkit_core.explorer.roots",
+    "graphkit_core.explorer.tree",
+    "graphkit_core.explorer.words",
+]
+forbidden_modules = ["graphkit_core.tools"]
