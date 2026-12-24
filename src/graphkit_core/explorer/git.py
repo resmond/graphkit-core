@@ -71,6 +71,7 @@ class Command:
     args: tuple[str, ...]
     kind: str = READ
     stdin: bytes = b""
+    literal: bool = True  # names are names, never patterns
 
     @property
     def limit(self) -> float | None:
@@ -88,6 +89,12 @@ def _names(paths: Sequence[str]) -> bytes:
 
 def read(*args: str) -> Command:
     return Command(("--no-optional-locks", *args))
+
+
+def ignored(path: str) -> Command:
+    """Answers 0 for an ignored path, 1 for another. It refuses to run with literal names, so the
+    path begins with ``./``, which leaves nothing in it to be read as a pattern's sign."""
+    return Command(("--no-optional-locks", "check-ignore", "-q", "--", f"./{path}"), literal=False)
 
 
 def status() -> Command:
@@ -234,13 +241,16 @@ class Git:
             stdin.write(command.stdin)
             stdin.seek(0)
             piped = command.kind == READ
+            env = environment(os.environ, own_ssh)
+            if not command.literal:
+                env.pop("GIT_LITERAL_PATHSPECS")
             try:
                 process = subprocess.Popen(
                     args,
                     stdin=stdin,
                     stdout=subprocess.PIPE if piped else out,
                     stderr=err,
-                    env=environment(os.environ, own_ssh),
+                    env=env,
                     start_new_session=True,
                 )
             except FileNotFoundError:

@@ -336,7 +336,8 @@ def test_no_command_forces_or_throws_away():
     made = [
         g.status(), g.stage(["x"]), g.unstage(["x"]), g.commit("m"), g.check_name("n"),
         g.switch("n"), g.create("n"), g.fetch("origin"), g.forward(),
-        g.push("origin", "a" * 40, "n"), g.set_upstream("origin", "n", "n"), g.read("x"),
+        g.push("origin", "a" * 40, "n"), g.set_upstream("origin", "n", "n"),
+        g.read("x"), g.ignored("x"),
     ]  # fmt: skip
     builders = {
         n for n, f in vars(g).items()

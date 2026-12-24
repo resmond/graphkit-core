@@ -396,11 +396,15 @@ allow_indirect_imports = true
 source_modules = [
     "graphkit_core.explorer.actions",
     "graphkit_core.explorer.diff",
+    "graphkit_core.explorer.follow",
     "graphkit_core.explorer.git",
     "graphkit_core.explorer.look",
     "graphkit_core.explorer.read",
     "graphkit_core.explorer.roots",
+    "graphkit_core.explorer.schedule",
+    "graphkit_core.explorer.state",
     "graphkit_core.explorer.tree",
+    "graphkit_core.explorer.view",
     "graphkit_core.explorer.words",
 ]
 forbidden_modules = ["graphkit_core.tools"]
