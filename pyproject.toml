@@ -367,6 +367,7 @@ forbidden_modules = [
 name = "The desk says what is meant, design says how it looks: intent never imports the presentation side (2026-12-19)"
 type = "forbidden"
 source_modules = [
+    "graphkit_core.mwidget.bottom",
     "graphkit_core.mwidget.desk",
     "graphkit_core.mwidget.layout",
     "graphkit_core.mwidget.state",

@@ -22,10 +22,14 @@ Items can be moved from one MWidget to another (a bar's action into another bar)
 state (docked in an area, floating, shrunk), sections that fold, tear out and travel, attention,
 tones, and the desk view (zoom and pan): ``mwidget.desk``; their design values and style sheets:
 ``mwidget.design``.
+
+The controls that stand over the window rest along its **bottom** and open upwards, in an order
+that is data (D72): ``mwidget.bottom``.
 """
 
 from graphkit_core.mwidget.authority import Roles, allows, load_roles, roles_path
 from graphkit_core.mwidget.card import (
+    ASKED,
     CARD,
     EXPANDED,
     LABEL,
@@ -58,6 +62,7 @@ from graphkit_core.mwidget.state import (
 )
 
 __all__ = [
+    "ASKED",
     "CARD",
     "EXPANDED",
     "LABEL",

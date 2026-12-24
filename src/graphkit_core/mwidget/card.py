@@ -16,10 +16,15 @@ kept between runs (``KEPT_STATES``): the pin.
 
 from __future__ import annotations
 
-from graphkit_core.presence import HIDDEN, RESTING, TYPES, Presence, Traits
+from dataclasses import replace
+
+from graphkit_core.presence import HIDDEN, RESTING, TALK, TYPES, Presence, Traits
 
 LABEL, PEEK, OPEN, EXPANDED = "label", "peek", "open", "expanded"
 CARD: Traits = TYPES["tool"]  # a card is used for a moment, beside the work
+# Opened only when asked (a click on its label, a key, a guide), as the talk panel is: the
+# controls along the bottom of the window (D72), which a passing pointer must not open.
+ASKED: Traits = replace(TALK, always_shows=())
 
 
 def card_state(presence: Presence, editing: bool = False) -> str | None:
