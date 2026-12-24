@@ -282,6 +282,8 @@ def parse_status(root: str, text: str) -> Status:
             special = NESTED if path.endswith("/") else ""
             row = FileRow(root, path.rstrip("/"), DISK, UNTRACKED, "", when, special, stat)
             changes.append(row)
+    for some in (staged, changes, conflicts):  # git puts the new files last
+        some.sort(key=lambda r: (r.path.casefold(), r.path))
     head, oid = known.get("branch.head", ""), known.get("branch.oid", "")
     upstream, counts = known.get("branch.upstream", ""), known.get("branch.ab", "")
     ahead, behind = (int(n[1:]) for n in counts.split()) if counts else (0, 0)

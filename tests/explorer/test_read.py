@@ -140,7 +140,7 @@ def test_a_submodule_and_a_repository_inside_are_one_row(repo, make):
     inner.commit("i", {"y.txt": "y"})
     s = repo.status()
     assert [(r.path, r.letter, r.special) for r in s.changes] == [
-        ("lib", "M", SUBMODULE), ("inner", "U", NESTED),
+        ("inner", "U", NESTED), ("lib", "M", SUBMODULE),
     ]  # fmt: skip
     assert read_files(repo.git).submodules == {"lib", "inner"}
 

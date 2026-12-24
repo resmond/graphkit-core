@@ -72,6 +72,7 @@ class Text:
     strike: bool = False
     marks: tuple[tuple[int, int], ...] = ()  # characters that matched a search
     fixed: bool = False  # never cut short
+    whole: bool = False  # not cut short but left out, when there is no room for it
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class Row:
     depth: int = 0
     guides: int = 0  # lines that show the depth
     tip: str = ""
+    wrap: bool = False  # its one text takes as many lines as it needs
     click: Act | None = None
     double: Act | None = None
     enter: Act | None = None  # Enter, when it is not the click
@@ -218,14 +220,23 @@ class _Body:
         return "|".join((self.root, *parts))
 
     def say(self, key: str, text: str, role: str = "text-dim", depth: int = 1, **more) -> None:
-        self.out.append(Row(self.key(key), left=(Text(text, role, **more),), depth=depth))
+        left = (Text(text, role, **more),)
+        self.out.append(Row(self.key(key), left=left, depth=depth, wrap=True))
 
     def rows(self) -> list[Row]:
         s, card = self.s, self.card
-        fact = short_path(self.root)
+        path, fetched = short_path(self.root), ()
         if s is not None and s.kind == REPO and s.problem is None:
-            fact += f"  ·  {self.fetched()}"
-        self.say("fact", fact, small=True)
+            fetched = (Text(self.fetched(), "text-dim", small=True, fixed=True),)
+        self.out.append(
+            Row(
+                self.key("fact"),
+                left=(Text(path, "text-dim", small=True),),
+                right=fetched,
+                depth=1,
+                tip=path,
+            )
+        )
         if s is None:
             self.say("wait", "Reading…")
             return self.out
@@ -473,7 +484,7 @@ class _Body:
                 Text(shown(folder), "text-dim", small=True),
             )
         when = r.when if when is None else when
-        right = [Text(ago(when, self.now), "text-dim", small=True, fixed=True)] if when else []
+        right = [Text(ago(when, self.now), "text-dim", small=True, whole=True)] if when else []
         if r.letter:
             right.append(Text(r.letter, ROLE.get(r.letter, "text"), bold=True, fixed=True))
         menu: list[Act | None] = [difference] if difference is not None else []

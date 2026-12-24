@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 import re
 import time
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from heapq import nsmallest
 
 from graphkit_core.explorer.words import split
 
@@ -176,18 +177,21 @@ def find(paths: Sequence[str], text: str, limit: int = FOUND) -> tuple[list[Foun
     if not text:
         return [], 0
     match = re.compile(re.escape(text), re.IGNORECASE).search
-    ranked: list[tuple[int, tuple[str, str], str, Found]] = []
+    ranked: list[tuple[int, str, str]] = []
     for path in paths:
-        if (whole := match(path)) is None:
-            continue
-        name, folder = split(path)
-        if (m := match(name)) is not None:
-            found, rank = Found(path, m.span(), None), 1 if m.start() else 0
-        else:
-            a, b = whole.span()
-            at = len(folder) + 1 if folder else 0  # where the name begins
-            in_name = (max(a, at) - at, b - at) if b > at else None
-            found, rank = Found(path, in_name, (a, min(b, len(folder)))), 2
-        ranked.append((rank, _order(name), path, found))
-    ranked.sort(key=lambda r: r[:3])
-    return [r[3] for r in ranked[:limit]], len(ranked)
+        if match(path) is not None:
+            name = path[path.rfind("/") + 1 :]
+            m = match(name)
+            ranked.append((2 if m is None else int(m.start() > 0), name.casefold(), path))
+    return [_found(path, match) for *_, path in nsmallest(limit, ranked)], len(ranked)
+
+
+def _found(path: str, match: Callable[[str], re.Match | None]) -> Found:
+    """What of the path to mark."""
+    name, folder = split(path)
+    if (m := match(name)) is not None:
+        return Found(path, m.span(), None)
+    a, b = match(path).span()
+    at = len(folder) + 1 if folder else 0  # where the name begins
+    in_name = (max(a, at) - at, b - at) if b > at else None
+    return Found(path, in_name, (a, min(b, len(folder))))
