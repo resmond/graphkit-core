@@ -9,8 +9,9 @@ zone lists its pieces as they are read, left to right. A control not listed plac
 
 - **resting** pieces stand on the line: the left zone from the left edge, the right zone from the
   right edge, the centre zone in the middle. Where a row is full, the next stands above it;
-- **open** pieces stand above what rests under them, over their own label, and grow towards their
-  zone's side. One that would cover another is set beside it, else above it;
+- **open** pieces stand above what rests under them, over their own label, as a menu does: its left
+  edge on the label's in the left zone, its right edge on the label's in the right zone. One that
+  would cover another is set beside it, else above it;
 - a piece may have a **room** of its own (the message bubble: the graph's view). The line is as
   high as the rooms that end near the window's bottom need, also while their piece is not shown,
   so nothing moves up and down as messages come and go. A room that ends far above the bottom (a
@@ -123,6 +124,14 @@ def _free(home: Box, taken: Sequence[Box], room: Box) -> Box:
     return min(spots, key=lambda s: (y - s[1], abs(s[0] - x)), default=home)
 
 
+def _down(box: Box, taken: Sequence[Box], room: Box) -> Box:
+    """``box`` as low as it can stand where it is: set aside, less may rest under it."""
+    x, y, w, h = box
+    ys = [_bottom(room) - h, *(t[1] - GAP - h for t in taken)]
+    free = [b for b in ys if b > y and not any(_clash((x, b, w, h), t) for t in taken)]
+    return x, max(free, default=y), w, h
+
+
 def line(room: Box, pieces: Iterable[Piece]) -> int:
     """The y on which the pieces rest: the window's bottom, or a little higher where the room of
     one of them ends near it."""
@@ -170,12 +179,12 @@ def arrange(order: Order, room: Box, pieces: Iterable[Piece]) -> dict[tuple[str,
             middle_x = at[0] + at[1] // 2 if at else r[0] + r[2] // 2
             x = middle_x - p.width // 2
         elif zone == LEFT:
-            x = at[0] + at[1] - p.width if at else r[0]
+            x = at[0] if at else r[0]
         else:
-            x = at[0] if at else r[0] + r[2] - p.width
+            x = at[0] + at[1] - p.width if at else r[0] + r[2] - p.width
         home = _inside((x, _bottom(r) - p.height, p.width, p.height), r)
         for t in rest:  # above what rests under it
             if _clash(home, t):
                 home = (home[0], t[1] - GAP - p.height, p.width, p.height)
-        out[p.key] = _free(home, list(out.values()), r)
+        out[p.key] = _down(_free(home, list(out.values()), r), list(out.values()), r)
     return out

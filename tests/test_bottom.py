@@ -79,11 +79,13 @@ def test_an_open_body_stands_above_the_labels_under_it():
     assert at["view", True] == (10, 590 - GAP - 200, 300, 200)
 
 
-def test_a_body_grows_towards_its_zones_side_from_a_label_that_stands_elsewhere():
-    far = arrange(ORDER, ROOM, [body("talk", label=(400, 100))])
-    assert far["talk", True] == (400, 430, 300, 200)
-    near = arrange(ORDER, ROOM, [body("talk", label=(900, 100))])
-    assert near["talk", True] == (710, 430, 300, 200)  # inside the room
+def test_a_body_lines_up_with_a_label_that_stands_elsewhere_on_its_zones_side():
+    at = arrange(ORDER, ROOM, [body("talk", label=(400, 100))])
+    assert at["talk", True] == (200, 430, 300, 200)  # the right zone: right edges
+    at = arrange(ORDER, ROOM, [body("view", label=(400, 100))])
+    assert at["view", True] == (400, 430, 300, 200)  # the left zone: left edges
+    at = arrange(ORDER, ROOM, [body("view", label=(900, 100))])
+    assert at["view", True] == (710, 430, 300, 200)  # inside the room
 
 
 def test_open_bodies_do_not_cover_each_other():
