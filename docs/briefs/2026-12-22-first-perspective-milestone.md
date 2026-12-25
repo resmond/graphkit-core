@@ -2,7 +2,7 @@
 id: brief-2026-12-22-first-perspective-milestone
 kind: brief
 track: T2
-status: in-progress
+status: done
 read_first:
   - src/graphkit_core/perspective/store.py
   - src/graphkit_core/perspective/write.py
@@ -53,3 +53,10 @@ depth 0), 147 context (name, 0.5) and 2 background (dot, 1.0), no selection need
 
 **Left:** the trial. Its first step saves the test bed (with the focus on the target) under a name; the second
 changes it in conversation and saves again; the saved file is reopened.
+
+## Reached (2026-12-25)
+
+The owner did the trial in the app, led by a guide script (graphkit-core@326206f, qt-graphkit@5dbc4f5,
+qt-graphkit-app@f2eb12f): saved `class-and-callers` (the `class_callers` query on `PartDesign::Feature`), asked
+the chat for its callers as faded names, approved the save, and reopened it with the change. The tools are
+proven, not the view: its edges need filtering and joining before it is useful, which is work of its own.
