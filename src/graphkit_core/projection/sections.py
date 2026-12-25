@@ -1,15 +1,17 @@
-"""The Explorer's two sections under the repositories: Perspectives and Work items.
+"""The Explorer's sections under the repositories: Perspectives, Work items, Journey, Frontiers.
 
-The same projections VS Code draws (``PerspectivesPanel``, ``WorkItemsPanel``), as the Explorer's
-rows (``explorer.view.Row``). Folded, a section is one line: its name and one fact. What is unfolded
+The first two are the same projections VS Code draws (``PerspectivesPanel``,
+``WorkItemsPanel``), as the Explorer's rows (``explorer.view.Row``).
+Folded, a section is one line: its name and one fact. What is unfolded
 is kept here; ``do`` answers for what only folds, and leaves the rest to the host::
 
     show-perspective <file, "" for the plain look>     save-view          open-perspective-file
     open-item <id>    open-version <id, ref>           open-material <id, material id>
     new-item          open-job <id>                    edit-file <path>
 
-Both follow the open source, not the repository that is active above them, so their lines say
-whose they are (``owner``).
+They follow the open source, not the repository that is active above them, so their lines say
+whose they are (``owner``). Journey and Frontiers are the app's own, whatever is open: the host
+says what there is (``app_sections``), and they are left out until it does.
 """
 
 from __future__ import annotations
@@ -18,12 +20,21 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from graphkit_core.explorer.view import Act, Row, Text
+from graphkit_core.projection.app_sections import (
+    FRONTIERS,
+    JOURNEY,
+    Frontier,
+    JourneyNow,
+    frontier_rows,
+    head_row,
+    journey_rows,
+)
 from graphkit_core.projection.perspectives import PerspectivesPanel
 from graphkit_core.projection.tree import Node
 from graphkit_core.projection.work_items import PRIVATE, WorkItemsPanel
 
 PERSPECTIVES, WORK_ITEMS = "perspectives", "work-items"
-SECTIONS = (PERSPECTIVES, WORK_ITEMS)
+SECTIONS = (PERSPECTIVES, WORK_ITEMS, JOURNEY, FRONTIERS)
 PLAIN = "Plain look"
 SAVE = Act("save-view", (), "Save this view...", "Keep this view: its look and the nodes shown")
 OPEN_FILE = Act("open-perspective-file", (), "Open file...", "Show a perspective kept elsewhere")
@@ -44,7 +55,8 @@ class SectionView:
 
 class Sections:
     """``in_use``: the name of the perspective the graph shows, or None; ``owner``: whose
-    perspectives and work items these are ("FreeCAD")."""
+    perspectives and work items these are ("FreeCAD"). ``journey`` and ``frontiers``: what the
+    app has of its own now."""
 
     def __init__(
         self,
@@ -53,9 +65,12 @@ class Sections:
         in_use: Callable[[], str | None],
         owner: Callable[[], str],
         unfolded: Iterable[str] = (),
+        journey: Callable[[], JourneyNow] | None = None,
+        frontiers: Callable[[], Iterable[Frontier]] | None = None,
     ) -> None:
         self.perspectives, self.items = perspectives, items
         self.in_use, self.owner = in_use, owner
+        self.journey, self.frontiers = journey, frontiers
         self.unfolded = set(unfolded)  # sections by name, and nodes by id
 
     def open_sections(self) -> list[str]:
@@ -68,25 +83,22 @@ class Sections:
         self.unfolded ^= {args[0]}
         return True
 
-    def views(self) -> tuple[SectionView, SectionView]:
-        return self._perspectives(), self._work_items()
+    def views(self) -> tuple[SectionView, ...]:
+        some = [self._perspectives(), self._work_items()]
+        if self.journey is not None:
+            some.append(SectionView(JOURNEY, *journey_rows(self.journey(), self.unfolded)))
+        if self.frontiers is not None:
+            found = tuple(self.frontiers())
+            some.append(SectionView(FRONTIERS, *frontier_rows(found, self.unfolded)))
+        return tuple(some)
 
     def _head(self, name: str, title: str, fact: str, about: str, acts, menu) -> Row:
         is_open, owner = name in self.unfolded, self.owner()
-        toggle = Act("unfold", (name,), "Fold" if is_open else "Unfold")
         said = " · ".join(x for x in (owner, fact) if x)
         if is_open and name == PERSPECTIVES and owner:
             said = owner  # the one in use is marked in the list
-        return Row(
-            f"{name}|head",
-            left=(Text(title, "title", bold=True), Text(said, "text-dim")),
-            arrow=is_open,
-            tip=about + (f" of {owner}, the open source's repository" if owner else ""),
-            click=toggle,
-            acts=acts,
-            stay=is_open,
-            menu=(toggle, None, *menu),
-        )
+        about += f" of {owner}, the open source's repository" if owner else ""
+        return head_row(name, title, said, about, is_open, acts, menu)
 
     # ---- perspectives
     def _perspectives(self) -> SectionView:
