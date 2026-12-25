@@ -373,6 +373,18 @@ class ScriptRun(Track):
         )
         if self.person is not None and self.running:
             self._soon(lambda: self._act(step))
+        if step.until:
+            self._look_out(step)
+
+    def _look_out(self, step: ScriptStep) -> None:
+        """On, as with Next, once what the step waits for is on the screen."""
+        t = self.guide.display.target(step.until)
+        if t is not None and t.visible and self.guide.asking:
+            self._rest()
+            self.guide.take_back()
+            self._answered(step, {})
+        else:
+            self._soon(lambda: self._look_out(step))
 
     def _play(self, step: ScriptStep) -> None:
         """Its callout is open and waits for nobody: on, when its words are over."""

@@ -7,6 +7,11 @@ back at once). A note holds its words, the nodes selected, the parts of the wind
 while it was open, a few tags, and its context: what the app was doing (``Activity``), where,
 its state, who, when, the source and its revision, and the trigger. Notes go to a ``Queue`` (one
 JSON line each) that the design loop reads (``python -m graphkit_core.notes``).
+
+A note is read later, by someone who was not there, so what the app can tell of the moment goes
+with it (D85): in ``state`` the names in ``AROUND``, and a **picture** of the window beside the
+queue, on this computer only. Where that was not enough, whoever sorts the notes writes what was
+missed in ``wanting``; those are what a fuller capture is designed from.
 """
 
 from __future__ import annotations
@@ -24,6 +29,10 @@ from typing import Any
 
 TAGS = ("idea", "bug", "confusing", "like")
 SUPER = "super"  # the tag of a statement sent from super-notes
+AROUND = ("mood", "guide", "work item", "perspective", "panel")  # in ``Note.state``, when known
+LAST = 5  # how many of the last things done go with a note
+FRESH = 60  # seconds: what was done before that says how long before
+PICTURES = "pictures"  # the folder beside the queue
 
 
 @dataclass
@@ -34,13 +43,24 @@ class Activity:
     items: deque = field(default_factory=deque)
 
     def did(self, what: str, now: float | None = None) -> None:
-        self.items.append((time.time() if now is None else now, what))
+        now = time.time() if now is None else now
+        if self.items and self.items[-1][1] == what:  # again, or still at it
+            self.items.pop()
+        self.items.append((now, what))
         while len(self.items) > self.keep:
             self.items.popleft()
 
     def recent(self, seconds: float = 60, now: float | None = None) -> list[str]:
         now = time.time() if now is None else now
         return [w for t, w in self.items if now - t <= seconds]
+
+    def last(self, n: int = LAST, now: float | None = None) -> list[str]:
+        """The last ``n``, however long ago; what is not fresh says how long before."""
+        now = time.time() if now is None else now
+        return [
+            w if now - t <= FRESH else f"{w} ({round((now - t) / 60)} min before)"
+            for t, w in list(self.items)[-n:]
+        ]
 
 
 @dataclass
@@ -61,6 +81,8 @@ class Note:
     targets: list[str] = field(default_factory=list)  # parts of the window picked
     heard: str = ""  # the words as heard, before any cleaning (to judge the cleaner)
     edited: str = ""  # when it was last changed from its bubble, if ever
+    picture: str = ""  # the window as it was, a file on this computer
+    wanting: str = ""  # what one had to ask about it later: context it should have had
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Note:
@@ -89,7 +111,7 @@ def make_note(
         text=text.strip(),
         nodes=list(nodes),
         tags=list(tags),
-        doing=activity.recent() if activity else [],
+        doing=activity.last() if activity else [],
         where=where,
         state=dict(state or {}),
         who=getpass.getuser(),
@@ -114,6 +136,8 @@ def amend(old: Note, new: Note) -> Note:
         trigger=old.trigger,
         heard=" / ".join(h for h in (old.heard, new.heard) if h),
         edited=new.when,
+        picture=old.picture or new.picture,
+        wanting=old.wanting,
     )
 
 
@@ -182,7 +206,24 @@ class Queue:
         self._write([note if n.id == note.id else n for n in self.all()])
 
     def remove(self, note_id: str) -> None:
-        self._write([n for n in self.all() if n.id != note_id])
+        """Without it, and without its picture."""
+        notes = self.all()
+        for n in notes:
+            if n.id == note_id and n.picture:
+                picture = Path(n.picture)
+                if picture.parent == self.path.parent / PICTURES:
+                    picture.unlink(missing_ok=True)
+        self._write([n for n in notes if n.id != note_id])
+
+    def want(self, note_id: str, what: str) -> bool:
+        """Mark a note as wanting context: ``what`` had to be asked. Whether there is such a one."""
+        notes = self.all()
+        found = [n for n in notes if n.id == note_id]
+        for n in found:
+            n.wanting = what.strip()
+        if found:
+            self._write(notes)
+        return bool(found)
 
     def take(self, ids) -> int:
         """Mark notes as taken into the design loop; returns how many were."""
@@ -210,6 +251,9 @@ def markdown(notes: list[Note]) -> str:
             + f"- picked: {', '.join(n.targets) or '-'}\n"
             + f"- where: {n.where or '-'}\n"
             + f"- doing: {' → '.join(n.doing) or '-'}\n"
+            + "".join(f"- {k}: {n.state[k]}\n" for k in AROUND if n.state.get(k))
+            + (f"- picture: {n.picture}\n" if n.picture else "")
+            + (f"- context wanting: {n.wanting}\n" if n.wanting else "")
             + f"- source: {n.source} · {n.who} · id {n.id} · {n.status}\n"
         )
     return "\n".join(out)

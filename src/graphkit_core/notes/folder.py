@@ -4,6 +4,8 @@
 what the person wrote, which cannot be worked out again. In it:
 
 - ``notes.jsonl``: the queue (``quick.Queue``);
+- ``pictures/<note>.png``: the window as it was when the note was opened;
+- ``mood.json``: the development mood of the day (``mood``);
 - ``super/statement.json``: the statement in progress (it survives a restart);
 - ``super/exceptions.jsonl``: what a rule could not decide, and how it was settled;
 - ``super/repeat-back.md``: the repeat-back the panel shows ("Ready" until it is written);
@@ -15,10 +17,13 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
-from graphkit_core.notes.quick import Queue
+from graphkit_core.notes.quick import PICTURES, Queue
 from graphkit_core.notes.statement import Exceptions, Statement
+
+MOODS = ("work-product", "platform", "exploration")
 
 
 def default_folder() -> Path:
@@ -36,6 +41,33 @@ class Folder:
     @property
     def queue(self) -> Queue:
         return Queue(self.path / "notes.jsonl")
+
+    @property
+    def pictures(self) -> Path:
+        return self.path / PICTURES
+
+    # ---- the development mood: agreed when work begins, not a switch in the app
+    @property
+    def mood_path(self) -> Path:
+        return self.path / "mood.json"
+
+    def mood(self, now: datetime | None = None) -> str:
+        """What was agreed today; "" when nothing was."""
+        now = now or datetime.now().astimezone()
+        try:
+            data = json.loads(self.mood_path.read_text(encoding="utf-8"))
+            since = datetime.fromisoformat(data["since"])
+            return data["mood"] if since.date() == now.date() and data["mood"] in MOODS else ""
+        except (OSError, ValueError, TypeError, KeyError):
+            return ""
+
+    def set_mood(self, mood: str, now: datetime | None = None) -> None:
+        if mood not in MOODS:
+            raise ValueError(f"a mood is one of {', '.join(MOODS)}, not {mood!r}")
+        now = now or datetime.now().astimezone()
+        self.path.mkdir(parents=True, exist_ok=True)
+        kept = {"mood": mood, "since": now.isoformat(timespec="seconds")}
+        self.mood_path.write_text(json.dumps(kept), encoding="utf-8")
 
     @property
     def super(self) -> Path:

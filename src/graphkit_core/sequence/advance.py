@@ -41,7 +41,9 @@ ADVANCES = {
 
 def runs_on(advance: str, step: ScriptStep, last: bool) -> bool:
     """Whether ``step`` goes on by itself."""
-    return advance == CONTINUOUS and step.wait == NEXT and not step.question and not last
+    if step.question or step.until or last:
+        return False
+    return advance == CONTINUOUS and step.wait == NEXT
 
 
 def other(advance: str) -> str:

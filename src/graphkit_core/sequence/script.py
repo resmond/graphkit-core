@@ -21,6 +21,8 @@
     ]
     question = "..."                     # shown apart
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
+    until = "question"                   # with "next": goes on by itself once this is there too,
+                                         # for what comes when it comes (a question of the chat)
     test_press = "review.approve"        # what a test presses where a verdict is awaited
     [step.expect]                        # what is true after it; only a test looks
     step = "Change"                      # of the review
@@ -89,6 +91,7 @@ class ScriptStep:
     cues: tuple[Cue, ...] = ()
     question: str = ""
     wait: str = NEXT
+    until: str = ""
     key: bool = False
     test_press: str = ""  # only a test reads it
     expect: Expect = Expect()
@@ -185,11 +188,14 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         "spoken_more": _text(data, "spoken_more", where, MAX_MORE),
         "target": _text(data, "target", where, 300),
         "test_press": _text(data, "test_press", where, 300),
+        "until": _text(data, "until", where, 300),
     }
     if not said["text"] and (said["spoken"] or not said["question"]):
         raise ScriptError(f"{where}: text is missing: what is spoken can be read too")
     if said["spoken_more"] and not said["spoken"]:
         raise ScriptError(f"{where}: spoken_more goes on from spoken: give both")
+    if said["until"] and wait != NEXT:
+        raise ScriptError(f'{where}: until goes with wait = "next"')
     if wait == PRESS and not said["target"]:
         raise ScriptError(f'{where}: wait = "press" needs the target the person presses')
     try:

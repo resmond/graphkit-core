@@ -8,6 +8,7 @@ from test_guide import FakeDisplay, call
 from graphkit_core.guide import DRIVING, IDLE, NEXT, PAUSED, STOPPED, Guide, Target, guide_tools
 from graphkit_core.rpc.protocol import Dispatcher, Session
 from graphkit_core.sequence import AHEAD, DONE, FAILED, NOT_CHECKED, NOW, PASSED
+from graphkit_core.sequence.advance import CONTINUOUS
 from graphkit_core.sequence.run import BACK, LEAVE, SETTLE, TRIES, ScriptRun
 from graphkit_core.sequence.script import ScriptError, load_script, read_script, script_files
 from graphkit_core.tools import ToolSpec
@@ -518,3 +519,51 @@ def test_an_agent_takes_no_step_in_a_script_the_person_accepted(review):
     assert guide.point(text="Mine now") == {"said": True} and not run.running
     run.close()
     assert guide.script() is None and not guide.movers
+
+
+UNTIL = """
+kind = "guide script"
+title = "Ask"
+
+[[step]]
+name = "ask"
+title = "Ask the chat"
+text = "Type it."
+until = "question"
+
+[[step]]
+name = "answer"
+title = "Its question"
+text = "Read it first."
+target = "question"
+"""
+
+
+def test_a_step_goes_on_by_itself_once_what_it_waits_for_is_there(window, guide):
+    run = ScriptRun(read_script(UNTIL), guide)
+    run.set_advance(CONTINUOUS)
+    run.next()
+    window.answer("choice", "Start")
+    window.wait(3)
+    assert run.cursor.at == "ask" and guide.asking  # also when steps go on by themselves
+    window.all["question"] = Target("question", "The question", visible=False)
+    window.wait()
+    assert run.cursor.at == "ask"
+    window.all["question"] = Target("question", "The question")
+    window.wait()
+    assert run.cursor.at == "answer" and guide.asking and "ask" in run.done
+
+
+def test_next_is_there_as_well_and_the_waiting_ends_with_it(window, guide):
+    run = ScriptRun(read_script(UNTIL), guide)
+    run.next()
+    window.answer("choice", "Start")
+    window.all["question"] = Target("question", "The question")
+    window.answer("choice", NEXT)
+    window.wait(3)
+    assert run.cursor.at == "answer" and guide.asking
+
+
+def test_until_goes_with_next_only():
+    with pytest.raises(ScriptError, match="until goes with"):
+        read_script(UNTIL.replace('until = "question"', 'until = "question"\nwait = "verdict"'))

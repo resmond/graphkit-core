@@ -5,6 +5,9 @@ the multi-row operations folded in at promotion."""
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
+
+import pytest
 
 from graphkit_core import notes as N
 from graphkit_core.notes import statement as S
@@ -336,3 +339,61 @@ def test_the_cleaner_is_named_and_off_without_settings():
     else:
         raise AssertionError("cleaning without a cleaner should fail")
     assert CleanerConfig.read({"url": "http://x:1"}).ready
+
+
+# ---- what goes with a note, for who reads it later (D85) -------------------------------------
+
+
+def test_the_last_things_done_go_with_a_note_however_long_ago():
+    a = N.Activity()
+    a.did("opened the Chat panel", now=0)
+    a.did("fit", now=290)
+    a.did("fit", now=295)  # still at it: one line
+    assert a.last(now=300) == ["opened the Chat panel (5 min before)", "fit"]
+    assert a.last(1, now=300) == ["fit"]
+
+
+def test_context_is_told_and_what_was_missing_is_marked(tmp_path, capsys):
+    folder = N.Folder(tmp_path)
+    state = {"mood": "platform", "guide": "First perspective › The picture", "panel": ""}
+    note = N.make_note("too small", state=state)
+    folder.queue.add(note)
+    told = N.markdown(folder.queue.all())
+    assert "- mood: platform\n- guide: First perspective › The picture\n" in told
+    assert "panel" not in told and "picture:" not in told and "wanting" not in told
+    where = ["--folder", str(tmp_path)]
+    assert notes_cli([*where, "--wanting", note.id, "which button?"]) == 0
+    assert notes_cli([*where, "--wanting", "nobody", "x"]) == 1
+    capsys.readouterr()
+    notes_cli(where)
+    assert "- context wanting: which button?" in capsys.readouterr().out
+
+
+def test_a_note_keeps_its_picture_when_changed_and_takes_it_along(tmp_path):
+    folder = N.Folder(tmp_path)
+    folder.pictures.mkdir()
+    picture = folder.pictures / "a.png"
+    picture.write_bytes(b"png")
+    note = N.make_note("one")
+    note.picture = str(picture)
+    folder.queue.add(note)
+    changed = N.amend(note, N.make_note("two"))
+    assert changed.picture == str(picture)
+    folder.queue.remove(note.id)
+    assert not picture.exists()
+    other = tmp_path / "mine.png"  # only what stands with the notes goes with them
+    other.write_bytes(b"png")
+    note.picture = str(other)
+    folder.queue.add(note)
+    folder.queue.remove(note.id)
+    assert other.exists()
+
+
+def test_the_mood_is_the_days(tmp_path, capsys):
+    folder = N.Folder(tmp_path)
+    assert folder.mood() == ""
+    notes_cli(["mood", "work-product", "--folder", str(tmp_path)])
+    assert capsys.readouterr().out.strip() == "work-product" == folder.mood()
+    assert folder.mood(datetime.now().astimezone() + timedelta(days=1)) == ""
+    with pytest.raises(ValueError):
+        folder.set_mood("cheerful")

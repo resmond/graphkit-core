@@ -12,8 +12,9 @@ taken into the design loop; ``statement`` shows the statement in progress and th
 by kind). The speech helpers are ``graphkit_core.talk.dictation`` and ``talk.cleaning``.
 """
 
-from graphkit_core.notes.folder import Folder, default_folder
+from graphkit_core.notes.folder import MOODS, Folder, default_folder
 from graphkit_core.notes.quick import (
+    AROUND,
     SUPER,
     TAGS,
     Activity,
@@ -45,9 +46,11 @@ from graphkit_core.notes.statement import (
 )
 
 __all__ = [
+    "AROUND",
     "COMMANDS",
     "SUPER",
     "TAGS",
+    "MOODS",
     "Activity",
     "Exceptions",
     "Failure",
