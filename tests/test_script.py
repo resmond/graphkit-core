@@ -578,3 +578,76 @@ def test_a_step_that_cannot_be_shown_leaves_nothing_waiting_for_it(window, guide
     run.next()
     window.wait(TRIES * 3 + 5)
     assert run.results["ask"].state == FAILED and person.acted == ["answer"]
+
+
+NEEDS = """
+kind = "guide script"
+title = "Needs"
+
+[[step]]
+name = "save"
+title = "Save"
+text = "Save it."
+needs = "view:saved"
+missing = "Nothing is saved yet."
+
+[[step]]
+name = "answer"
+title = "Answer"
+text = "The question."
+only_if = "question"
+
+[[step]]
+name = "last"
+title = "Last"
+text = "Done."
+"""
+
+
+def test_next_says_when_what_the_next_steps_need_is_not_there(window, guide):
+    run = ScriptRun(read_script(NEEDS), guide)
+    there = set()
+    look = window.target
+    window.target = lambda name: (
+        (Target(name, name, "row") if name in there else None)
+        if name in ("view:saved", "question")
+        else look(name)
+    )
+    run.next()
+    guide.choose("Start")
+    assert run.cursor.at == "save"
+    guide.choose("Next")
+    assert window.said[-1][0] == "Nothing is saved yet." and guide.choices == (
+        "Wait",
+        "Go on without it",
+    )
+    guide.choose("Wait")
+    assert window.said[-1][0] == "Save it." and run.cursor.at == "save"
+    run.next()  # the strip's own Next, the same
+    assert window.said[-1][0] == "Nothing is saved yet." and "save" not in run.done
+    guide.choose("Wait")
+    there.add("view:saved")
+    guide.choose("Next")
+    assert run.cursor.at == "last" and "save" in run.done  # no question: that step is left out
+    there.add("question")
+    run.go("save")
+    run.next()
+    assert run.cursor.at == "answer"
+
+
+def test_one_may_go_on_without_it_and_a_wrong_need_is_said(window, guide):
+    run = ScriptRun(read_script(NEEDS), guide)
+    run.next()
+    guide.choose("Start")
+    guide.choose("Next")
+    guide.choose("Go on without it")
+    assert run.cursor.at == "last"
+    with pytest.raises(ScriptError, match="go together"):
+        read_script(NEEDS.replace('missing = "Nothing is saved yet."', ""))
+
+
+def test_the_start_is_asked_at_the_end_of_the_approach(window, guide):
+    run = ScriptRun(read_script(NEEDS), guide)
+    run.approach = lambda: ("lenses.show", "nowhere")
+    run.next()
+    assert window.said[-1][1] == "lenses.show" and guide.state == "offered"

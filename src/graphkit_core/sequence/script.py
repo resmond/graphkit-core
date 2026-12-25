@@ -23,6 +23,10 @@
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,
                                          # for what comes when it comes (a question of the chat)
+    needs = "view:saved"                 # with "next": Next goes on only once this target is there;
+    missing = "No view is saved yet."    # else this is said, with the choice to wait or go on
+    only_if = "question"                 # coming from the step before, this one is left out unless
+                                         # this target is there
     test_press = "review.approve"        # what a test presses where a verdict is awaited
     [step.expect]                        # what is true after it; only a test looks
     step = "Change"                      # of the review
@@ -92,6 +96,9 @@ class ScriptStep:
     question: str = ""
     wait: str = NEXT
     until: str = ""
+    needs: str = ""
+    missing: str = ""
+    only_if: str = ""
     key: bool = False
     test_press: str = ""  # only a test reads it
     expect: Expect = Expect()
@@ -189,6 +196,9 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         "target": _text(data, "target", where, 300),
         "test_press": _text(data, "test_press", where, 300),
         "until": _text(data, "until", where, 300),
+        "needs": _text(data, "needs", where, 300),
+        "missing": _text(data, "missing", where, MAX_TEXT),
+        "only_if": _text(data, "only_if", where, 300),
     }
     if not said["text"] and (said["spoken"] or not said["question"]):
         raise ScriptError(f"{where}: text is missing: what is spoken can be read too")
@@ -196,6 +206,10 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         raise ScriptError(f"{where}: spoken_more goes on from spoken: give both")
     if said["until"] and wait != NEXT:
         raise ScriptError(f'{where}: until goes with wait = "next"')
+    if said["needs"] and wait != NEXT:
+        raise ScriptError(f'{where}: needs goes with wait = "next"')
+    if bool(said["needs"]) != bool(said["missing"]):
+        raise ScriptError(f"{where}: needs and missing go together")
     if wait == PRESS and not said["target"]:
         raise ScriptError(f'{where}: wait = "press" needs the target the person presses')
     try:

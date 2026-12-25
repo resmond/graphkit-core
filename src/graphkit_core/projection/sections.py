@@ -12,6 +12,9 @@ is kept here; ``do`` answers for what only folds, and leaves the rest to the hos
 They follow the open source, not the repository that is active above them, so their lines say
 whose they are (``owner``). Journey and Frontiers are the app's own, whatever is open: the host
 says what there is (``app_sections``), and they are left out until it does.
+
+A section that **leads** is what one should look at now: it comes first, and the host draws it above
+everything else in the Explorer, standing out. Today that is Journey, while a guide script is open.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from graphkit_core.projection.app_sections import (
     frontier_rows,
     head_row,
     journey_rows,
+    leads,
 )
 from graphkit_core.projection.perspectives import PerspectivesPanel
 from graphkit_core.projection.tree import Node
@@ -47,6 +51,7 @@ class SectionView:
     name: str
     head: Row
     rows: tuple[Row, ...] = ()
+    leads: bool = False
 
     @property
     def open(self) -> bool:
@@ -86,11 +91,12 @@ class Sections:
     def views(self) -> tuple[SectionView, ...]:
         some = [self._perspectives(), self._work_items()]
         if self.journey is not None:
-            some.append(SectionView(JOURNEY, *journey_rows(self.journey(), self.unfolded)))
+            now = self.journey()
+            some.append(SectionView(JOURNEY, *journey_rows(now, self.unfolded), leads(now)))
         if self.frontiers is not None:
             found = tuple(self.frontiers())
             some.append(SectionView(FRONTIERS, *frontier_rows(found, self.unfolded)))
-        return tuple(some)
+        return tuple(sorted(some, key=lambda s: not s.leads))
 
     def _head(self, name: str, title: str, fact: str, about: str, acts, menu) -> Row:
         is_open, owner = name in self.unfolded, self.owner()

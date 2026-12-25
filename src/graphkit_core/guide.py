@@ -338,7 +338,11 @@ class Guide:
         wait: float = WAIT_SECONDS,
         spoken_more: str = "",
         by: str = "",
+        approach: Sequence[str] = (),
     ) -> Later:
+        """``approach``: targets the pointer goes along first, to ask beside the last of them (a
+        host's own scripts: the person came there, or asked for it; no tool gives it). One that is
+        not on the screen is passed over."""
         title = _text(title, MAX_TITLE, "title")
         aloud = _spoken(spoken, spoken_more)
         if self.state in (DRIVING, PAUSED):
@@ -350,8 +354,25 @@ class Guide:
         if why.strip():
             _text(why, MAX_TEXT, "why")
         text = offer_text(self.by, title, why)
-        self._question(text, None, (START, NOT_NOW), False, aloud)
+        self._approach(tuple(approach), None, lambda at: self._offer(text, at, aloud))
         return self._wait(wait)
+
+    def _offer(self, text: str, at: str | None, aloud: tuple[str, str]) -> None:
+        self._question(text, at, (START, NOT_NOW), False, aloud)
+
+    def _approach(
+        self, way: tuple[str, ...], at: str | None, then: Callable[[str | None], None]
+    ) -> None:
+        """Along ``way``, target by target, then ``then(the last one on the screen)``."""
+        if not way:
+            then(at)
+            return
+        name, rest = way[0], way[1:]
+        t = self.display.target(name)
+        if t is not None and t.visible:
+            self._go(name, lambda: self._approach(rest, name, then))
+        else:
+            self._approach(rest, at, then)
 
     def point(
         self,

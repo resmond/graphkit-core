@@ -15,6 +15,10 @@ it says so, and waits until it is let go on or left.
 stays, with the ways on below it: carry on, back, ask, the other way to advance, stop. Carrying on
 begins at the sentence that was being said. How it goes from step to step is ``advance``'s.
 
+**No dead ends** (D87). A step may name what the next ones need (``needs``): Next says when that is
+not there yet, and the person waits or goes on without it. A step ``only_if`` something is there is
+left out without it. **The approach:** ``approach()`` gives the targets that lead to its start.
+
 **As a test** it is given a ``Person``: the test's own stand-in, which answers and presses. An app
 never gives one. Then each step's ``expect`` is checked after it, and the strip says passed, failed
 or not checked. A step that fails does not end the test.
@@ -71,6 +75,7 @@ FINISHED, LEFT, HALTED = "Finished", "Left", "Stopped"
 MAX_WHY = 300
 BACK, LEAVE = "Back to the script", "Leave the script"
 EARLIER, ASK, STOP = "Back", "Ask", "Stop"  # when it is paused
+WAIT_FOR, WITHOUT = "Wait", "Go on without it"
 SENT = "Sent. The answer comes here."
 NOT_SENT = "Nobody is listening now. Ask in the chat instead."
 TRIES = 20  # looks, before what is expected has failed
@@ -126,6 +131,7 @@ class ScriptRun(Track):
         self._to = START  # the step to begin at
         self._astray = False  # the review is where the script has no step, and it said so
         self.advance = STEP_BY_STEP
+        self.approach: Callable[[], tuple[str, ...]] = tuple  # the host's: the way to its start
         self.hurry = 1.0  # a test's share of the time that reading and rests take
         self._playing = False  # the present step goes on by itself
         self._before = -1  # how many callouts there were before its own; -1: it is not asked for
@@ -168,11 +174,11 @@ class ScriptRun(Track):
             at = self.cursor.at
             shown = self._playing or (self.guide.asking and not self._held)
             if at and not self.problem and shown and self.script.step(at).wait == NEXT:
+                if not self._has(self.script.step(at)):
+                    self._missing(self.script.step(at))
+                    return
                 self.done.add(at)  # it was shown, and this is the Next it waits for
-            if self.cursor.next is None:
-                self.finish()
-            else:
-                self.go(self.cursor.next)
+            self._on()
 
     def set_advance(self, name: str) -> None:
         """How it goes on from here: the person's choice. The present step follows it at once, from
@@ -273,7 +279,9 @@ class ScriptRun(Track):
             self.cursor.tell("step")
             return
         try:
-            later = self.guide.start(s.title, s.about, s.spoken, MAX_WAIT_SECONDS, by=BY)
+            later = self.guide.start(
+                s.title, s.about, s.spoken, MAX_WAIT_SECONDS, by=BY, approach=self.approach()
+            )
         except GuideError as exc:
             self.problem = f"It cannot start: {exc}"
             self.cursor.tell("step")
@@ -433,6 +441,9 @@ class ScriptRun(Track):
         if self.person is None and "moved" in answer:  # it waited for a press in the review
             self._follow(again=True)
             return
+        if self.person is None and not self._has(step):
+            self._missing(step)
+            return
         self.done.add(step.name)
         if self.person is None:
             self._on()
@@ -453,8 +464,36 @@ class ScriptRun(Track):
         self.results[self.cursor.at] = result
         self._on()
 
+    def _there_now(self, target: str) -> bool:
+        t = self.guide.display.target(target)
+        return t is not None and t.visible
+
+    def _has(self, step: ScriptStep) -> bool:
+        return not step.needs or self._there_now(step.needs)
+
+    def _missing(self, step: ScriptStep) -> None:
+        """What the next steps need is not there: said, and the person's to decide."""
+        self._rest()
+        self.guide.take_back()
+        later = self.guide.ask(
+            step.missing,
+            step.target if step.target and self._there_now(step.target) else "",
+            choices=(WAIT_FOR, WITHOUT),
+            wait=MAX_WAIT_SECONDS,
+        )
+
+        def chosen(answer: Mapping[str, Any]) -> None:
+            self._on() if answer.get("answer") == WITHOUT else self._enter(step.name)
+
+        self._hear(later, chosen)
+        if step.until:
+            self._look_out(step)  # it may still come
+
     def _on(self) -> None:
-        after = self.cursor.next
+        names = self.cursor.steps
+        ahead = names[names.index(self.cursor.at) + 1 :] if self.cursor.at else names
+        steps = (self.script.step(n) for n in ahead)
+        after = next((s.name for s in steps if not s.only_if or self._there_now(s.only_if)), None)
         if after is None:
             self.finish()
         else:

@@ -69,6 +69,11 @@ class Frontier:
     choices: tuple[Choice, ...] = ()
 
 
+def leads(now: JourneyNow) -> bool:
+    """A guide script is open and not finished: Journey is what one should look at."""
+    return now.script is not None and (now.script.running or bool(now.script.resume_at))
+
+
 def head_row(name: str, title: str, fact: str, about: str, is_open: bool, acts=(), menu=()) -> Row:
     """A section's own line."""
     toggle = Act("unfold", (name,), "Fold" if is_open else "Unfold")
@@ -103,8 +108,8 @@ def journey_rows(now: JourneyNow, unfolded: Collection[str]) -> tuple[Row, tuple
     rows: list[Row] = []
     for j in now.journeys:
         rows += _journey(j, now.guesses if j.on else (), unfolded)
-    rows += _scripts(now)
-    return head, tuple(rows)
+    scripts = _scripts(now)
+    return head, tuple([*scripts, *rows] if leads(now) else [*rows, *scripts])
 
 
 def _journey(j: Choice, guesses: tuple[Choice, ...], unfolded: Collection[str]) -> list[Row]:
@@ -260,4 +265,5 @@ __all__ = [
     "frontier_rows",
     "head_row",
     "journey_rows",
+    "leads",
 ]
