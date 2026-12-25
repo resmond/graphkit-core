@@ -355,11 +355,11 @@ def test_the_last_things_done_go_with_a_note_however_long_ago():
 
 def test_context_is_told_and_what_was_missing_is_marked(tmp_path, capsys):
     folder = N.Folder(tmp_path)
-    state = {"mood": "platform", "guide": "First perspective › The picture", "panel": ""}
+    state = {"mood": "toolbuilding", "guide": "First perspective › The picture", "panel": ""}
     note = N.make_note("too small", state=state)
     folder.queue.add(note)
     told = N.markdown(folder.queue.all())
-    assert "- mood: platform\n- guide: First perspective › The picture\n" in told
+    assert "- mood: toolbuilding\n- guide: First perspective › The picture\n" in told
     assert "panel" not in told and "picture:" not in told and "wanting" not in told
     where = ["--folder", str(tmp_path)]
     assert notes_cli([*where, "--wanting", note.id, "which button?"]) == 0

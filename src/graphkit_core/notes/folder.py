@@ -23,7 +23,7 @@ from pathlib import Path
 from graphkit_core.notes.quick import PICTURES, Queue
 from graphkit_core.notes.statement import Exceptions, Statement
 
-MOODS = ("work-product", "platform", "exploration")
+MOODS = ("work-product", "toolbuilding", "exploration")
 
 
 def default_folder() -> Path:
