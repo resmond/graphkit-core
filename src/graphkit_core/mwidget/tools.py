@@ -49,7 +49,9 @@ def layout_tools(
                 "layout_op",
                 "Change the window's layout with ops, in order, each a dict with 'op' and its "
                 "arguments, e.g. {op: 'show', surface: 'lenses'}, {op: 'float', surface: "
-                "'console'}, {op: 'shrink', surface: 'chat'}, {op: 'move', surface, x, y}, "
+                "'console'}, {op: 'dock', surface, area: 'left' | 'right' | 'bottom', before: "
+                "another docked there} (area and before may be left out), {op: 'shrink', surface: "
+                "'chat'}, {op: 'move', surface, x, y}, "
                 "{op: 'size', surface, w, h} (desk fractions), {op: 'fold', section}, "
                 "{op: 'tear', section}, {op: 'put', section, surface, beside: true}, "
                 "{op: 'home', section}, {op: 'guide_focus', surfaces: [...], active: [...]} "

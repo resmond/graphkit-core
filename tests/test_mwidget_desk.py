@@ -272,3 +272,85 @@ def test_a_layout_kept_with_tones_by_attention_gets_the_one_shade_once():
     again.apply({"op": "tone", "value": "attention"})  # chosen by the person since: kept
     third = desk()
     assert third.restore(again.to_json()) and third.theme["tone"] == "attention"
+
+
+# ---- docking where it is let go (D83) ----------------------------------------------------------
+def sides():
+    d = Desk()
+    d.register("graph", "Graph")
+    d.register("explorer", "Explorer", area="left")
+    d.register("items", "Work items", area="left")
+    d.register("chat", "Chat", area="bottom")
+    d.register("lenses", "Lenses", area="right", shown=False)
+    return d
+
+
+def test_a_panel_docks_at_an_empty_edge_and_goes_back_where_it_was_docked_last():
+    d = sides()
+    d.apply({"op": "float", "surface": "chat"})
+    op, place = d.landing("chat", 0.99, 0.4)
+    assert (op["area"], op["before"]) == ("right", "") and place.x == pytest.approx(0.74)
+    assert d.surface("chat").placement == "floating" and d.surface("chat").area == "bottom"  # asked
+    d.apply(op)
+    assert d.rect("chat") == place
+    d.apply({"op": "float", "surface": "chat"})
+    assert d.landing("chat", 0.5, 0.4) is None  # over the graph: it floats
+    assert d.landing("chat", 1.2, 0.4)[0]["area"] == "right"  # past the edge is at the edge
+    d.apply({"op": "zoom", "value": 0.5})
+    assert d.landing("chat", 1.2, 0.4) is None  # zoomed out there is room to park there
+    d.apply({"op": "view"})
+    d.apply({"op": "dock", "surface": "chat"})
+    assert d.surface("chat").area == "right"
+    d.apply({"op": "standard"})
+    assert d.surface("chat").area == "bottom"
+
+
+def test_over_a_docked_panel_it_goes_before_or_after_it():
+    d = sides()
+    d.apply({"op": "float", "surface": "chat"})
+    first, _ = d.landing("chat", 0.1, 0.1)
+    assert (first["area"], first["before"]) == ("left", "explorer")
+    middle, place = d.landing("chat", 0.1, 0.4)
+    assert middle["before"] == "items" and place.h == pytest.approx(1 / 3)
+    last, _ = d.landing("chat", 0.1, 0.9)
+    assert last["before"] == ""
+    d.apply(middle)
+    assert d.beside("left") == ["explorer", "chat", "items"]
+
+
+def test_the_line_between_two_neighbours_moves_and_leaves_the_others():
+    d = sides()
+    d.apply({"op": "dock", "surface": "chat", "area": "left"})
+    h = d.docked()["chat"].h
+    d.apply({"op": "split", "surface": "explorer", "after": "items", "share": 0.75})
+    r = d.docked()
+    assert r["explorer"].h == pytest.approx(0.5) and r["items"].h == pytest.approx(1 / 6)
+    assert r["chat"].h == pytest.approx(h)
+    d.apply({"op": "split", "surface": "explorer", "after": "items", "share": 0.0})
+    assert d.docked()["explorer"].h == pytest.approx(2 / 3 * 0.15)  # never squeezed away
+    with pytest.raises(LayoutError, match="one after the other"):
+        d.apply({"op": "split", "surface": "explorer", "after": "chat", "share": 0.5})
+
+
+def test_the_graph_keeps_the_centre():
+    d = sides()
+    assert d.landing("graph", 0.99, 0.4) is None
+    for op in ({"surface": "graph", "area": "left"}, {"surface": "chat", "area": "centre"}):
+        with pytest.raises(LayoutError):
+            d.apply({"op": "dock", **op})
+    with pytest.raises(LayoutError, match="not docked at the left"):
+        d.apply({"op": "dock", "surface": "chat", "area": "left", "before": "lenses"})
+
+
+def test_where_panels_were_docked_is_kept_and_an_older_layout_still_fits():
+    d = sides()
+    d.apply({"op": "dock", "surface": "chat", "area": "left", "before": "items"})
+    d.apply({"op": "split", "surface": "explorer", "after": "chat", "share": 0.6})
+    kept = d.to_json()
+    again = sides()
+    assert again.restore(kept) and again.docked() == d.docked()
+    old = {k: v for k, v in kept.items() if k != "stand"}
+    for s in old["surfaces"]:
+        s.pop("weight"), s.pop("home_area")
+    again = sides()
+    assert again.restore(old) and again.surface("chat").area == "bottom"

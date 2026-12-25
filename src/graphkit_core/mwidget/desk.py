@@ -1,12 +1,12 @@
 """MPanels: MWidgets placed on a desk (no Qt; qt-graphkit D69).
 
 A **desk** is the window's working area. Each **surface** on it is an MWidget shown as a panel,
-with a **placement** beside its state of showing (``mwidget.state``): *docked* (in its area of
-the window: left, centre, right or bottom, sharing it with the others shown there), *floating*
-(over the desk, where it was put) or *shrunk* (floating, smaller, held at an anchor). A surface
-holds **sections** in columns; a section folds (accordion), is torn out into a surface of its
-own, is put beside or below another surface's sections and goes home again. A section shows the
-same data wherever it stands (its ``context``).
+with a **placement** beside its state of showing (``mwidget.state``): *docked* (in its area of the
+window: left, centre, right or bottom, sharing it with the others shown there), *floating* (over
+the desk, where it was put; ``landing`` says where it would dock if let go there) or *shrunk*
+(floating, smaller, held at an anchor). A surface holds **sections** in columns; a section folds
+(accordion), is torn out into a surface of its own, is put beside or below another surface's
+sections and goes home again. A section shows the same data wherever it stands (its ``context``).
 
 Everything is in fractions of the desk, so a layout survives a resize, and every change is an
 **op** (a dict) applied by ``Desk.apply`` and logged: what a person does by hand, what a guide
@@ -43,6 +43,11 @@ ANCHORS = ("top-left", "top-centre", "top-right", "bottom-left", "bottom-right")
 AREAS = ("left", "centre", "right", "bottom")
 AREA_SIZES = {"left": 0.2, "right": 0.26, "bottom": 0.3}  # shares of the desk, as a start
 AREA_LEAST, AREA_MOST = 0.08, 0.7
+SIDES = ("left", "right", "bottom")  # where a person may dock a panel; the centre is the graph's
+EDGE_REACH = (
+    0.03  # of the desk as shown: this near an edge with nothing docked, a panel docks there
+)
+SPLIT_LEAST = 0.15  # the least share either of two neighbours keeps of their room
 ATTENTION = ("low", "medium", "high")
 LOOK = {"density": ("comfortable", "compact"), "motion": ("on", "reduced")}  # intent
 THEME = {"scheme": ("dark", "medium", "light"), "tone": ("one", "attention")}  # presentation's
@@ -89,7 +94,9 @@ class Section:
 class Surface:
     id: str
     title: str
-    area: str = "centre"  # where it docks
+    area: str = "centre"  # where it docks: as registered, else where it was docked last
+    home_area: str = ""  # as registered
+    weight: float = 1.0  # its share of its area, against the others docked there
     columns: list[list[str]] = field(default_factory=list)
     standard: list[list[str]] = field(default_factory=list)  # its columns as registered
     placement: str = "docked"
@@ -114,6 +121,7 @@ class Desk:
     sections: dict[str, Section] = field(default_factory=dict)
     log: list[dict[str, Any]] = field(default_factory=list)
     order: list[str] = field(default_factory=list)  # registration order: the standard z-order
+    stand: list[str] = field(default_factory=list)  # the order in which docked ones share an area
     prefs: dict[str, Any] = field(default_factory=dict)  # "<section>.<key>": travel with it
     sizes: dict[str, float] = field(default_factory=lambda: dict(AREA_SIZES))
     guide: list[str] | None = None  # a guide's step: these surfaces high; None: no guide
@@ -144,11 +152,13 @@ class Desk:
             raise LayoutError(f"area is one of {', '.join(AREAS)}")
         columns = columns or [[(id, title)]]
         cols = [[x[0] for x in col] for col in columns]
-        s = Surface(id, title, area, [list(c) for c in cols], [list(c) for c in cols],
-                    shrink=tuple(shrink), anchor=anchor, float_at=float_at, family=family,
-                    shown=shown, standard_shown=shown)  # fmt: skip
+        s = Surface(id, title, area, columns=[list(c) for c in cols],
+                    standard=[list(c) for c in cols],
+                    home_area=area, shrink=tuple(shrink), anchor=anchor, float_at=float_at,
+                    family=family, shown=shown, standard_shown=shown)  # fmt: skip
         self.surfaces.append(s)
         self.order.append(id)
+        self.stand.append(id)
         for col in columns:
             for x in col:
                 w = x[2] if len(x) > 2 else 1
@@ -175,9 +185,9 @@ class Desk:
     def docked(self) -> dict[str, Rect]:
         """Where each shown docked surface stands: the bottom area across the whole desk, the
         left and right areas above it, the centre between; surfaces in one area share it (side
-        areas one above the other, the bottom side by side, evenly)."""
+        areas one above the other, the bottom side by side) by their weights."""
         by: dict[str, list[Surface]] = {a: [] for a in AREAS}
-        for s in sorted(self.surfaces, key=lambda s: self._registered(s.id)):
+        for s in sorted(self.surfaces, key=lambda s: self._stands(s.id)):
             if s.shown and s.placement == "docked":
                 by[s.area].append(s)
         bottom = self.sizes["bottom"] if by["bottom"] else 0.0
@@ -193,13 +203,63 @@ class Desk:
         out: dict[str, Rect] = {}
         for area, items in by.items():
             box = boxes[area]
-            n = len(items)
-            for k, s in enumerate(items):
+            whole, at = sum(s.weight for s in items), 0.0
+            for s in items:
+                part = s.weight / whole
                 if area in ("left", "right"):
-                    out[s.id] = Rect(box.x, box.y + box.h * k / n, box.w, box.h / n)
+                    out[s.id] = Rect(box.x, box.y + box.h * at, box.w, box.h * part)
                 else:
-                    out[s.id] = Rect(box.x + box.w * k / n, box.y, box.w / n, box.h)
+                    out[s.id] = Rect(box.x + box.w * at, box.y, box.w * part, box.h)
+                at += part
         return out
+
+    def beside(self, area: str) -> list[str]:
+        """The surfaces that share an area now, in their order."""
+        some = (s.id for s in self._docked_in(area))
+        return sorted(some, key=self._stands)
+
+    def landing(self, id: str, x: float, y: float) -> tuple[dict[str, Any], Rect] | None:
+        """Where the surface would dock if it were let go with the pointer at (x, y) of the desk:
+        the op that does it, and the place it would take. None: it stays floating. At an edge where
+        nothing is docked it takes that side; over a docked one it goes before or after that. At
+        100% past an edge is at the edge; zoomed, out there is room to park."""
+        s = self.surface(id)
+        if s.made or s.home_area not in SIDES:
+            return None
+        spot = self._spot(id, float(x), float(y))
+        if spot is None:
+            return None
+        area, before = spot
+        op = {"op": "dock", "surface": id, "area": area, "before": before}
+        was = (s.placement, s.shown, s.area, s.weight, list(self.stand))
+        try:
+            self._dock_at(s, area, before)
+            return op, self.docked()[id]
+        finally:
+            s.placement, s.shown, s.area, s.weight, self.stand = was
+
+    def _spot(self, id: str, x: float, y: float) -> tuple[str, str] | None:
+        if self.at_home():
+            x, y = min(1.0, max(0.0, x)), min(1.0, max(0.0, y))
+        elif not (0 <= x <= 1 and 0 <= y <= 1):
+            return None
+        reach = EDGE_REACH / self.view["zoom"]
+        near = {"left": x, "right": 1 - x, "bottom": 1 - y}
+        for area in sorted(SIDES, key=near.__getitem__):
+            if near[area] <= reach and not [k for k in self.beside(area) if k != id]:
+                return area, ""
+        for other, r in self.docked().items():
+            area = self.surface(other).area
+            if other == id or area not in SIDES:
+                continue
+            if r.x <= x <= r.x + r.w and r.y <= y <= r.y + r.h:
+                along = (x - r.x) / r.w if area == "bottom" else (y - r.y) / r.h
+                if along < 0.5:
+                    return area, other
+                after = [k for k in self.beside(area) if k != id]
+                k = after.index(other) + 1
+                return area, after[k] if k < len(after) else ""
+        return None
 
     def centre(self) -> Rect:
         """The centre area as it is now (where a surface floats first)."""
@@ -314,12 +374,44 @@ class Desk:
     def op_hide(self, surface: str) -> None:
         self.surface(surface).shown = False
 
-    def op_dock(self, surface: str) -> None:
+    def op_dock(self, surface: str, area: str = "", before: str = "") -> None:
+        """Docked: where it was last, or in ``area`` (left, right or bottom), before the surface
+        ``before`` that is docked there, else last."""
         s = self.surface(surface)
         if s.made:
             raise LayoutError(f"{surface} was torn out: it has no dock (bring its sections home)")
+        if area:
+            if area not in SIDES:
+                raise LayoutError(f"a panel docks at {', '.join(SIDES)}")
+            if s.home_area not in SIDES:
+                raise LayoutError(f"{surface} keeps the {s.home_area}")
+            if before and (before == surface or before not in self.beside(area)):
+                raise LayoutError(f"{before} is not docked at the {area}")
+            self._dock_at(s, area, before)
+        elif before:
+            raise LayoutError("before needs an area")
         s.placement, s.shown = "docked", True
         self._to_back(s)
+
+    def _dock_at(self, s: Surface, area: str, before: str) -> None:
+        others = [k for k in self.beside(area) if k != s.id]
+        if others:  # a fair share beside those that are there, whatever they have
+            s.weight = sum(self.surface(k).weight for k in others) / len(others)
+        s.area, s.placement, s.shown = area, "docked", True
+        self.stand.remove(s.id)
+        at = self.stand.index(before) if before else len(self.stand)
+        self.stand.insert(at, s.id)
+
+    def op_split(self, surface: str, after: str, share: float) -> None:
+        """Two neighbours in one area: ``surface`` gets ``share`` (0 to 1) of their room, ``after``
+        the rest (the line between them dragged)."""
+        a, b = self.surface(surface), self.surface(after)
+        some = self.beside(a.area)
+        if surface not in some or some[some.index(surface) + 1 :][:1] != [after]:
+            raise LayoutError(f"{surface} and {after} are not docked one after the other")
+        both = a.weight + b.weight
+        a.weight = both * min(1 - SPLIT_LEAST, max(SPLIT_LEAST, float(share)))
+        b.weight = both - a.weight
 
     def op_float(self, surface: str) -> None:
         s = self.surface(surface)
@@ -439,9 +531,11 @@ class Desk:
             self.sections[sid].fold = "open"
         for s in self.surfaces:
             s.placement, s.rect = "docked", None
+            s.area, s.weight = s.home_area or s.area, 1.0
             s.columns = [list(c) for c in s.standard]
             s.shown = s.standard_shown
         self.surfaces.sort(key=lambda s: self._registered(s.id))
+        self.stand = list(self.order)
         self.sizes = dict(AREA_SIZES)
         self.view = dict(HOME_VIEW)
 
@@ -545,6 +639,7 @@ class Desk:
             "folds": {k: s.fold for k, s in self.sections.items()},
             "prefs": dict(self.prefs),
             "sizes": dict(self.sizes),
+            "stand": list(self.stand),
             "look": dict(self.look),
             "theme": dict(self.theme),
             "style": STYLE,
@@ -566,7 +661,12 @@ class Desk:
                 s = own.get(x["id"])
                 if s is not None:
                     keep = {k: getattr(s, k) for k in _SHAPE}
+                    if "stand" not in data:  # kept before a panel could dock elsewhere
+                        x["area"] = s.area
                     s2 = Surface(**{**asdict(s), **x, **keep})
+                    if s2.area not in SIDES or s.home_area not in SIDES:
+                        s2.area = s.area
+                    s2.weight = max(float(s2.weight), 0.01)
                     s2.rect = x["rect"]
                 elif x.get("made"):
                     x["shrink"] = tuple(x.get("shrink", (0.8, 0.75)))
@@ -583,6 +683,8 @@ class Desk:
         except (KeyError, TypeError, ValueError):
             return False
         self.surfaces = surfaces
+        stand = [k for k in data.get("stand") or [] if k in own]
+        self.stand = list(dict.fromkeys(stand + self.order))
         for k, f in (data.get("folds") or {}).items():
             if k in self.sections and f in FOLDS:
                 self.sections[k].fold = f
@@ -621,6 +723,9 @@ class Desk:
     # ---- helpers --------------------------------------------------------------------------------
     def _registered(self, id: str) -> int:
         return self.order.index(id) if id in self.order else len(self.order)
+
+    def _stands(self, id: str) -> int:
+        return self.stand.index(id) if id in self.stand else len(self.stand)
 
     def _docked_in(self, area: str):
         return (s for s in self.surfaces if s.shown and s.placement == "docked" and s.area == area)
@@ -676,7 +781,9 @@ class Desk:
         self.surfaces.insert(0, s)
 
 
-_SHAPE = ("title", "area", "standard", "shrink", "anchor", "float_at", "family", "standard_shown")
+_SHAPE = (
+    "title", "home_area", "standard", "shrink", "anchor", "float_at", "family", "standard_shown",
+)  # fmt: skip
 OPS = sorted(n[3:] for n in dir(Desk) if n.startswith("op_"))
 
 
