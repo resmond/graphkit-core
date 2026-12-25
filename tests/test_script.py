@@ -567,3 +567,14 @@ def test_next_is_there_as_well_and_the_waiting_ends_with_it(window, guide):
 def test_until_goes_with_next_only():
     with pytest.raises(ScriptError, match="until goes with"):
         read_script(UNTIL.replace('until = "question"', 'until = "question"\nwait = "verdict"'))
+
+
+def test_a_step_that_cannot_be_shown_leaves_nothing_waiting_for_it(window, guide):
+    """The next step is asked by then: neither its stand-in nor ``until`` acts for the last one."""
+    text = UNTIL.replace('text = "Type it."', 'text = "Type it."\ntarget = "nowhere"')
+    person = StandIn(window, guide)
+    window.all["question"] = Target("question", "The question")
+    run = ScriptRun(read_script(text), guide, person)
+    run.next()
+    window.wait(TRIES * 3 + 5)
+    assert run.results["ask"].state == FAILED and person.acted == ["answer"]

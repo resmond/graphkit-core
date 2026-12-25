@@ -357,6 +357,7 @@ class ScriptRun(Track):
                 lambda _at: self._play(step),
             )
             return
+        turn = self._turn
         self._call(
             lambda: self.guide.ask(
                 step.text,
@@ -371,6 +372,8 @@ class ScriptRun(Track):
             ),
             lambda answer: self._answered(step, answer),
         )
+        if turn != self._turn:  # it could not be shown, and something else is asked by now
+            return
         if self.person is not None and self.running:
             self._soon(lambda: self._act(step))
         if step.until:
