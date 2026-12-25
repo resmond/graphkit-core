@@ -12,7 +12,7 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     editor_link = false               # open the editor link (VS Code, scripts) at start
     classic_panels = false            # show the Work items and Chat panels at start
     message_size = "compact"          # the graph's message box: compact, normal, large
-    panel_text = 140                  # the panels' text size, percent of the desktop's
+    panel_text = 140                  # text around the graph, % of the desktop's (a kept layout first)
     speech_rate = 0                   # the first pace of Speaking, -100 to 100; the talk panel
                                       # has a slider since D42, and remembers it
     properties_floating = true        # properties as a card over the graph (false: a panel)
@@ -82,6 +82,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MESSAGE_SIZES = ("compact", "normal", "large")
 MIN_OPACITY = 0.2
 PANEL_TEXT = (80, 250)  # percent
+PANEL_TEXT_USUAL = 140
 
 
 class SettingsError(ValueError):
@@ -123,7 +124,7 @@ class Settings:
     change_colours: str = STANDARD  # of removed and added lines (D45)
     play_pen: bool = False  # only trying things out: what is written says so (D45)
     arrangements_space: bool = True  # layered graphs as planes in space may be offered (D70)
-    panel_text: int = 140  # the panels' text size, percent of the desktop's font
+    panel_text: int = PANEL_TEXT_USUAL  # the panels' text size, percent of the desktop's font
     speech_rate: int = 0  # the pace of Speaking until the person moves its slider (D40, D42)
     voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
     voice_order: tuple[str, ...] | None = None  # None: not given
@@ -229,7 +230,7 @@ class Settings:
             or not MIN_OPACITY <= opacity <= 1.0
         ):
             raise SettingsError(f"properties_opacity is a number from {MIN_OPACITY} to 1.0")
-        panel_text = data.get("panel_text", 140)
+        panel_text = data.get("panel_text", PANEL_TEXT_USUAL)
         low, high = PANEL_TEXT
         if type(panel_text) is not int or not low <= panel_text <= high:
             raise SettingsError(f"panel_text is a whole number from {low} to {high} (percent)")

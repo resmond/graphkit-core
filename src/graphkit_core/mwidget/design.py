@@ -102,7 +102,9 @@ BORDER = {"thin": 1, "thick": 2}  # line widths
 SPACE = (4, 8, 12, 16)
 STEP = 28  # px: what belongs to a label stands this far in under it, everywhere
 ELEVATION = {0: (0, 0, 0), 1: (18, 4, 90), 2: (30, 8, 140)}  # level: (blur, y offset, alpha)
-TYPE = {"title": 1.15, "body": 1.0, "small": 0.85, "mono": 0.95}
+# each kind of text, against the one base size: bar: the bars at the window's top and bottom, with
+# their messages
+TYPE = {"bar": 1.3, "title": 1.15, "body": 1.0, "small": 0.85, "mono": 0.95}
 MOTION_MS = {"on": 220, "reduced": 0}
 DENSITY = {"comfortable": 1.0, "compact": 0.6}  # multiplies padding and spacing
 
@@ -437,11 +439,17 @@ def menu_qss(scheme: str = "dark", density: str = "comfortable", w: str = "") ->
 """
 
 
-def app_qss(scheme: str = "dark", density: str = "comfortable", base_px: int = 13) -> str:
-    """Menus, tooltips and the desk's own bars, in the desk's scheme."""
+def app_qss(scheme: str = "dark", density: str = "comfortable", base_px: int | None = None) -> str:
+    """Menus, tooltips and the desk's own bars, in the desk's scheme; their text by ``base_px``
+    (None: as large as the application's)."""
     c = COLOURS[scheme_of(scheme)]
     s0 = space(0, density)
-    return f"""{menu_qss(scheme, density)}
+    sizes = ""
+    if base_px is not None:
+        sizes = f"""
+QMenuBar, QMenuBar > QWidget {{ font-size: {px(base_px, "bar")}px; }}
+QMenu {{ font-size: {px(base_px, "body")}px; }}"""
+    return f"""{menu_qss(scheme, density)}{sizes}
 QToolTip {{ background: {c["surface-raised"]}; color: {c["text"]};
   border: 1px solid {c["border-strong"]}; padding: {s0}px; }}
 QWidget#mpanel-desk {{ background: {c["window"]}; }}

@@ -57,7 +57,9 @@ def layout_tools(
                 "{op: 'home', section}, {op: 'guide_focus', surfaces: [...], active: [...]} "
                 "(focus high, active medium, the rest low), {op: 'guide_clear'}, {op: 'zoom', "
                 "value: 0.5}, {op: 'fit', surfaces: [...]}, {op: 'view'} (back to 100%), "
-                "{op: 'standard'}. Ops: " + ", ".join(OPS) + ". The person sees each change.",
+                "{op: 'text', scale: 1.2} (all text around the graph), {op: 'font', surface, "
+                "scale} (one panel's), {op: 'standard'}. Ops: " + ", ".join(OPS) + ". "
+                "The person sees each change.",
                 op,
                 {
                     "type": "object",

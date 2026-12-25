@@ -55,6 +55,7 @@ STYLE = 2  # the look a layout was kept under: 2, one shade for all panels (qt-g
 EMPHASIS = ("subject", "related", "faded", "plain")
 COVERED = 0.3  # more of a surface than this under the front floating one: low (a guess, to try)
 FONT_STEP, FONT_LEAST, FONT_MOST = 1.1, 0.4, 3.0
+TEXT_LEAST, TEXT_MOST = 0.5, 2.0  # the text of everything around the graph, all of it at once
 ZOOM_STEP, ZOOM_LEAST, ZOOM_MOST = 1.15, 0.2, 2.0
 HOME_VIEW = {"zoom": 1.0, "x": 0.0, "y": 0.0}
 
@@ -128,6 +129,7 @@ class Desk:
     guide_active: list[str] = field(default_factory=list)  # in the guide's talk: medium
     look: dict[str, str] = field(default_factory=lambda: {"density": "comfortable", "motion": "on"})
     theme: dict[str, str] = field(default_factory=lambda: {"scheme": "dark", "tone": "one"})
+    text: float = 1.0  # the size of all text around the graph; a surface's own font is on top
     view: dict[str, float] = field(default_factory=lambda: dict(HOME_VIEW))
     subject: str = ""  # the item every panel marks; "" for none
 
@@ -553,6 +555,14 @@ class Desk:
         scale = round(self.font(surface) * FONT_STEP**steps, 3)
         return {"op": "font", "surface": surface, "scale": scale}
 
+    def op_text(self, scale: float = 1.0) -> None:
+        """The text size of everything around the graph (1.0: the usual). The zoom is apart."""
+        self.text = round(min(TEXT_MOST, max(TEXT_LEAST, float(scale))), 3)
+
+    def text_step(self, steps: int) -> dict[str, Any]:
+        """The op for ``steps`` clicks of [+] (or [-]): whole tens of a percent."""
+        return {"op": "text", "scale": (round(self.text * 10) + steps) / 10}
+
     def op_pref(self, key: str, value: Any) -> None:
         """A section's own choice (``"console.wrap": False``); the same wherever it sits."""
         self.prefs[str(key)] = value
@@ -642,6 +652,7 @@ class Desk:
             "stand": list(self.stand),
             "look": dict(self.look),
             "theme": dict(self.theme),
+            "text": self.text,
             "style": STYLE,
             "subject": self.subject,
             "view": dict(self.view),
@@ -702,6 +713,8 @@ class Desk:
         for k, v in theme.items():
             if k in THEME and v in THEME[k]:
                 self.theme[k] = v
+        if isinstance(data.get("text"), int | float):
+            self.op_text(data["text"])
         self.subject = str(data.get("subject") or "")
         v = data.get("view") or {}
         if all(isinstance(v.get(k), int | float) for k in ("zoom", "x", "y")):

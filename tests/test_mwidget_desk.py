@@ -354,3 +354,17 @@ def test_where_panels_were_docked_is_kept_and_an_older_layout_still_fits():
         s.pop("weight"), s.pop("home_area")
     again = sides()
     assert again.restore(old) and again.surface("chat").area == "bottom"
+
+
+def test_the_text_of_all_of_it_is_one_size_apart_from_the_zoom():
+    d = desk()
+    d.apply(d.text_step(2))
+    assert d.text == 1.2 and d.view["zoom"] == 1
+    d.apply({"op": "standard"})
+    assert d.text == 1.2  # a look, as the density is: not where things stand
+    again = desk()
+    assert again.restore(d.to_json()) and again.text == 1.2
+    d.apply({"op": "text", "scale": 9})
+    assert d.text == 2.0
+    d.apply({"op": "text"})
+    assert d.text == 1.0
