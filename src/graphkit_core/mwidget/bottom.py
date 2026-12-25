@@ -171,7 +171,17 @@ def arrange(order: Order, room: Box, pieces: Iterable[Piece]) -> dict[tuple[str,
         out[p.key] = _free(home, list(out.values()), r)
 
     rest = sorted(out.values(), key=_bottom, reverse=True)
-    for zone, p in in_order(True):
+    opened = in_order(True)
+
+    def stand(some: Sequence[tuple[str, Piece]]) -> tuple[dict[tuple[str, bool], Box], bool]:
+        """The open pieces' places, given in turn, and whether none covers another."""
+        given = dict(out)
+        clear = True
+        for zone, p in some:
+            clear = _stand(zone, p, given) and clear
+        return given, clear
+
+    def _stand(zone: str, p: Piece, out: dict[tuple[str, bool], Box]) -> bool:
         r = own_room(p)
         mine = out.get((p.id, False))
         at = p.label or (mine and (mine[0], mine[2]))
@@ -186,5 +196,15 @@ def arrange(order: Order, room: Box, pieces: Iterable[Piece]) -> dict[tuple[str,
         for t in rest:  # above what rests under it
             if _clash(home, t):
                 home = (home[0], t[1] - GAP - p.height, p.width, p.height)
-        out[p.key] = _down(_free(home, list(out.values()), r), list(out.values()), r)
-    return out
+        taken = list(out.values())
+        out[p.key] = found = _down(_free(home, taken, r), taken, r)
+        return not any(_clash(found, t) for t in taken)
+
+    first, clear = stand(opened)
+    if clear:
+        return first
+    for one in opened:  # no room beside the others: let one stand first, and they give way
+        given, clear = stand([one, *(o for o in opened if o is not one)])
+        if clear:
+            return given
+    return first

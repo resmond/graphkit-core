@@ -126,3 +126,17 @@ def test_what_is_kept_free_under_a_piece_moves_only_that_piece():
     graph = (24, 60, 900, 556)
     at = arrange(ORDER, ROOM, [label("view"), label("messages", room=graph, lift=40)])
     assert at["view", False][1] == 596 and at["messages", False] == (24, 556, 100, 20)
+
+
+def test_with_no_room_beside_what_is_open_that_gives_way():
+    """A question's card at the right edge, a view card in the middle of a narrow window."""
+    order = Order(right=("question", "view"))
+    pieces = [
+        Piece("question", 476, 125, open=True),
+        Piece("view", 485, 675, open=True, label=(286, 485)),
+    ]
+    at = arrange(order, (10, 37, 980, 675), pieces)
+    question, view = at["question", True], at["view", True]
+    assert question[0] + question[2] == 990 and view[0] + view[2] < question[0]
+    wide = arrange(order, (10, 37, 1580, 675), pieces)
+    assert wide["view", True][0] == 286  # room enough: it stays where it is
