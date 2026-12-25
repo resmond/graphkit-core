@@ -2,7 +2,7 @@
 id: brief-2026-12-22-popups-in-panels-read
 kind: brief
 track: T2
-status: open
+status: in-progress
 read_first:
   - src/graphkit_core/mwidget/design.py
   - ../qt-graphkit/src/qt_graphkit/widgets/mpanels.py

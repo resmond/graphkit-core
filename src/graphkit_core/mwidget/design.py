@@ -361,7 +361,7 @@ QLabel#mpanel-context {{ color: {c["text-dim"]}; background: transparent;
 {popup_qss(scheme, density, "QFrame#mpanel")}
 QFrame#mpanel-drop {{ background: {c["accent-soft"]}; border: 2px solid {c["accent"]};
   border-radius: {rs}px; }}
-QLabel#mpanel-grip {{ color: {c["border-strong"]}; background: transparent; }}
+QFrame#mpanel QLabel#mpanel-grip {{ color: {c["border-strong"]}; background: transparent; }}
 """
 
 
