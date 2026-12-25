@@ -6,7 +6,7 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
 
     start_chat = "claude"             # the chat at start: "claude", "llm:<name>" or "echo"
     author = "Ada Lovelace"           # your name, written in the work item versions you save
-    theme = "light"                   # or "dark"
+    theme = "dark"                    # or "light"
     work_items_dir = ""               # default: .work-items/ at the repository root (see below)
     shared_parts_dir = ""             # the job builder's shared parts (codegraph's), if any
     editor_link = false               # open the editor link (VS Code, scripts) at start
@@ -111,7 +111,7 @@ class Settings:
     llms: dict[str, LocalLLMConfig] = field(default_factory=dict)
     author: str = ""
     work_items_dir: str = ""  # empty: found from the repository root (work_items.find_directory)
-    theme: str = "light"
+    theme: str = "dark"
     shared_parts_dir: str = ""  # empty: no shared parts on the job builder's search path
     editor_link: bool = False  # open the editor link (D18) at start
     classic_panels: bool = False  # show the Work items and Chat panels at start (VS Code has them)
@@ -189,7 +189,7 @@ class Settings:
         )
         claude = dict(data.get("claude", {}))
         more = {k: v for k, v in claude.items() if k not in ("model", "effort", "max_tokens")}
-        theme = data.get("theme", "light")
+        theme = data.get("theme", "dark")
         if theme not in THEMES:
             raise SettingsError(f"theme is one of {', '.join(THEMES)}")
         effort = claude.get("effort", "medium")

@@ -46,6 +46,7 @@ AREA_LEAST, AREA_MOST = 0.08, 0.7
 ATTENTION = ("low", "medium", "high")
 LOOK = {"density": ("comfortable", "compact"), "motion": ("on", "reduced")}  # intent
 THEME = {"scheme": ("dark", "medium", "light"), "tone": ("one", "attention")}  # presentation's
+STYLE = 2  # the look a layout was kept under: 2, one shade for all panels (qt-graphkit D79)
 EMPHASIS = ("subject", "related", "faded", "plain")
 COVERED = 0.3  # more of a surface than this under the front floating one: low (a guess, to try)
 FONT_STEP, FONT_LEAST, FONT_MOST = 1.1, 0.4, 3.0
@@ -118,7 +119,7 @@ class Desk:
     guide: list[str] | None = None  # a guide's step: these surfaces high; None: no guide
     guide_active: list[str] = field(default_factory=list)  # in the guide's talk: medium
     look: dict[str, str] = field(default_factory=lambda: {"density": "comfortable", "motion": "on"})
-    theme: dict[str, str] = field(default_factory=lambda: {"scheme": "dark", "tone": "attention"})
+    theme: dict[str, str] = field(default_factory=lambda: {"scheme": "dark", "tone": "one"})
     view: dict[str, float] = field(default_factory=lambda: dict(HOME_VIEW))
     subject: str = ""  # the item every panel marks; "" for none
 
@@ -546,6 +547,7 @@ class Desk:
             "sizes": dict(self.sizes),
             "look": dict(self.look),
             "theme": dict(self.theme),
+            "style": STYLE,
             "subject": self.subject,
             "view": dict(self.view),
         }
@@ -593,6 +595,8 @@ class Desk:
                 self.look[k] = v
         # a layout kept before 2026-12-19 has scheme and tone in its look
         theme = {**(data.get("look") or {}), **(data.get("theme") or {})}
+        if data.get("style") != STYLE:  # kept before one shade became the usual look
+            theme.pop("tone", None)
         for k, v in theme.items():
             if k in THEME and v in THEME[k]:
                 self.theme[k] = v

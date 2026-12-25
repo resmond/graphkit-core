@@ -119,3 +119,55 @@ def test_the_authoring_cards_looks_are_one_table_per_contrast():
             assert all(c.startswith("#") for c in (look.fill, look.border, look.text))
             assert 0 < look.rest <= 1
     assert CARD_LOOKS["strong"]["chosen"].border == D.colour("dark", "accent-text")
+
+
+def _contrast(a: str, b: str) -> float:
+    def light(hexa: str) -> float:
+        parts = [v / 255 for v in D.rgba_of(hexa, 0)[:3]]
+        parts = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+    one, other = sorted((light(a), light(b)), reverse=True)
+    return (one + 0.05) / (other + 0.05)
+
+
+def test_every_text_can_be_read_and_the_edge_of_a_control_is_seen():
+    """The style guide's figures: text 4.5 to 1 on every ground, a control's edge 3 to 1."""
+    grounds = ("window", "surface", "surface-raised", "input")
+    low = []
+    for s in ("dark", "light"):
+        c = D.COLOURS[s]
+        pairs = [(r, g) for r in ("text", "text-dim", "title", "accent-text") for g in grounds]
+        pairs += [(r, "surface") for r in ("mark", "warn", "error", "ok", "info", "agent")]
+        pairs += [("accent-text", "accent-soft"), ("text", "hover"), ("on-mark", "mark")]
+        low += [(s, *p) for p in pairs if _contrast(c[p[0]], c[p[1]]) < 4.5]
+        for fill in (*D.BUTTON[s]["rest"][1:], *D.BUTTON[s]["hover"][1:]):
+            low += [(s, "text", fill)] if _contrast(c["text"], fill) < 4.5 else []
+        low += [(s, "control-edge")] if _contrast(c["control-edge"], c["input"]) < 3 else []
+        low += [(s, "accent edge")] if _contrast(c["accent"], c["surface"]) < 3 else []
+    assert not low
+
+
+def test_a_control_has_all_its_states_and_its_pictures_are_there():
+    for s in D.SCHEMES:
+        text = D.controls_qss(s, "QFrame#card", 1.4)
+        for state in ("", ":hover", ":focus", ":pressed", ":checked", ":disabled"):
+            assert f"QFrame#card QPushButton{state}" in text
+        assert D.raised(s) != D.raised(s, "hover") != D.raised(s, "sunk")
+        for name in ("down", "tick", "dot"):
+            assert Path(D.sign(name, s)).is_file() and D.sign(name, s) in text
+
+
+def test_a_label_is_strong_and_its_fact_soft():
+    said = D.label_html("Files <3", "4 nodes")
+    assert "&lt;3" in said and said.index("700") < said.index("400") < said.index("4 nodes")
+    assert "400" not in D.label_html("Files")
+
+
+def test_a_popup_from_a_panel_has_a_ground_and_a_text_of_its_own():
+    for s in D.SCHEMES:
+        for density in D.DENSITY:
+            text = D.chrome_qss(s, density)  # in every panel's sheet, a plain one's too
+            for part in ("QMenu", "QMenu::item:selected", "QDialog", "QMessageBox"):
+                assert f"QFrame#mpanel {part}" in text
+            assert text.index("QFrame#mpanel {") < text.index("QFrame#mpanel QMenu {")

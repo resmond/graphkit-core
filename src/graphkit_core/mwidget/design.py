@@ -4,7 +4,7 @@ In the spirit of ``perspective.palette`` (named colours, each with the roles it 
 named by **role** (surface, border, text, accent, the signal roles mark, info, ok, error ...,
 the agent's own: ``agent`` when it talks and points, ``hearing`` an open microphone, ``working``
 while it thinks; and ``selected``, the graph's selection yellow) for three **schemes** (dark,
-medium: a slate between the two, light), beside corner radii by kind (``RADII``, ``radius``),
+medium: a gray between the two, light), beside corner radii by kind (``RADII``, ``radius``),
 border widths, a spacing scale, shadow depths (elevation), a type scale, motion, two densities
 and a family accent per kind of panel (taken from the palette's swatches, so a palette file
 recolours them too). The style sheet generators turn them into Qt style sheet text (plain
@@ -13,17 +13,23 @@ strings: a host only applies them):
 - ``chrome_qss``: a panel's frame, title bar, section headers, grips and drop marks;
 - ``content_qss``: the widgets inside a panel, with the same hover, pressed and keyboard focus
   looks everywhere (scoped to panels, so a host's own widgets elsewhere are left alone);
-- ``app_qss``: menus, tooltips and the window's bars.
+- ``app_qss``: menus, tooltips and the window's bars;
+- ``controls_qss``: buttons, drop-down lists, tick boxes, the same in panels, cards and dialogs.
+
+How the values are used is said in qt-graphkit's ``docs/style-guide.md`` (D79): dark first, blue is
+chosen, amber is "look here", what can be pressed looks raised, one shade for all panels.
 
 **Tones**: attention named by scheme. ``TONES`` is one reference mapping (the owner's, for the
-review of 2026-12-18): low recedes into the dark, medium (in the talk) sits in the slate, high
-(the focus) comes forward in the light. A theme may draw the three levels with any colours and
-contrast; panels only know low, medium and high.
+review of 2026-12-18; no longer the usual look, D79): low recedes into the dark, medium (in the
+talk) sits in the gray between, high (the focus) comes forward in the light. A theme may draw the
+three levels with any colours and contrast; panels only know low, medium and high.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
+from pathlib import Path
 
 from graphkit_core.perspective.palette import palette
 
@@ -31,37 +37,61 @@ SCHEMES = ("dark", "medium", "light")
 
 COLOURS: dict[str, dict[str, str]] = {
     "dark": {
-        "window": "#1b1e23", "surface": "#22262d", "surface-raised": "#2b3038",
-        "input": "#262a31", "border": "#3b4252", "border-strong": "#4c566a",
-        "text": "#d8dee9", "text-dim": "#8b93a1", "title": "#eceff4", "accent": "#88c0d0",
-        "accent-soft": "#2b3f55", "accent-text": "#9fc6ee", "warn": "#ebcb8b",
-        "danger": "#e5484d", "hover": "#323844", "pressed": "#3b4252", "subject": "#88c0d0",
-        "related": "#2f4a5c", "faded": "#5a616d", "canvas": "#181a1f",
-        "mark": "#e0a43a", "on-mark": "#111111", "info": "#5b8bbd", "ok": "#7fc28a",
+        "window": "#131312", "surface": "#1c1c1b", "surface-raised": "#262625",
+        "input": "#242423", "border": "#2d2d2b", "border-strong": "#41403e",
+        "control-edge": "#7c7b77",
+        "text": "#d9d8d5", "text-dim": "#9a9995", "title": "#f2f1ee", "accent": "#6d9bf1",
+        "accent-soft": "#25324d", "accent-text": "#a9c4f8", "warn": "#ebcb8b",
+        "danger": "#e5484d", "hover": "#292928", "pressed": "#333331", "subject": "#6d9bf1",
+        "related": "#26324a", "faded": "#6a6966", "canvas": "#181817",
+        "mark": "#e0a43a", "on-mark": "#111111", "info": "#6d9bf1", "ok": "#7fc28a",
         "error": "#ff8a7a", "agent": "#ff9f1c", "hearing": "#e5484d", "working": "#4c9be8",
         "selected": "#fecf2a",
     },
     "medium": {
-        "window": "#3a4049", "surface": "#4a515c", "surface-raised": "#565e6a",
-        "input": "#424852", "border": "#6b7482", "border-strong": "#808998",
-        "text": "#eef1f5", "text-dim": "#bfc6d0", "title": "#ffffff", "accent": "#a8d8ea",
-        "accent-soft": "#3e5b70", "accent-text": "#c2e6f7", "warn": "#f5d78e",
-        "danger": "#ff7b7b", "hover": "#5f6774", "pressed": "#6b7482", "subject": "#a8d8ea",
-        "related": "#47616f", "faded": "#8c94a0", "canvas": "#434952",
-        "mark": "#f0b85a", "on-mark": "#111111", "info": "#8fb4dc", "ok": "#9ad4a4",
+        "window": "#353433", "surface": "#454442", "surface-raised": "#504f4d",
+        "input": "#3c3b39", "border": "#5f5e5b", "border-strong": "#7b7a76",
+        "control-edge": "#a8a7a3",
+        "text": "#efeeeb", "text-dim": "#cbcac6", "title": "#ffffff", "accent": "#9dbcf7",
+        "accent-soft": "#3c4f75", "accent-text": "#d3e1fd", "warn": "#f5d78e",
+        "danger": "#ff7b7b", "hover": "#5a5957", "pressed": "#686764", "subject": "#9dbcf7",
+        "related": "#45526b", "faded": "#8f8e8a", "canvas": "#3a3937",
+        "mark": "#f0b85a", "on-mark": "#111111", "info": "#9dbcf7", "ok": "#9ad4a4",
         "error": "#ffa595", "agent": "#ffb347", "hearing": "#ff7b7b", "working": "#7db6ef",
         "selected": "#fecf2a",
     },
     "light": {
-        "window": "#e9ecf0", "surface": "#f7f8fa", "surface-raised": "#ffffff",
-        "input": "#ffffff", "border": "#cdd3db", "border-strong": "#aab3bf",
-        "text": "#1f2328", "text-dim": "#5d6673", "title": "#0f1216", "accent": "#2f6fae",
-        "accent-soft": "#dbe8f6", "accent-text": "#1d5a96", "warn": "#8a5a00",
-        "danger": "#c4302b", "hover": "#eef1f5", "pressed": "#dde3ea", "subject": "#2f6fae",
-        "related": "#dce9f5", "faded": "#a3aab4", "canvas": "#eef1f4",
-        "mark": "#a86d00", "on-mark": "#ffffff", "info": "#2f6fae", "ok": "#2e7d43",
-        "error": "#c4302b", "agent": "#c25e00", "hearing": "#c4302b", "working": "#1f6fc0",
+        "window": "#f0efed", "surface": "#fcfcfb", "surface-raised": "#f5f4f2",
+        "input": "#ffffff", "border": "#e4e3e0", "border-strong": "#d0cfcb",
+        "control-edge": "#878682",
+        "text": "#2a2a29", "text-dim": "#6b6a67", "title": "#1a1a19", "accent": "#2f6bd8",
+        "accent-soft": "#e3ebfb", "accent-text": "#1f56b8", "warn": "#8a5a00",
+        "danger": "#c4302b", "hover": "#f1f0ee", "pressed": "#e6e5e2", "subject": "#2f6bd8",
+        "related": "#e3ebfa", "faded": "#a9a8a4", "canvas": "#f7f7f5",
+        "mark": "#946000", "on-mark": "#ffffff", "info": "#1f56b8", "ok": "#2a743e",
+        "error": "#c4302b", "agent": "#b65800", "hearing": "#c4302b", "working": "#1f6fc0",
         "selected": "#c99a00",
+    },
+}  # fmt: skip
+
+# a button that can be pressed looks raised (qt-graphkit D79): a dark outline, a light line along
+# its top edge, a fill from lighter to darker, a darker lower edge; under the pointer the same but
+# clearly lighter; pressed, sunk in. The first two: (light, top, bottom, low)
+BUTTON: dict[str, dict[str, tuple[str, ...]]] = {
+    "dark": {
+        "edge": ("#0c0c0b",), "rest": ("#5e5d5a", "#434240", "#343331", "#2b2a29"),
+        "hover": ("#82817c", "#5a5956", "#484745", "#383735"),
+        "sunk": ("#1b1b1a", "#262524", "#2c2b2a"),
+    },
+    "medium": {
+        "edge": ("#2b2a29",), "rest": ("#8d8c88", "#6b6a67", "#595856", "#4b4a48"),
+        "hover": ("#a9a8a4", "#807f7b", "#6e6d6a", "#5b5a58"),
+        "sunk": ("#383736", "#434240", "#494846"),
+    },
+    "light": {
+        "edge": ("#c3c2be",), "rest": ("#ffffff", "#fdfdfc", "#eeedea", "#e0dfdb"),
+        "hover": ("#ffffff", "#ffffff", "#fafaf8", "#cfcec9"),
+        "sunk": ("#d2d1cd", "#dddcd8", "#e4e3e0"),
     },
 }  # fmt: skip
 
@@ -70,6 +100,7 @@ RADII = {"tiny": 3, "small": 4, "medium": 6, "large": 8, "xlarge": 10, "pill": 9
 RADIUS, RADIUS_SMALL = RADII["medium"], RADII["small"]
 BORDER = {"thin": 1, "thick": 2}  # line widths
 SPACE = (4, 8, 12, 16)
+STEP = 28  # px: what belongs to a label stands this far in under it, everywhere
 ELEVATION = {0: (0, 0, 0), 1: (18, 4, 90), 2: (30, 8, 140)}  # level: (blur, y offset, alpha)
 TYPE = {"title": 1.15, "body": 1.0, "small": 0.85, "mono": 0.95}
 MOTION_MS = {"on": 220, "reduced": 0}
@@ -87,6 +118,7 @@ FAMILY_SWATCH = {
 
 TONES = {"low": "dark", "medium": "medium", "high": "light"}
 TONE_LOW_OPACITY = 0.8  # with tones the dark already says "low": a lighter fade
+SIGNS = Path(__file__).parent / "signs"  # the small pictures a style sheet names by file
 
 
 @dataclass(frozen=True)
@@ -98,9 +130,9 @@ class Attention:
 
 
 ATTENTION_LOOK = {
-    "low": Attention(0.45, "text-dim", "border", 0),
+    "low": Attention(1.0, "text-dim", "border", 0),
     "medium": Attention(1.0, "title", "border", 1),
-    "high": Attention(1.0, "accent", "accent", 2),
+    "high": Attention(1.0, "title", "accent", 2),
 }
 
 
@@ -176,9 +208,6 @@ def shadow(level: int, scheme: str = "dark") -> tuple[int, int, int]:
     return blur, dy, alpha if scheme_of(scheme) == "dark" else alpha // 2
 
 
-BAR_TINT = 0.22  # how much of the panel's family accent (else the scheme's accent) its bar takes
-
-
 def mix(a: str, b: str, t: float) -> str:
     """``a`` with ``t`` of ``b`` mixed in (#rrggbb)."""
     pa = [int(a[i : i + 2], 16) for i in (1, 3, 5)]
@@ -186,20 +215,122 @@ def mix(a: str, b: str, t: float) -> str:
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(pa, pb, strict=True))
 
 
-def bar_colour(scheme: str, family_accent: str = "") -> str:
-    """A panel bar's colour: the raised surface tinted with its family's accent, or with the
-    scheme's accent for a panel of no family - never plain grey (owner, 2026-12-19)."""
+def qt_roles(scheme: str) -> dict[str, str]:
+    """A colour for each of Qt's palette roles, by its name there: what no style sheet reaches is
+    drawn from this table too, whatever the desktop's own colours are (qt-graphkit D79)."""
     c = COLOURS[scheme_of(scheme)]
-    return mix(c["surface-raised"], family_accent or c["accent"], BAR_TINT)
+    return {
+        "Window": c["surface"], "WindowText": c["text"], "Base": c["input"],
+        "AlternateBase": c["surface-raised"], "Text": c["text"], "Button": c["surface-raised"],
+        "ButtonText": c["text"], "BrightText": c["title"], "ToolTipBase": c["surface-raised"],
+        "ToolTipText": c["text"], "PlaceholderText": c["text-dim"], "Link": c["accent-text"],
+        "LinkVisited": c["accent-text"], "Highlight": c["accent-soft"],
+        "HighlightedText": c["accent-text"], "Light": c["border-strong"], "Midlight": c["hover"],
+        "Mid": c["border-strong"], "Dark": c["border"], "Shadow": c["window"],
+        "Accent": c["accent"],
+    }  # fmt: skip
 
 
-def chrome_qss(
-    scheme: str = "dark", density: str = "comfortable", base_px: int = 13, bar: str = ""
-) -> str:
-    """A panel's own chrome: frame, title bar (tinted, a line across its bottom), section
-    headers, grips, drop marks. ``bar``: the bar's colour (default ``bar_colour(scheme)``)."""
+def _fill(*stops: tuple[float, str]) -> str:
+    said = ", ".join(f"stop:{at} {colour}" for at, colour in stops)
+    return f"qlineargradient(x1:0, y1:0, x2:0, y2:1, {said})"
+
+
+def raised(scheme: str, state: str = "rest") -> str:
+    """A button's fill, as style sheet text: ``rest``, ``hover`` or ``sunk`` (pressed)."""
+    values = BUTTON[scheme_of(scheme)][state]
+    if state == "sunk":
+        return _fill(*zip((0, 0.12, 1), values, strict=True))
+    line, top, bottom, low = values
+    return _fill((0, line), (0.055, line), (0.06, top), (0.94, bottom), (0.945, low), (1, low))
+
+
+def sign(name: str, scheme: str) -> str:
+    """The file of a small picture for a style sheet (``down``, ``tick``, ``dot``)."""
+    kind = "light" if scheme_of(scheme) == "light" else "dark"
+    return (SIGNS / f"{name}-{kind}.svg").as_posix()
+
+
+def button_qss(scheme: str, names: str, k: float = 1.0) -> str:
+    """The six states of a button (qt-graphkit ``docs/style-guide.md``) for these selectors, a
+    comma between them; ``k`` scales the sizes."""
+    c, thin = COLOURS[scheme_of(scheme)], BORDER["thin"]
+    each = [n.strip() for n in names.split(",")]
+
+    def at(state: str) -> str:
+        return ", ".join(n + state for n in each)
+
+    s0, s1 = max(1, round(SPACE[0] * k)), max(1, round(SPACE[1] * k))
+    return f"""
+{at("")} {{ background: {raised(scheme)}; color: {c["text"]};
+  border: {thin}px solid {BUTTON[scheme_of(scheme)]["edge"][0]};
+  border-radius: {radius("small", k)}px; padding: {s0}px {s1}px; }}
+{at(":hover")} {{ background: {raised(scheme, "hover")}; color: {c["title"]}; }}
+{at(":focus")} {{ border-color: {c["accent"]}; }}
+{at(":pressed")} {{ background: {raised(scheme, "sunk")}; color: {c["text-dim"]}; }}
+{at(":checked")} {{ background: {c["accent-soft"]}; color: {c["accent-text"]};
+  border-color: {c["accent"]}; }}
+{at(":disabled")} {{ background: {c["surface-raised"]}; color: {c["faded"]};
+  border-color: {c["border"]}; }}
+"""
+
+
+def controls_qss(scheme: str = "dark", within: str = "", k: float = 1.0) -> str:
+    """What is pressed, chosen or ticked, the same in panels, cards and dialogs: raised buttons
+    and drop-down lists, tick boxes and round choices with an edge that is seen. ``within``: a
+    selector they stand in; ``k`` scales their sizes."""
+    c, thin = COLOURS[scheme_of(scheme)], BORDER["thin"]
+    w = f"{within} " if within else ""
+    box, arrow = round(14 * k), round(12 * k)
+    boxes = ", ".join(
+        f"{w}{x}::indicator" for x in ("QCheckBox", "QTreeView", "QListView", "QGroupBox")
+    )
+
+    def on(state: str) -> str:
+        return ", ".join(f"{x}{state}" for x in boxes.split(", "))
+
+    dot = f"{w}QRadioButton::indicator"
+    return f"""{button_qss(scheme, f"{w}QPushButton, {w}QComboBox", k)}
+{w}QComboBox::drop-down {{ border: none; width: {round(20 * k)}px; }}
+{w}QComboBox::down-arrow {{ image: url({sign("down", scheme)}); width: {arrow}px;
+  height: {arrow}px; }}
+{w}QComboBox QAbstractItemView {{ background: {c["surface-raised"]}; color: {c["text"]};
+  border: {thin}px solid {c["border-strong"]}; selection-background-color: {c["accent-soft"]};
+  selection-color: {c["accent-text"]}; }}
+{w}QCheckBox, {w}QRadioButton {{ background: transparent; color: {c["text"]}; }}
+{w}QCheckBox:disabled, {w}QRadioButton:disabled {{ color: {c["faded"]}; }}
+{boxes}, {dot} {{ width: {box}px; height: {box}px; background: {c["input"]};
+  border: {thin}px solid {c["control-edge"]}; border-radius: {radius("tiny", k)}px; }}
+{dot} {{ border-radius: {box // 2 + thin}px; }}
+{on(":hover")}, {dot}:hover {{ border-color: {c["accent"]}; }}
+{w}QCheckBox:focus, {w}QRadioButton:focus {{ color: {c["accent-text"]}; }}
+{on(":checked")} {{ background: {c["accent-soft"]}; border-color: {c["accent"]};
+  image: url({sign("tick", scheme)}); }}
+{on(":indeterminate")} {{ background: {c["accent-soft"]}; border-color: {c["accent"]}; }}
+{dot}:checked {{ background: {c["accent-soft"]}; border-color: {c["accent"]};
+  image: url({sign("dot", scheme)}); }}
+{on(":disabled")}, {dot}:disabled {{ background: {c["surface-raised"]};
+  border-color: {c["border"]}; }}
+"""
+
+
+def label_html(name: str, fact: str = "", scheme: str = "dark", base_px: int = 13) -> str:
+    """A label, strong, and the quiet fact after it, soft: "**Graph** 4 nodes"."""
     c = COLOURS[scheme_of(scheme)]
-    bar = bar or bar_colour(scheme)
+    said = f'<span style="font-weight:700; color:{c["title"]}">{escape(name)}</span>'
+    if fact:
+        small = px(base_px, "small")
+        said += (
+            f'<span style="font-weight:400; font-size:{small}px; color:{c["text-dim"]}">'
+            f"&nbsp;&nbsp;{escape(fact)}</span>"
+        )
+    return said
+
+
+def chrome_qss(scheme: str = "dark", density: str = "comfortable", base_px: int = 13) -> str:
+    """A panel's own chrome: frame, a plain title bar of the panel's own shade, section headers,
+    grips, drop marks."""
+    c = COLOURS[scheme_of(scheme)]
     s0 = space(0, density)
     r, rs = RADIUS, RADIUS_SMALL
     return f"""
@@ -207,27 +338,27 @@ QFrame#mpanel {{ background: {c["surface"]}; color: {c["text"]};
   border: 1px solid {c["border"]}; border-radius: {r}px; }}
 QFrame#mpanel[placement="floating"], QFrame#mpanel[placement="shrunk"] {{
   border: 1px solid {c["border-strong"]}; }}
-QFrame#mpanel[attention="high"] {{ border: 2px solid {c["accent"]}; }}
-QWidget#mpanel-bar {{ background: {bar}; border-top-left-radius: {r}px;
-  border-top-right-radius: {r}px; border-bottom: 1px solid {c["border-strong"]}; }}
+QFrame#mpanel[attention="high"] {{ border: 1px solid {c["accent"]}; }}
+QWidget#mpanel-bar {{ background: transparent; border-top-left-radius: {r}px;
+  border-top-right-radius: {r}px; border: none; }}
 QLabel#mpanel-title {{ font-weight: bold; color: {c["title"]}; background: transparent;
   font-size: {px(base_px, "title")}px; }}
 QFrame#mpanel[attention="low"] QLabel#mpanel-title {{ color: {c["text-dim"]};
   font-weight: normal; }}
-QFrame#mpanel[attention="high"] QLabel#mpanel-title {{ color: {c["accent"]}; }}
-QToolButton#mpanel-button {{ background: transparent; border: none; color: {c["accent-text"]};
+QToolButton#mpanel-button {{ background: transparent; border: none; color: {c["text-dim"]};
   padding: 0 {s0}px; border-radius: {rs}px; }}
-QToolButton#mpanel-button:hover {{ background: {c["hover"]}; }}
+QToolButton#mpanel-button:hover {{ background: {c["hover"]}; color: {c["title"]}; }}
 QToolButton#mpanel-button:pressed {{ background: {c["pressed"]}; }}
 QToolButton#mpanel-button:focus {{ border: 1px solid {c["accent"]}; }}
-QToolButton#mpanel-more {{ background: transparent; color: {c["accent-text"]};
-  border: 1px solid {c["border-strong"]}; padding: 0 {s0}px; border-radius: {rs}px; }}
-QToolButton#mpanel-more:hover {{ background: {c["hover"]}; }}
+QToolButton#mpanel-more {{ background: transparent; color: {c["text-dim"]};
+  border: none; padding: 0 {s0}px; border-radius: {rs}px; }}
+QToolButton#mpanel-more:hover {{ background: {c["hover"]}; color: {c["title"]}; }}
 QFrame#mpanel-section {{ background: transparent; border: none; }}
 QWidget#mpanel-header {{ background: {c["surface-raised"]}; border-radius: {rs}px; }}
-QLabel#mpanel-section-title {{ color: {c["text"]}; font-weight: bold; background: transparent; }}
+QLabel#mpanel-section-title {{ color: {c["title"]}; font-weight: bold; background: transparent; }}
 QLabel#mpanel-context {{ color: {c["text-dim"]}; background: transparent;
   font-size: {px(base_px, "small")}px; }}
+{popup_qss(scheme, density, "QFrame#mpanel")}
 QFrame#mpanel-drop {{ background: {c["accent-soft"]}; border: 2px solid {c["accent"]};
   border-radius: {rs}px; }}
 QLabel#mpanel-grip {{ color: {c["border-strong"]}; background: transparent; }}
@@ -244,7 +375,7 @@ def content_qss(scheme: str = "dark", density: str = "comfortable", base_px: int
     inputs = ", ".join(
         f"{p} {w}"
         for w in ("QLineEdit", "QPlainTextEdit", "QTextEdit", "QTextBrowser", "QTreeView",
-                  "QListView", "QTableView", "QSpinBox", "QComboBox")
+                  "QListView", "QTableView", "QSpinBox", "QDoubleSpinBox")
     )  # fmt: skip
     focused = ", ".join(f"{w}:focus" for w in inputs.split(", "))
     return f"""
@@ -254,18 +385,13 @@ def content_qss(scheme: str = "dark", density: str = "comfortable", base_px: int
   border-radius: {rs}px; selection-background-color: {c["accent-soft"]};
   selection-color: {c["text"]}; }}
 {focused} {{ border: 1px solid {c["accent"]}; }}
-{p} QPushButton {{ background: {c["surface-raised"]}; color: {c["text"]};
-  border: 1px solid {c["border-strong"]}; border-radius: {rs}px; padding: {s0}px {s1}px; }}
-{p} QPushButton:hover {{ background: {c["hover"]}; }}
-{p} QPushButton:pressed {{ background: {c["pressed"]}; }}
-{p} QPushButton:focus {{ border: 1px solid {c["accent"]}; }}
-{p} QPushButton:checked {{ background: {c["accent-soft"]}; color: {c["accent-text"]};
-  border-color: {c["accent"]}; }}
-{p} QPushButton:disabled {{ color: {c["faded"]}; }}
+{controls_qss(scheme, p)}
 {p} QToolButton {{ border-radius: {rs}px; }}
 {p} QToolButton:hover {{ background: {c["hover"]}; }}
+{p} QToolButton:checked {{ background: {c["accent-soft"]}; color: {c["accent-text"]}; }}
 {p} QAbstractItemView::item:hover {{ background: {c["hover"]}; }}
-{p} QAbstractItemView::item:selected {{ background: {c["accent-soft"]}; color: {c["text"]}; }}
+{p} QAbstractItemView::item:selected {{ background: {c["accent-soft"]};
+  color: {c["accent-text"]}; }}
 {p} QHeaderView::section {{ background: {c["surface-raised"]}; color: {c["text-dim"]};
   border: none; border-bottom: 1px solid {c["border"]}; padding: {s0}px; }}
 {p} QTabBar::tab {{ background: {c["surface-raised"]}; color: {c["text"]};
@@ -273,7 +399,6 @@ def content_qss(scheme: str = "dark", density: str = "comfortable", base_px: int
 {p} QTabBar::tab:hover {{ background: {c["hover"]}; }}
 {p} QTabBar::tab:selected {{ background: {c["accent-soft"]}; color: {c["accent-text"]}; }}
 {p} QLabel {{ background: transparent; }}
-{p} QCheckBox, {p} QRadioButton {{ background: transparent; }}
 {p} QScrollBar:vertical {{ background: transparent; width: {s2}px; margin: 0; }}
 {p} QScrollBar::handle:vertical {{ background: {c["border-strong"]};
   border-radius: {max(2, s2 // 2)}px; min-height: 24px; }}
@@ -284,20 +409,41 @@ def content_qss(scheme: str = "dark", density: str = "comfortable", base_px: int
 """
 
 
+def popup_qss(scheme: str = "dark", density: str = "comfortable", within: str = "") -> str:
+    """Menus, dialogs and message boxes opened from inside a panel or a card (``within``: its
+    selector). A sheet reaches what is opened from its widgets too: without these a popup takes the
+    panel's text colour on the application's ground, and may not be readable (2026-12-22)."""
+    c = COLOURS[scheme_of(scheme)]
+    w = f"{within} " if within else ""
+    ground = f"background: {c['surface']}; color: {c['text']};"
+    plain = ", ".join(f"{w}QDialog {x}" for x in ("QLabel", "QCheckBox", "QRadioButton"))
+    return f"""{menu_qss(scheme, density, w)}
+{w}QDialog, {w}QMessageBox {{ {ground} }}
+{plain}, {w}QDialog QGroupBox {{ background: transparent; color: {c["text"]}; }}
+"""
+
+
+def menu_qss(scheme: str = "dark", density: str = "comfortable", w: str = "") -> str:
+    c, thin = COLOURS[scheme_of(scheme)], BORDER["thin"]
+    s0, s1, s3 = space(0, density), space(1, density), space(3, density)
+    return f"""
+{w}QMenu {{ background: {c["surface-raised"]}; color: {c["text"]};
+  border: {thin}px solid {c["border-strong"]}; padding: {s0}px; }}
+{w}QMenu::item {{ padding: {s0}px {s3}px; border-radius: {RADIUS_SMALL}px; color: {c["text"]};
+  background: transparent; }}
+{w}QMenu::item:selected {{ background: {c["accent-soft"]}; color: {c["accent-text"]}; }}
+{w}QMenu::item:disabled {{ color: {c["faded"]}; }}
+{w}QMenu::separator {{ height: {thin}px; background: {c["border"]}; margin: {s0}px {s1}px; }}
+"""
+
+
 def app_qss(scheme: str = "dark", density: str = "comfortable", base_px: int = 13) -> str:
     """Menus, tooltips and the desk's own bars, in the desk's scheme."""
     c = COLOURS[scheme_of(scheme)]
-    s0, s1, s3 = space(0, density), space(1, density), space(3, density)
-    rs = RADIUS_SMALL
-    return f"""
-QMenu {{ background: {c["surface-raised"]}; color: {c["text"]}; border: 1px solid {c["border"]};
-  padding: {s0}px; }}
-QMenu::item {{ padding: {s0}px {s3}px; border-radius: {rs}px; }}
-QMenu::item:selected {{ background: {c["accent-soft"]}; }}
-QMenu::item:disabled {{ color: {c["text-dim"]}; }}
+    s0 = space(0, density)
+    return f"""{menu_qss(scheme, density)}
 QToolTip {{ background: {c["surface-raised"]}; color: {c["text"]};
-  border: 1px solid {c["border"]}; }}
+  border: 1px solid {c["border-strong"]}; padding: {s0}px; }}
 QWidget#mpanel-desk {{ background: {c["window"]}; }}
 QWidget#mpanel-deskbar {{ background: {c["surface"]}; border-top: 1px solid {c["border"]}; }}
-QWidget#mpanel-deskbar QPushButton {{ padding: {s0}px {s1}px; }}
 """

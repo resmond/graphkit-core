@@ -264,3 +264,8 @@ def send_to(
     u = Unfolded.read(store, mwidget)
     Unfolded(u.zoom, "" if corner == place else corner, u.level).keep(store, mwidget)
     return gone
+
+
+def nodes_fact(n: int) -> str:
+    """The quiet fact after a label about nodes."""
+    return "none" if n == 0 else "1 node" if n == 1 else f"{n:,} nodes"

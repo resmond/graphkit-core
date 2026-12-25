@@ -174,7 +174,7 @@ def test_tones_name_a_scheme_per_attention_and_every_scheme_has_every_role():
     assert [D.tone(look, a) for a in ("low", "medium", "high")] == ["dark", "medium", "light"]
     assert D.tone({"tone": "one", "scheme": "light"}, "low") == "light"
     assert D.opacity(look, "low") == D.TONE_LOW_OPACITY
-    assert D.opacity({"tone": "one"}, "low") == 0.45
+    assert D.opacity({"tone": "one"}, "low") == 1.0  # one shade: nothing fades
     for s in D.SCHEMES:
         assert set(D.COLOURS[s]) == set(D.COLOURS["dark"])
         for fn in (D.chrome_qss, D.content_qss, D.app_qss):
@@ -253,11 +253,22 @@ def test_no_colour_is_spelt_on_the_intent_side():
         assert not re.search(r"#[0-9a-fA-F]{6}\b|rgba?\(", text), name
 
 
-def test_a_panel_bar_is_tinted_never_plain_grey_and_has_a_line_across():
-    """Owner, 2026-12-19: the bar's colour outside the grey spectrum, a line at its bottom."""
+def test_a_panel_bar_is_plain_and_every_panel_has_the_same_shade():
+    """Owner, 2026-12-24 (qt-graphkit D79): it replaces the tinted bar of 2026-12-19."""
+    assert desk().theme["tone"] == "one"
     for s in D.SCHEMES:
-        for accent in ("", "#4caf50"):
-            hexa = D.bar_colour(s, accent)
-            r, g, b = (int(hexa[i : i + 2], 16) for i in (1, 3, 5))
-            assert max(r, g, b) - min(r, g, b) >= 6, (s, accent, hexa)
-        assert "border-bottom: 1px solid" in D.chrome_qss(s)
+        text = D.chrome_qss(s)
+        bar = text[text.index("QWidget#mpanel-bar") :].split("}")[0]
+        assert "background: transparent" in bar and "border: none" in bar
+
+
+def test_a_layout_kept_with_tones_by_attention_gets_the_one_shade_once():
+    d = desk()
+    data = d.to_json()
+    data.pop("style")  # kept before the change
+    data["theme"] = {"scheme": "light", "tone": "attention"}
+    again = desk()
+    assert again.restore(data) and again.theme == {"scheme": "light", "tone": "one"}
+    again.apply({"op": "tone", "value": "attention"})  # chosen by the person since: kept
+    third = desk()
+    assert third.restore(again.to_json()) and third.theme["tone"] == "attention"
