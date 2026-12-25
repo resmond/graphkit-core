@@ -12,7 +12,7 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     editor_link = false               # open the editor link (VS Code, scripts) at start
     classic_panels = false            # show the Work items and Chat panels at start
     message_size = "compact"          # the graph's message box: compact, normal, large
-    panel_text = 140                  # text around the graph, % of the desktop's (kept layout first)
+    panel_text = 140                  # text around the graph, % of the desktop's (a layout first)
     speech_rate = 0                   # the first pace of Speaking, -100 to 100; the talk panel
                                       # has a slider since D42, and remembers it
     properties_floating = true        # properties as a card over the graph (false: a panel)
