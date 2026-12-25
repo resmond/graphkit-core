@@ -18,8 +18,9 @@ from typing import Any
 
 from graphkit_core.model import Node
 from graphkit_core.node_text import commit_of
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import ToolSpec, Words, detail, grouped, named
 from graphkit_core.work_items.materials import LABEL_MAX, Materials
+from graphkit_core.work_items.store import title_of
 
 ANCHOR_LIMIT = 50
 STEPS = 5  # trail steps that shape the graph, kept in the material
@@ -135,6 +136,13 @@ def keep_view_tool(
         )
         return {"material": m.id, "title": m.title, "nodes": vm.nodes, "edges": vm.edges}
 
+    def _keep_view_words(a: Any) -> Words:
+        return Words(
+            f"Keep what the graph shows in {named(title_of(materials().root, a['id']))}?",
+            "Keep the view",
+            details=detail(title=a.get("title"), summary=a["summary"], why=a.get("why")),
+        )
+
     return grouped(
         "materials",
         [
@@ -159,6 +167,7 @@ def keep_view_tool(
                     "additionalProperties": False,
                 },
                 needs_approval=True,
+                words=_keep_view_words,
                 effect="write",
             )
         ],

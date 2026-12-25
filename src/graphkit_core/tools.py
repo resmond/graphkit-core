@@ -24,6 +24,18 @@ MAX_RESULT_CHARS = 40_000  # about 10k tokens: a result past this is cut
 
 
 @dataclass(frozen=True)
+class Words:
+    """What a call that needs approval is asked with: the question, a button that says what Yes
+    does, one that says what No does, and a few lines of detail. Plain text, always: some of it
+    is a model's."""
+
+    question: str
+    yes: str
+    no: str = "Don't"
+    details: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ToolSpec:
     """One action a model may trigger.
 
@@ -36,7 +48,8 @@ class ToolSpec:
     other reads (``side_effect``). ``max_chars`` bounds the text a call returns: more is cut,
     with a note telling the model to ask for less. ``live`` refines the schema from what is open now
     (e.g. the source's named queries as an enum); ``current_schema()`` is what a model is
-    offered and what its arguments are checked against.
+    offered and what its arguments are checked against. ``words`` puts a call that needs approval
+    into words (``words_for``): what it changes, by the names the person sees.
     """
 
     name: str
@@ -48,6 +61,7 @@ class ToolSpec:
     live: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
     effect: str = ""
     max_chars: int = MAX_RESULT_CHARS
+    words: Callable[[Mapping[str, Any]], Words] | None = None
 
     def __post_init__(self) -> None:
         if self.effect and self.effect not in EFFECTS:
@@ -68,6 +82,71 @@ class ToolSpec:
             return self.live(self.schema)
         except Exception:  # noqa: BLE001 - a broken refinement must not hide the tool
             return self.schema
+
+
+def named(text: Any, most: int = 80) -> str:
+    """A name in a question: “Test bed”, on one line, not longer than ``most``."""
+    line = " ".join(str(text).split())
+    return f"\u201c{line if len(line) <= most else line[: most - 1] + chr(0x2026)}\u201d"
+
+
+def counted(n: int, thing: str) -> str:
+    """ "1 file", "2 files"."""
+    return f"{n:,} {thing}{'' if n == 1 else 's'}"
+
+
+def detail(**lines: Any) -> tuple[str, ...]:
+    """The details of a question: "Key: value" for each value that is there."""
+    out = []
+    for key, value in lines.items():
+        if value in (None, "", [], {}):
+            continue
+        if isinstance(value, list | tuple):
+            value = ", ".join(map(str, value))
+        out.append(f"{key.replace('_', ' ').capitalize()}: {value}")
+    return tuple(out)
+
+
+def words_for(spec: ToolSpec, args: Mapping[str, Any]) -> Words:
+    """The words of a call: the tool's own, else (it has none, or they fail) its name and its
+    arguments. Never fails: a question must be asked."""
+    if spec.words is not None:
+        try:
+            return spec.words(args)
+        except Exception:  # noqa: BLE001 - e.g. a work item that is not there
+            pass
+    title = spec.name.replace("_", " ")
+    return Words(f"Run {named(title)}?", f"Run {title}", details=detail(**dict(args)))
+
+
+REFUSED = "the user did not approve this call"
+
+
+def when_approved(
+    answer: bool | Later, run: Callable[[], ToolOutcome | Later]
+) -> ToolOutcome | Later:
+    """``run()`` once the person said yes. An answer that comes later (``Later``: True, False, or
+    an error that says why the question went) gives an outcome that comes later."""
+    if not isinstance(answer, Later):
+        return run() if answer else ToolOutcome(REFUSED, is_error=True)
+    out, got = Later("waiting for the person's approval"), []
+    out.then(lambda outcome, _error: got.append(outcome))
+
+    def answered(yes: Any, gone: bool) -> None:
+        if gone or yes is not True:
+            out.resolve(ToolOutcome(str(yes) if gone else REFUSED, is_error=True))
+            return
+        try:
+            result = run()
+        except Exception as exc:  # noqa: BLE001 - whoever waits must hear of it
+            result = ToolOutcome(f"{type(exc).__name__}: {exc}", is_error=True)
+        if isinstance(result, Later):
+            result.then(lambda outcome, _error: out.resolve(outcome))
+        else:
+            out.resolve(result)
+
+    answer.then(answered)
+    return got[0] if got else out
 
 
 def grouped(group: str, specs: Iterable[ToolSpec]) -> list[ToolSpec]:

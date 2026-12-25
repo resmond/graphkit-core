@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import ToolSpec, Words, counted, detail, grouped, named
 from graphkit_core.variants import compare as cmp
 from graphkit_core.variants import runner
 from graphkit_core.variants.matrix import (
@@ -22,7 +22,7 @@ from graphkit_core.variants.matrix import (
 )
 from graphkit_core.versioned import slug
 from graphkit_core.work_items.materials import Materials
-from graphkit_core.work_items.store import WorkItemStore
+from graphkit_core.work_items.store import WorkItemStore, title_of
 
 ITEM_ID = {"type": "string", "description": "A work item id, as list_work_items gives it."}
 NAME = {"type": "string", "description": "The matrix's name (its file name without .toml)."}
@@ -226,6 +226,46 @@ def variant_tools(
         )
         return {"material": m.id, "title": m.title}
 
+    def _of(a: Any) -> str:
+        return named(title_of(store().root, a["id"]))
+
+    def _save_variant_matrix_words(a: Any) -> Words:
+        path = store().root / a["id"] / DIR_NAME / f"{a['name']}.toml"
+        what = "Replace" if path.exists() else "Save"
+        files = [f["path"] for f in a.get("files") or []]
+        return Words(
+            f"{what} the variant matrix {named(a['name'])} of {_of(a)}?",
+            f"{what} the matrix",
+            details=detail(with_files=files),
+        )
+
+    def _run_variants_words(a: Any) -> Words:
+        m = load_matrix(matrix_path(a["id"], a["name"]))
+        runs, more = counted(m.runs, "run"), detail(matrix=m.title, work_item=_of(a))
+        what = f"{runs} of {counted(len(m.variants), 'variant')}"
+        if a.get("when") == "later":
+            return Words(f"Prepare {what}, to start later?", f"Prepare {runs}", details=more)
+        return Words(
+            f"Run {what}?", f"Start {runs}", "Not now", (*more, "This runs code on this computer.")
+        )
+
+    def _stop_variant_run_words(a: Any) -> Words:
+        i = runner.info(runner.find_run(a["id"], a["run"], runs_dir()))
+        what = named(i.meta.get("title") or i.meta.get("matrix") or a["run"])
+        return Words(
+            f"Stop the run {what}? {i.records} of {i.total} are done.",
+            "Stop the run",
+            "Let it go on",
+            ("What is done so far is kept.",),
+        )
+
+    def _keep_variant_comparison_words(a: Any) -> Words:
+        return Words(
+            f"Keep the comparison of a run in {_of(a)}?",
+            "Keep the comparison",
+            details=detail(title=a.get("title"), summary=a["summary"], run=a["run"]),
+        )
+
     specs = [
         ToolSpec(
             "list_variant_matrices",
@@ -280,6 +320,7 @@ def variant_tools(
                 ["id", "name", "toml"],
             ),
             needs_approval=True,
+            words=_save_variant_matrix_words,
             effect="write",
         ),
         ToolSpec(
@@ -300,6 +341,7 @@ def variant_tools(
                 ["id", "name"],
             ),
             needs_approval=True,
+            words=_run_variants_words,
             effect="run",
         ),
         ToolSpec(
@@ -315,6 +357,7 @@ def variant_tools(
             stop_variant_run,
             _obj({"id": ITEM_ID, "run": RUN}, ["id", "run"]),
             needs_approval=True,
+            words=_stop_variant_run_words,
             effect="run",
         ),
         ToolSpec(
@@ -346,6 +389,7 @@ def variant_tools(
                     ["id", "run", "summary"],
                 ),
                 needs_approval=True,
+                words=_keep_variant_comparison_words,
                 effect="write",
             )
         )

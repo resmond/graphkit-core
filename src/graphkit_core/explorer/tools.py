@@ -49,7 +49,7 @@ from graphkit_core.explorer.read import (
 from graphkit_core.explorer.state import Explorer, branch_words
 from graphkit_core.explorer.words import shown
 from graphkit_core.node_text import file_lines
-from graphkit_core.tools import Later, ToolSpec, grouped
+from graphkit_core.tools import Later, ToolSpec, Words, counted, detail, grouped, named
 
 GROUP = "explorer"
 SECRET = (
@@ -329,6 +329,48 @@ def explorer_tools(host: Host) -> list[ToolSpec]:
         return write(repo, "create" if create else "switch", lambda git: act(git, branch))
 
     changes = "This changes the repository on disk. "
+
+    def _in(a: Mapping[str, Any]) -> tuple[str, str]:
+        """The repository's name, and its branch as the Explorer last read it."""
+        found = ex.roots.named(a["repo"])
+        s = ex.status(found.path) if found is not None else None
+        return a["repo"], branch_words(s) if s is not None and s.kind == REPO else ""
+
+    def _repo_stage_words(a: Mapping[str, Any]) -> Words:
+        files = counted(len(a["files"]), "file")
+        return Words(
+            f"Stage {files} in {a['repo']}?", f"Stage {files}", details=detail(files=a["files"])
+        )
+
+    def _repo_unstage_words(a: Mapping[str, Any]) -> Words:
+        files = counted(len(a["files"]), "file")
+        return Words(
+            f"Take {files} out of the next commit in {a['repo']}?",
+            f"Take out {files}",
+            details=(*detail(files=a["files"]), "The files stay as they are on disk."),
+        )
+
+    def _repo_commit_words(a: Mapping[str, Any]) -> Words:
+        files, (repo, branch) = counted(len(a["files"]), "file"), _in(a)
+        return Words(
+            f"Commit {files} to {branch} in {repo}?" if branch else f"Commit {files} in {repo}?",
+            f"Commit {files}",
+            details=detail(message=a["message"], files=a["files"]),
+        )
+
+    def _repo_switch_words(a: Mapping[str, Any]) -> Words:
+        (repo, now), to = _in(a), a["branch"]
+        if a.get("create"):
+            return Words(
+                f"Create the branch {named(to)} in {repo} and switch to it?",
+                f"Create {to}",
+                details=detail(now_on=now),
+            )
+        return Words(
+            f"Switch {repo} from {now} to {to}?" if now else f"Switch {repo} to {to}?",
+            f"Switch to {to}",
+        )
+
     return grouped(
         GROUP,
         [
@@ -415,6 +457,7 @@ def explorer_tools(host: Host) -> list[ToolSpec]:
                 lambda repo, files: write(repo, "stage", lambda git: actions.stage(git, files)),
                 _schema({"files": _PATHS}, "repo", "files"),
                 needs_approval=True,
+                words=_repo_stage_words,
                 effect="write",
                 live=names,
             ),
@@ -425,6 +468,7 @@ def explorer_tools(host: Host) -> list[ToolSpec]:
                 lambda repo, files: write(repo, "unstage", lambda git: actions.unstage(git, files)),
                 _schema({"files": _PATHS}, "repo", "files"),
                 needs_approval=True,
+                words=_repo_unstage_words,
                 effect="write",
                 live=names,
             ),
@@ -439,6 +483,7 @@ def explorer_tools(host: Host) -> list[ToolSpec]:
                     {"message": {"type": "string"}, "files": _PATHS}, "repo", "message", "files"
                 ),
                 needs_approval=True,
+                words=_repo_commit_words,
                 effect="write",
                 live=names,
             ),
@@ -456,6 +501,7 @@ def explorer_tools(host: Host) -> list[ToolSpec]:
                     "branch",
                 ),
                 needs_approval=True,
+                words=_repo_switch_words,
                 effect="write",
                 live=names,
             ),

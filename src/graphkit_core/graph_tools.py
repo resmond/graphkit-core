@@ -39,7 +39,7 @@ from graphkit_core.perspective import (
 from graphkit_core.perspective.store import PerspectiveStore
 from graphkit_core.perspective.trail import Trail
 from graphkit_core.perspective.write import camera_dict, to_dict
-from graphkit_core.tools import Picture, ToolSpec, grouped
+from graphkit_core.tools import Picture, ToolSpec, Words, detail, grouped, named
 
 PERSPECTIVE_PROMPT = """\
 How the graph is shown is a perspective: a named recipe with rules that set each node's form \
@@ -520,6 +520,23 @@ def perspective_file_tools(
         path = _store().save(perspective, camera, name, description or None, tags, overwrite)
         return {"saved": path.name, "steps_in_trail": steps()}
 
+    def _save_perspective_words(a: Any) -> Words:
+        s, name = _store(), a["name"]
+        there = s.path(name).exists()
+        more = list(detail(description=a.get("description"), tags=a.get("tags")))
+        if there and a.get("overwrite"):
+            return Words(
+                f"Replace the perspective {named(name)}?",
+                "Replace it",
+                "Keep the old one",
+                (*more, "The one saved under this name now is lost."),
+            )
+        if there:
+            more.append("There is one with this name, and this call may not replace it.")
+        return Words(
+            f"Save the perspective {named(name)}?", "Save the perspective", details=tuple(more)
+        )
+
     return grouped(
         "perspective-files",
         [
@@ -550,6 +567,7 @@ def perspective_file_tools(
                     ["name"],
                 ),
                 needs_approval=True,
+                words=_save_perspective_words,
             ),
         ],
     )

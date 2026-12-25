@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from graphkit_core.perspective.exception_hook import REVIEWS, ExceptionHook
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import ToolSpec, Words, detail, grouped, named
 
 
 def _obj(props: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -28,6 +28,19 @@ def near_miss_tools(hook: Callable[[], ExceptionHook], by: Callable[[], str]) ->
 
     def review_near_miss(rule: str, node: str, review: str, note: str = "") -> dict[str, Any]:
         return {"reviewed": hook().review(rule, node, review, note, by())}
+
+    def _review_near_miss_words(a: Any) -> Words:
+        verdict = {
+            "keep-out": "Keep {} out of the rule {}?",
+            "widen-rule": "Say that the rule {1} should take {0}?",
+            "note": "Add a note about {} and the rule {}?",
+        }[a["review"]]
+        yes = {"keep-out": "Keep it out", "widen-rule": "Say so", "note": "Add the note"}
+        return Words(
+            verdict.format(named(a["node"]), named(a["rule"])),
+            yes[a["review"]],
+            details=detail(note=a.get("note")),
+        )
 
     return grouped(
         "presentation",
@@ -56,6 +69,7 @@ def near_miss_tools(hook: Callable[[], ExceptionHook], by: Callable[[], str]) ->
                     ["rule", "node", "review"],
                 ),
                 needs_approval=True,
+                words=_review_near_miss_words,
                 effect="write",
             ),
         ],

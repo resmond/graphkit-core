@@ -62,7 +62,11 @@ class Client:
         self._file.write(json.dumps(msg).encode("utf-8") + b"\n")
         self._file.flush()
         while True:
-            line = self._file.readline()
+            try:
+                line = self._file.readline()
+            except TimeoutError:
+                self._give_up(rid)
+                raise
             if not line:
                 raise ConnectionError("the app closed the link")
             reply = json.loads(line)
@@ -74,6 +78,14 @@ class Client:
             if "error" in reply:
                 raise ClientError(reply["error"])
             return reply["result"]
+
+    def _give_up(self, rid: int) -> None:
+        """Nobody waits for this reply any more: a question to the person goes with it."""
+        msg = {"jsonrpc": "2.0", "method": "tools.withdraw", "params": {"id": rid}}
+        try:
+            self._sock.sendall(json.dumps(msg).encode("utf-8") + b"\n")
+        except OSError:
+            pass  # the app is gone, and its questions too
 
     def tool(self, name: str, args: dict[str, Any], initiator: str = "user") -> dict[str, Any]:
         return self.call("tools.call", name=name, args=args, initiator=initiator)

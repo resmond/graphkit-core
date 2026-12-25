@@ -69,3 +69,16 @@ def test_the_listed_ones_are_still_write_tools_without_approval():
     found = {name: (effect, approval) for _, name, effect, approval in tool_specs()}
     for name in UNAPPROVED:
         assert found[name] == ("write", False), name  # else take it off the list
+
+
+def test_every_tool_that_asks_says_what_it_does():
+    """A question is put in words (``ToolSpec.words``), never as a name and its arguments."""
+    without = []
+    for path in sorted(SRC.rglob("*.py")):
+        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(call, ast.Call) or getattr(call.func, "id", "") != "ToolSpec":
+                continue
+            kw = {k.arg: k.value for k in call.keywords}
+            if literal(kw.get("needs_approval", ast.Constant(False))) and "words" not in kw:
+                without.append(f"{path.relative_to(SRC)}:{call.lineno} {literal(call.args[0])}")
+    assert not without, f"tools that need approval without words: {without}"

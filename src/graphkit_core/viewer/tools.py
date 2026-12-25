@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import ToolSpec, Words, detail, grouped, named
 from graphkit_core.viewer.model import TEMPLATE, Views
 
 NAME = {
@@ -27,6 +27,17 @@ def view_tools(
 
     def read_view(name: str = "cypher") -> dict[str, Any]:
         return views().read(name)
+
+    def _publish_view_words(a: Any) -> Words:
+        title = a.get("title") or a.get("name", "cypher")
+        first = next((x for x in a["markdown"].splitlines() if x.strip()), "")
+        lines = len(a["markdown"].splitlines())
+        where = "a work item keeps it" if a.get("work_item") else ""
+        return Words(
+            f"Show the page {named(title)} in the viewer?",
+            "Show the page",
+            details=detail(starts=first, lines=lines, also=where),
+        )
 
     return grouped(
         "viewer",
@@ -56,6 +67,7 @@ def view_tools(
                 },
                 effect="write",
                 needs_approval=True,
+                words=_publish_view_words,
             ),
             ToolSpec(
                 "read_view",

@@ -33,7 +33,7 @@ from graphkit_core.backstage.trace import Trace
 from graphkit_core.backstage.tuning import Backstage, Tuning, fields
 from graphkit_core.perspective.trail import CHAT, Trail
 from graphkit_core.schema import Schema
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import ToolSpec, Words, detail, grouped, named
 
 BY = CHAT  # how the trail marks a model's edits when the host does not say who is calling
 
@@ -237,6 +237,15 @@ def walk_tools(view: WalkView, by: str = BY) -> list[ToolSpec]:
         "description": "The walk: {focus: {label, where, ids, limit}, steps: [{relationship, "
         "direction, keep, cap}], skip: [node ids]}; left out or null, the walk ends.",
     }
+
+    def _save_walk_template_words(a: Any) -> Words:
+        what = "Replace" if a.get("overwrite") else "Save"
+        return Words(
+            f"{what} the walk template {named(a['name'])}?",
+            f"{what} the template",
+            details=detail(description=a.get("description")),
+        )
+
     return grouped(
         "walk",
         [
@@ -313,6 +322,7 @@ def walk_tools(view: WalkView, by: str = BY) -> list[ToolSpec]:
                     ["name"],
                 ),
                 needs_approval=True,
+                words=_save_walk_template_words,
             ),
             ToolSpec(
                 "trace_node",

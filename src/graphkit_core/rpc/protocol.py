@@ -25,6 +25,10 @@ reads lines, writes replies and keeps a ``Session`` per connection.
 A tool may answer later (``tools.Later``: it waits for the person, or for a movement to end). A
 transport that passes ``later`` to ``handle`` gets that reply when it comes; meanwhile other
 requests are answered, so replies may come out of order (match them by ``id``).
+
+A question to the person may be answered later in the same way (``approvals``). A client that stops
+waiting sends the notification ``tools.withdraw`` {id}, with the id of its request: the question
+goes, and its action never runs. ``Dispatcher.left`` does that for a client that leaves.
 """
 
 from __future__ import annotations
@@ -35,7 +39,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from graphkit_core.tools import Later, ToolOutcome, ToolSpec, start_handler
+from graphkit_core.tools import (
+    REFUSED,
+    Later,
+    ToolOutcome,
+    ToolSpec,
+    check_args,
+    start_handler,
+    when_approved,
+)
 
 PROTOCOL = 1
 INITIATORS = ("user", "agent", "host-agent")
@@ -51,7 +63,10 @@ NOT_AUTHENTICATED = -32001
 PROTOCOL_MISMATCH = -32002
 
 Offered = Callable[[ToolSpec, str], bool]  # (spec, initiator) -> offered?
-Approver = Callable[[ToolSpec, Mapping[str, Any]], bool]
+# asks the person: yes, no, or a ``Later`` that is resolved with their answer
+Approver = Callable[[ToolSpec, Mapping[str, Any]], "bool | Later"]
+CANNOT_WAIT = "this needs the person's approval, and this connection cannot wait for it"
+GONE = "Claude no longer waits for it"
 Called = Callable[[str, Mapping[str, Any], ToolOutcome, str], None]  # name, args, out, initiator
 Method = Callable[[Mapping[str, Any]], Any]
 
@@ -115,6 +130,7 @@ class Dispatcher:
         self.calling = calling  # (name, initiator), just before a tool runs
         self.refuse = refuse  # (spec, initiator) -> why this call may not run now ("": it may)
         self.methods: dict[str, Method] = {}
+        self._asked: dict[tuple[int, Any], Later] = {}  # (session, request id) -> its question
 
     def add_method(self, name: str, method: Method) -> None:
         """A host method (``view.show``...): called with the params, returns the result."""
@@ -141,7 +157,10 @@ class Dispatcher:
         if not isinstance(params, dict):
             return _error(rid, RpcError(INVALID_PARAMS, "params must be an object"))
         try:
-            result = self._dispatch(session, str(method), params, later is not None)
+            if method == "tools.withdraw" and session.authenticated:
+                self.withdraw(session, params.get("id"))
+                return None if "id" not in msg else _reply(rid, {"ok": True})
+            result = self._dispatch(session, str(method), params, later is not None, rid)
         except RpcError as exc:
             return None if "id" not in msg else _error(rid, exc)
         except Exception as exc:  # noqa: BLE001 - reported to the client, the app goes on
@@ -159,7 +178,12 @@ class Dispatcher:
         return _reply(rid, result)
 
     def _dispatch(
-        self, session: Session, method: str, params: Mapping[str, Any], can_wait: bool = False
+        self,
+        session: Session,
+        method: str,
+        params: Mapping[str, Any],
+        can_wait: bool = False,
+        rid: Any = None,
     ) -> Any:
         if method == "rpc.hello":
             return self._hello(session, params)
@@ -169,7 +193,7 @@ class Dispatcher:
             initiator = _initiator(params)
             return [describe(s) for s in self.specs() if self.offered(s, initiator)]
         if method == "tools.call":
-            return self._call(params, can_wait)
+            return self._call(params, can_wait, (id(session), rid))
         if method in self.methods:
             return self.methods[method](params)
         raise RpcError(METHOD_NOT_FOUND, f"no method {method!r}")
@@ -188,36 +212,81 @@ class Dispatcher:
         session.agent = str(params.get("agent", ""))
         return {"protocol": PROTOCOL, **self.info(), "methods": sorted(self.methods)}
 
-    def _call(self, params: Mapping[str, Any], can_wait: bool = False) -> dict[str, Any] | Later:
+    # ---- questions to the person -----------------------------------------------------------
+    def withdraw(self, session: Session, rid: Any, why: str = GONE) -> None:
+        """The client no longer waits for the answer to its request ``rid``."""
+        if isinstance(rid, str | int):
+            answer = self._asked.pop((id(session), rid), None)
+            if answer is not None:
+                answer.resolve(why, error=True)
+
+    def left(self, session: Session) -> None:
+        """A client is gone, and its questions with it."""
+        for key in [k for k in self._asked if k[0] == id(session)]:
+            self.withdraw(session, key[1])
+
+    def _ask(
+        self, spec: ToolSpec, args: Mapping[str, Any], can_wait: bool, key: tuple[int, Any]
+    ) -> bool | Later:
+        answer = self.approver(spec, args) if self.approver else False
+        if isinstance(answer, Later) and not answer.done:
+            if not can_wait:
+                answer.resolve(CANNOT_WAIT, error=True)
+            else:
+                self._asked[key] = answer
+                answer.then(lambda _yes, _gone: self._asked.pop(key, None))
+        return answer
+
+    def _call(
+        self, params: Mapping[str, Any], can_wait: bool = False, key: tuple[int, Any] = (0, None)
+    ) -> dict[str, Any] | Later:
         name, args = params.get("name"), params.get("args", {})
         if not isinstance(name, str) or not isinstance(args, dict):
             raise RpcError(INVALID_PARAMS, "tools.call takes {name: str, args: object}")
         initiator = _initiator(params)
         spec = next((s for s in self.specs() if s.name == name), None)
-        waiting: Later | None = None
-        if spec is None or not self.offered(spec, initiator):
-            outcome = ToolOutcome(f"{name} is not offered to this {initiator}", is_error=True)
-        elif self.refuse is not None and (why := self.refuse(spec, initiator)):
-            outcome = ToolOutcome(why, is_error=True)
-        elif (
-            initiator == "agent"
-            and spec.needs_approval
-            and not (self.approver and self.approver(spec, args))
-        ):
-            outcome = ToolOutcome("the user did not approve this call", is_error=True)
-        else:
+
+        def said(outcome: ToolOutcome) -> ToolOutcome:
+            if self.called:
+                self.called(name, args, outcome, initiator)
+            return outcome
+
+        def refused(why: str) -> ToolOutcome:
+            return said(ToolOutcome(why, is_error=True))
+
+        def run() -> ToolOutcome | Later:
+            assert spec is not None
+            if self.refuse is not None and (why := self.refuse(spec, initiator)):
+                return refused(why)
             if self.calling:
                 self.calling(name, initiator)
             out = start_handler(spec, args)
-            if isinstance(out, Later):  # ``called`` hears how it stands now: the call itself
-                waiting, outcome = out, ToolOutcome(out.now)  # is over, only its reply waits
+            # ``called`` hears how it stands now: the call itself is over, only its reply waits
+            said(ToolOutcome(out.now) if isinstance(out, Later) else out)
+            return out
+
+        if spec is None or not self.offered(spec, initiator):
+            result = refused(f"{name} is not offered to this {initiator}")
+        elif initiator != "agent" or not spec.needs_approval:
+            result = run()
+        elif self.refuse is not None and (why := self.refuse(spec, initiator)):
+            result = refused(why)
+        elif check_args(spec.current_schema(), args):
+            result = run()  # the handler never starts: the caller is told what is wrong
+        else:
+            answer = self._ask(spec, args, can_wait, key)
+            if isinstance(answer, Later):
+                answer.then(
+                    lambda yes, gone: (
+                        None if yes is True and not gone else refused(str(yes) if gone else REFUSED)
+                    )
+                )
+                result = when_approved(answer, run)
             else:
-                outcome = out
-        if self.called:
-            self.called(name, args, outcome, initiator)
-        if waiting is not None and can_wait:
-            return waiting
-        return _described(outcome)
+                result = run() if answer else refused(REFUSED)
+        if isinstance(result, Later):
+            return result if can_wait else _described(ToolOutcome(result.now))
+        return _described(result)
 
 
 def _described(outcome: ToolOutcome) -> dict[str, Any]:

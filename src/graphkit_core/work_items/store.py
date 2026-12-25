@@ -295,6 +295,14 @@ def find_directory(start: Path) -> Path:
     return start / DIR_NAME
 
 
+def title_of(root: Path, item_id: str) -> str:
+    """A work item's title, for the person to read; its id when it cannot be read."""
+    try:
+        return WorkItemStore(root).item(item_id).title
+    except (WorkItemError, OSError):
+        return item_id
+
+
 class WorkItemStore:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)

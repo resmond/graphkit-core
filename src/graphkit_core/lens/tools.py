@@ -12,9 +12,9 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.lens.format import LensStore, members
+from graphkit_core.lens.format import LensStore, loads, members, slug
 from graphkit_core.lens.results import VERDICTS, Results, SourceLines
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import ToolSpec, Words, detail, grouped, named
 
 PAGE = 50
 _RUN = {
@@ -121,6 +121,26 @@ def lens_tools(
             "precision": res.precision(),
         }
 
+    def _save_lens_words(a: Mapping[str, Any]) -> Words:
+        lens = loads(a["toml"])
+        what = "Replace" if a.get("overwrite") and slug(lens.name) in store().files() else "Save"
+        return Words(
+            f"{what} the lens {named(lens.name)}?",
+            f"{what} the lens",
+            details=detail(description=lens.description),
+        )
+
+    def _review_result_words(a: Mapping[str, Any]) -> Words:
+        res = results_for(a["run"])
+        what = named(res.records[a["uid"]].symbol or a["uid"])
+        asked = {
+            "accepted": (f"Accept the answer about {what}?", "Accept it"),
+            "rejected": (f"Reject the answer about {what}?", "Reject it"),
+            "corrected": (f"Correct the answer about {what}?", "Correct it"),
+        }[a["verdict"]]
+        better = [f"{k} = {v}" for k, v in (a.get("corrected") or {}).items()]
+        return Words(*asked, details=detail(should_be=better, note=a.get("note"), of=res.name))
+
     specs = [
         ToolSpec(
             "list_lenses",
@@ -163,6 +183,7 @@ def lens_tools(
             save_lens,
             _obj({"toml": {"type": "string"}, "overwrite": {"type": "boolean"}}, ["toml"]),
             needs_approval=True,
+            words=_save_lens_words,
             effect="write",
         ),
         ToolSpec(
@@ -183,6 +204,7 @@ def lens_tools(
                 ["run", "uid", "verdict"],
             ),
             needs_approval=True,
+            words=_review_result_words,
             effect="write",
         ),
     ]

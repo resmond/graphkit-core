@@ -14,7 +14,7 @@ from graphkit_core.exhibit.comments import LIVE, PURPOSES, STATES, Author
 from graphkit_core.exhibit.desk import Desk, described, origin_words
 from graphkit_core.exhibit.model import ROLES, Exhibit, ExhibitError
 from graphkit_core.exhibit.places import FORMS, Lines, parse_place
-from graphkit_core.tools import ToolSpec, grouped
+from graphkit_core.tools import ToolSpec, Words, detail, grouped, named
 
 GROUP = "exhibit"
 MAX_READ = 200  # lines one call returns
@@ -157,6 +157,20 @@ def exhibit_tools(desk: Desk, author: Callable[[], Author]) -> list[ToolSpec]:
     def close(exhibit: int = 0) -> dict[str, Any]:
         return {"closed": desk.close(exhibit)}
 
+    def _exhibit_comment_words(a: Any) -> Words:
+        ex = desk.get(a.get("exhibit", 0))
+        if a.get("answer_to"):
+            return Words(
+                f"Save an answer to a comment on {named(ex.title)}?",
+                "Save the answer",
+                details=(a["text"],),
+            )
+        return Words(
+            f"Save a comment on {named(ex.title)}?",
+            "Save the comment",
+            details=(a["text"], *detail(place=a.get("place"))),
+        )
+
     return grouped(
         GROUP,
         [
@@ -235,6 +249,7 @@ def exhibit_tools(desk: Desk, author: Callable[[], Author]) -> list[ToolSpec]:
                 ),
                 effect="write",
                 needs_approval=True,
+                words=_exhibit_comment_words,
             ),
             ToolSpec(
                 "exhibit_close",
