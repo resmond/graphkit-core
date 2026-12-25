@@ -91,6 +91,9 @@ class Row:
     double: Act | None = None
     enter: Act | None = None  # Enter, when it is not the click
     acts: tuple[Act, ...] = ()  # buttons: on a line while it is pointed at or has the focus
+    hang: bool = False  # with no arrow: its text stands under the texts of lines that have one
+    stay: bool = False  # its buttons are there all the time
+    fold: Act | None = None  # the arrow's own act, when a click elsewhere on the line is another
     menu: tuple[Act | None, ...] = ()  # None: a line between
     look: FileRow | None = None  # Space looks inside
     lines: tuple[Text, ...] = ()  # a strip's
