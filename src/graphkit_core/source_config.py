@@ -18,7 +18,8 @@ its password)::
     auth_command = "ssh dbhost grep ^NEO4J_AUTH /srv/neo4j/.env"
     start = { query = "class_callers", name = "PartDesign::FeatureExtrude" }
     # or a perspective, with its parameters: start = { perspective = "~/views/overview.toml" }
-    # checkouts the graph was read from, by project, for the read-only text viewer
+    # checkouts the graph was read from, by project, for the read-only text viewer. Work items and
+    # saved perspectives are kept with the first (or with query_defaults' project)
     # (a single checkout: checkout = "~/src/FreeCAD")
     checkouts = { freecad = "~/src/FreeCAD", openscad = "~/src/openscad" }
     # model jobs' results collections about this graph (run directories), for lenses (D26),
@@ -252,7 +253,17 @@ def neo4j_entry(name: str, cfg: Mapping[str, Any]) -> SourceEntry:
         changes=folder_of(name, cfg, "changes"),
         scripts=folder_of(name, cfg, "scripts"),
         checkouts=checkouts,
+        home=home_of(checkouts, cfg.get("query_defaults")),
     )
+
+
+def home_of(
+    checkouts: Mapping[str, Path], defaults: Mapping[str, Any] | None = None
+) -> Path | None:
+    """The checkout whose work items and saved perspectives go with a graph read from several: the
+    project its queries take by default, else the first one listed; None when it is not there."""
+    first = checkouts.get((defaults or {}).get("project")) or next(iter(checkouts.values()), None)
+    return first if first is not None and first.is_dir() else None
 
 
 def results_of(name: str, cfg: Mapping[str, Any]) -> tuple[tuple[Path, ...], Path | None]:

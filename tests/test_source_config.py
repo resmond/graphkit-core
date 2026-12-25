@@ -10,6 +10,7 @@ from graphkit_core.source_config import (
     ConfigError,
     Start,
     command_auth,
+    home_of,
     load_config,
     registry,
     start_of,
@@ -146,3 +147,12 @@ def test_a_source_names_its_guide_scripts(tmp_path):
     assert entry.scripts == Path("~/scripts").expanduser() and entry.changes is None
     with pytest.raises(ConfigError, match="scripts is a folder"):
         load_config(write(tmp_path, CONFIG + "scripts = 3\n"))
+
+
+def test_work_items_go_with_the_default_projects_checkout_or_the_first(tmp_path):
+    one, two = tmp_path / "one", tmp_path / "two"
+    one.mkdir(), two.mkdir()
+    places = {"a": one, "b": two}
+    assert home_of(places) == one
+    assert home_of(places, {"project": "b"}) == two
+    assert home_of({"a": tmp_path / "gone"}) is None and home_of({}) is None
