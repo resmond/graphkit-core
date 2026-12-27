@@ -26,6 +26,7 @@ A rule lives here once, rather than once per host. Background:
 | `model`, `sources` | The graph model, and the `GraphSource` protocol with its adapters (in-memory, Neo4j through a mapping file; extra `[neo4j]`) |
 | `exhibit` | Exhibits: code shown to look at, point at and comment on, never changed. Places (`lines=12-15`), the page, shades, versions compared, comments kept apart, and the `exhibit_*` tools |
 | `stage`, `presence`, `space`, `fold` | Rules for a window, provisional: whose stage it is and the way back (D47), how much of itself a panel shows (D48), who gets how much room (D43), lists that fold (D46) |
+| `components` | Components described in one set of words, and the engine that arranges them (D88): the `describes` block of an MWidget spec, the levels of showing, values that know who set them, events in one shape, the situation, operations that name no component |
 | `sequence` | Proposed: steps with one cursor, as a strip and a presenter's window show them; guide scripts, presented or run as a test (D49) |
 | `rpc` | The editor link (D18): the JSON-RPC dispatcher, discovery files, a client, the editor focus, and `qt-graphkit-mcp` (the MCP server for Claude Code; `--read-only` offers only the tools that read or change the view) |
 
