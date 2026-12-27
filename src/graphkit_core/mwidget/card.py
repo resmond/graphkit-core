@@ -1,7 +1,8 @@
 """An MWidget card's state, from its presence (qt-graphkit D63 and D48, both provisional).
 
 A card stands over the window. *When* it opens and recedes is ``graphkit_core.presence``: the
-pointer comes near, a key, a guide pointing into it, its pin, time. *What it shows* is named by
+pointer comes near, a key, a guide pointing into it, its pin, time; which of them, its description
+says (``mwidget.kinds``). *What it shows* is named by
 the MWidget states:
 
 - **label**: it rests as one line that says what matters (presence: resting);
@@ -16,15 +17,9 @@ kept between runs (``KEPT_STATES``): the pin.
 
 from __future__ import annotations
 
-from dataclasses import replace
-
-from graphkit_core.presence import HIDDEN, RESTING, TALK, TYPES, Presence, Traits
+from graphkit_core.presence import HIDDEN, RESTING, Presence
 
 LABEL, PEEK, OPEN, EXPANDED = "label", "peek", "open", "expanded"
-CARD: Traits = TYPES["tool"]  # a card is used for a moment, beside the work
-# Opened only when asked (a click on its label, a key, a guide), as the talk panel is: the
-# controls along the bottom of the window (D72), which a passing pointer must not open.
-ASKED: Traits = replace(TALK, always_shows=())
 
 
 def card_state(presence: Presence, editing: bool = False) -> str | None:

@@ -4,14 +4,15 @@ A panel that is needed now and then should not take room all the time. It **rest
 small that still says what matters, and opens when it is wanted:
 
 - **hidden**: not in the window at all;
-- **resting**: small, with what it ``always_shows``;
+- **resting**: small, with what still matters (a card's label);
 - **near**: the person is at it (the pointer comes close, a key, its pin): all of it. A panel
   the pointer does not wake (``POINTER`` not in ``wakes_by``, e.g. the talk panel) opens only
   when asked: a click on its chip (``CLICK``), a key or its pin; a second click rests it. The
   pointer then only keeps an open panel open (``POINTER`` in ``held_by``), never opens one;
 - **presented**: a guide points at something in it: all of it, until the guide moves on.
 
-What makes a panel change is its ``Traits``; panels of one kind share them (``TYPES``). ``Presence``
+What makes a panel change is its ``Traits``; panels of one kind share them (``TYPES``), and a card's
+follow from its description (``mwidget.kinds``). ``Presence``
 applies them to one panel. It asks no clock: each call is told what time it is.
 """
 
@@ -34,7 +35,6 @@ class Traits:
     opens: str = ROOM  # OVER the others, moving none of them, or the others make ROOM
     recedes_after: float | None = None  # seconds after the person left it; None: it stays
     held_by: frozenset[str] = frozenset({BUTTON, MENU, KEYBOARD})
-    always_shows: tuple[str, ...] = ()  # also while it rests
 
 
 TYPES = {
@@ -47,16 +47,6 @@ TYPES = {
     # says something by itself and is never worked in: a message, a sign
     "signal": Traits(frozenset({GUIDE}), OVER, 0.0, frozenset()),
 }
-# The talk panel: a tool, but opened only when asked (a click on its chip, a key, a guide),
-# never by a pointer crossing the bottom of the window (the owner, 2026-12-21); the pointer on
-# it keeps it open.
-TALK = Traits(
-    frozenset({GUIDE, KEY, CLICK}),
-    TYPES["tool"].opens,
-    TYPES["tool"].recedes_after,
-    TYPES["tool"].held_by | {POINTER},
-    always_shows=("speaking", "listening", "selecting", "voice"),
-)
 
 
 class Presence:

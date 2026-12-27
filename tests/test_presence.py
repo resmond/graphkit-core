@@ -1,3 +1,4 @@
+from graphkit_core.mwidget.kinds import described, traits
 from graphkit_core.presence import (
     BUTTON,
     HIDDEN,
@@ -6,11 +7,12 @@ from graphkit_core.presence import (
     NEAR,
     PRESENTED,
     RESTING,
-    TALK,
     TYPES,
     Presence,
     is_near,
 )
+
+TALK = traits(described("talk card"))
 
 
 def resting(traits=TYPES["tool"]) -> Presence:

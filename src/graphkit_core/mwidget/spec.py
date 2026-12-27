@@ -2,7 +2,8 @@
 
 Its block ``describes`` says what the engine that arranges components reads about it
 (``graphkit_core.components.describe``; D88). A spec without the block gets what today's code
-implies for its shape (``implied``), and a block says only where the component differs.
+implies for its shape (``implied``), and a block says only where the component differs. A block may
+name the kind it differs from (``as: asked card``; ``mwidget.kinds``) in place of its shape's.
 """
 
 from __future__ import annotations
@@ -14,9 +15,8 @@ from typing import Any
 
 import yaml
 
-from graphkit_core import presence
-from graphkit_core.components import words as W
 from graphkit_core.components.describe import DescribeError, Description, read
+from graphkit_core.mwidget.kinds import COMPONENT_KINDS, described
 
 SHAPES = ("card", "bar", "menu")  # a menu: a window's menu bar, holding commands and menus only
 DIRECTIONS = ("row", "column")  # how a bar runs: along an edge (a row) or down one (a column)
@@ -28,37 +28,15 @@ KINDS = ("slider", "choice", "toggle", "action", "status", "part")
 HOLDS = {"card": KINDS, "bar": KINDS, "menu": ("action", "toggle")}
 
 
-# what wakes a panel (``presence``), in the description's words for what it opens on
-OPENS_ON = {
-    presence.POINTER: W.ON_POINTER,
-    presence.KEY: W.ON_KEY,
-    presence.CLICK: W.ON_PRESS,
-    presence.GUIDE: W.ON_SCRIPT,
-}
-
-
 class SpecError(ValueError):
     pass
 
 
 def implied(shape: str, place: str = "") -> Description:
-    """What today's code implies for a component of this shape, in a description's words. A
-    card stands over the window, rests as its label and opens as a tool does (``presence``:
-    used for a moment, beside the work); a bar and a menu bar are docked and open. Nothing
-    today says which verbs a component takes or which events it tells of."""
-    if shape == "card":
-        tool = presence.TYPES["tool"]
-        return Description(
-            role="region",
-            shows=(W.HIDDEN, W.STRIP, W.OPEN, W.FULL),  # no card, its label, open, its editor
-            starts=W.STRIP,
-            stands=(W.FLOATING,),
-            at=place,
-            opens_on=tuple(w for w in W.OPENS_ON if w in {OPENS_ON[x] for x in tool.wakes_by}),
-            goes_back_after=tool.recedes_after,
-        )
-    role = "menubar" if shape == "menu" else "toolbar"
-    return Description(role=role, shows=(W.OPEN,), starts=W.OPEN, stands=(W.DOCKED,), at=place)
+    """What today's code implies for a component of this shape, in a description's words: the
+    kind of its name (``kinds``). Nothing here says which verbs a component takes or which events
+    it tells of."""
+    return described(shape, at=place)
 
 
 @dataclass(frozen=True)
@@ -218,6 +196,17 @@ def _item(raw: dict[str, Any], where: str) -> Item:
     )
 
 
+def _describes(raw: Any, shape: str, place: str) -> Description:
+    """A ``describes`` block over the kind it names (``as``), else over its shape's."""
+    base = implied(shape, place) if shape in SHAPES else None
+    if isinstance(raw, dict) and "as" in raw:
+        if raw["as"] not in COMPONENT_KINDS:
+            raise DescribeError(f"as: {raw['as']!r} is not one of {', '.join(COMPONENT_KINDS)}")
+        base = described(raw["as"], **({"at": place} if place else {}))
+        raw = {k: v for k, v in raw.items() if k != "as"}
+    return read(raw, base)
+
+
 def load_spec(path: str | Path) -> Spec:
     """Read one spec (YAML: id, title, shape, place, direction, items, summary, tears,
     describes)."""
@@ -233,7 +222,7 @@ def load_spec(path: str | Path) -> Spec:
     describes = None
     if "describes" in raw:
         try:
-            describes = read(raw["describes"], implied(shape, place) if shape in SHAPES else None)
+            describes = _describes(raw["describes"], shape, place)
         except DescribeError as exc:
             raise SpecError(f"{path}: describes: {exc}") from None
     try:

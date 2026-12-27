@@ -29,8 +29,6 @@ that is data (D72): ``mwidget.bottom``.
 
 from graphkit_core.mwidget.authority import Roles, allows, load_roles, roles_path
 from graphkit_core.mwidget.card import (
-    ASKED,
-    CARD,
     EXPANDED,
     LABEL,
     OPEN,
@@ -62,8 +60,6 @@ from graphkit_core.mwidget.state import (
 )
 
 __all__ = [
-    "ASKED",
-    "CARD",
     "EXPANDED",
     "LABEL",
     "OPEN",

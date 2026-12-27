@@ -188,10 +188,11 @@ def test_a_menu_bar_holds_commands_and_menus_and_a_part_sent_there_stays_home():
 
 
 def test_a_cards_state_follows_its_presence():
-    from graphkit_core.mwidget import CARD, card_state, kept_state, pinned_by
+    from graphkit_core.mwidget import card_state, kept_state, pinned_by
+    from graphkit_core.mwidget.kinds import described, traits
     from graphkit_core.presence import Presence
 
-    p = Presence(CARD)
+    p = Presence(traits(described("card")))
     assert card_state(p) is None  # hidden: no state of the card
     p.show(True)
     assert card_state(p) == "label"
