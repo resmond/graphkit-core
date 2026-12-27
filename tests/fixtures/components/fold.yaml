@@ -1,0 +1,17 @@
+# The sketch pad's Fold, as a table: what each of its nine events does to its four panels. Kept as
+# the answer the engine must give from what the components declare (components.yaml beside this);
+# from the drafts' sketch/fold.yaml, 2026-12-27, where a table ran the pad before the rules did.
+# A section of a panel is named panel/section, and is open or folded.
+# Sizes: full, narrow, bar (a strip at the edge with an icon), out (not there), keep (as it is).
+start: {focus: explorer, explorer: full, whiteboard: full, idea: keep, plan: bar, plan/readback: open, plan/gathering: open, plan/page: folded}
+
+events:
+  explorer.used:   {focus: explorer, explorer: full}
+  whiteboard.used: {focus: whiteboard, explorer: narrow, plan: bar}   # a click, a key or opening a section
+  plan.asked:      {focus: plan, plan: full, idea: out}                    # its icon, or F8
+  plan.closed:     {plan: bar}
+  gather.on:       {focus: plan, plan: full, idea: out, plan/gathering: open}    # while gathering, clicks elsewhere only pick
+  readback.new:    {plan/readback: open}                              # an agent reads something back; the bar stays a bar
+  idea.read:       {idea: full}
+  one.picked:      {when: whiteboard, idea: full}                     # when: only while that has the focus
+  none.picked:     {when: whiteboard, idea: out}

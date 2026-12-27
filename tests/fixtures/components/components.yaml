@@ -1,0 +1,70 @@
+# What each component of the sketch pad's Fold declares, and what the pad's events are, in the words
+# of a description (graphkit_core.components.describe). The engine answers from these and its
+# operations; fold.yaml beside this is the table it must agree with.
+start_in: explorer
+
+components:
+  explorer:
+    role: region
+    holds_work: true
+    shows: [small, open]
+    starts: open
+  whiteboard:
+    role: region
+    holds_work: true
+    wants_room: true
+    shows: [open]
+    starts: open
+  idea:
+    role: note
+    shows: [hidden, open]
+    at: right
+    details: [whiteboard]
+  plan:
+    role: region
+    holds_work: true
+    shows: [strip, open]
+    starts: strip
+    at: right
+    lets_go: when the work moves on
+    owns: [plan/readback, plan/gathering, plan/page]
+  plan/readback:  {role: group, shows: [strip, open], starts: open}
+  plan/gathering: {role: group, shows: [strip, open], starts: open}
+  plan/page:      {role: group, shows: [strip, open], starts: strip}
+
+# What the pad's host calls the levels: its panels in the fold table's sizes, their sections folded or open.
+words:
+  panels: {hidden: out, strip: bar, small: narrow, open: full}
+  sections: {strip: folded, open: open}
+
+# What the host tells -> what happened. An event has a place (in) and someone it is by; it names no outcome.
+events:
+  explorer.used:   {what: press,   in: explorer,       by: hand}
+  whiteboard.used: {what: press,   in: whiteboard,     by: hand}
+  plan.asked:      {what: asked,   in: plan,           by: hand}
+  plan.closed:     {what: closed,  in: plan,           by: hand}
+  gather.on:       {what: asked,   in: plan/gathering, by: hand}
+  readback.new:    {what: arrived, in: plan/readback,  by: agent}
+  idea.read:       {what: asked,   in: idea,           by: hand}
+  one.picked:      {what: picked,  in: whiteboard,     by: hand, count: one}
+  none.picked:     {what: picked,  in: whiteboard,     by: hand, count: none}
+
+# Three panels the table never had, and the events that can happen in them: taken into the description
+# only by the tests that say so. Properties says more about the whiteboard's current thing, at the left;
+# one works in the Console (a bar at the bottom) and in the Diff (at the bottom, there or not).
+apart:
+  components:
+    properties: {role: note, shows: [hidden, open], at: left, details: [whiteboard]}
+    console: {role: region, holds_work: true, shows: [strip, open], starts: strip, at: bottom, lets_go: when the work moves on}
+    diff: {role: region, holds_work: true, shows: [hidden, open], at: bottom, lets_go: when the work moves on}
+  events:
+    console.asked:     {what: asked,   in: console, by: hand}
+    console.used:      {what: press,   in: console, by: hand}
+    console.closed:    {what: closed,  in: console, by: hand}
+    diff.asked:        {what: asked,   in: diff,    by: hand}
+    diff.used:         {what: press,   in: diff,    by: hand}
+    diff.closed:       {what: closed,  in: diff,    by: hand}
+    diff.x.pressed:    {what: press,   in: diff,    by: hand, control: close}
+    agent.shows.diff:  {what: arrived, in: diff,    by: agent}
+    agent.closes.plan: {what: closed,  in: plan,    by: agent}
+    script.closes.plan: {what: closed, in: plan,    by: script}
