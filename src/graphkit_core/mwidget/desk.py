@@ -76,6 +76,7 @@ COVERED = 0.3  # more of a surface than this under the front floating one: low (
 FONT_STEP, FONT_LEAST, FONT_MOST = 1.1, 0.4, 3.0
 TEXT_LEAST, TEXT_MOST = 0.5, 2.0  # the text of everything around the graph, all of it at once
 ZOOM_STEP, ZOOM_LEAST, ZOOM_MOST = 1.15, 0.2, 2.0
+WHEEL_PAN = 0.08  # of the desk: how far one notch of the wheel moves it
 HOME_VIEW = {"zoom": 1.0, "x": 0.0, "y": 0.0}
 # the verbs every surface takes: the desk's ops are the same for all (show and hide; dock, float,
 # shrink and grow; move; size and split; raise; attention)
@@ -100,6 +101,20 @@ SETS: dict[str, tuple[tuple[str, str], ...]] = {
     "home": (("section", W.AT),),
     "attention": (("surface", W.ATTENDING),),
 }
+
+
+class Turning:
+    """The wheel in whole notches: a touchpad sends a turn in small parts, and one that changes
+    direction starts over."""
+
+    def __init__(self) -> None:
+        self._left = 0.0
+
+    def steps(self, turn: float) -> int:
+        self._left = turn if turn * self._left < 0 else self._left + turn
+        steps = int(self._left / 120)
+        self._left -= steps * 120
+        return steps
 
 
 class LayoutError(ValueError):
@@ -465,6 +480,29 @@ class Desk:
         if item == self.subject:
             return "subject"
         return "related" if item in related else "faded"
+
+    # ---- what the wheel, the keys and a drag mean ------------------------------------------------
+    def wheel(self, turn: float, x: float, y: float) -> dict[str, Any]:
+        """Turned with the zoom's keys at a point of the window (shares of it): the desk's zoom."""
+        k = ZOOM_STEP if turn > 0 else 1 / ZOOM_STEP
+        return {"op": "zoom", "value": self.view["zoom"] * k, "at_x": x, "at_y": y}
+
+    def wheel_pans(self, dx: float, dy: float, sideways: bool = False) -> dict[str, Any]:
+        """Turned on the empty desk (in a wheel's own units, 120 a notch): the desk moves."""
+        if sideways:
+            dx, dy = dy, 0
+        k = WHEEL_PAN / 120 / self.view["zoom"]
+        return {"op": "pan", "x": self.view["x"] - dx * k, "y": self.view["y"] - dy * k}
+
+    def let_go_at(self, id: str, x: float, y: float) -> dict[str, Any]:
+        """A panel dragged to a place of the desk and let go: at 100% it stays on the screen,
+        zoomed it may be anywhere near the home area."""
+        if self.at_home():
+            w = min(self.rect(id).w, 1)
+            x, y = min(max(0.0, x), 1 - w * 0.3), min(max(0.0, y), 0.95)
+        else:
+            x, y = min(max(-3.0, x), 4.0), min(max(-3.0, y), 4.0)
+        return {"op": "move", "surface": id, "x": round(x, 4), "y": round(y, 4)}
 
     # ---- ops ------------------------------------------------------------------------------------
     def apply(self, op: dict[str, Any]) -> None:

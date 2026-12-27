@@ -377,6 +377,8 @@ source_modules = [
     "graphkit_core.mwidget.forms",
     "graphkit_core.mwidget.kinds",
     "graphkit_core.mwidget.asks",
+    "graphkit_core.mwidget.placing",
+    "graphkit_core.mwidget.telling",
 ]
 forbidden_modules = ["graphkit_core.mwidget.design", "graphkit_core.perspective.palette"]
 

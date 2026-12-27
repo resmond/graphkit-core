@@ -15,12 +15,13 @@ done in the graph and takes a step back by undoing it. A stage is left and enter
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 GRAPH, REVIEW, CODE = "graph", "review", "code"
 MOST = 8  # pieces of the line
 LONG = 48  # characters of a title
+LONGEST = (64, 48, 36, 28, 20, 14)  # characters of a title: the first that fits
 WORDS = {GRAPH: "Start", REVIEW: "Review", CODE: "Code"}
 
 
@@ -125,6 +126,16 @@ class Path:
         first = min(max(self.at - (most - 1) // 2, 1), len(pieces) - (most - 1))
         line = [pieces[0], *pieces[first : first + most - 1]]
         return line, [p for p in pieces if p not in line]
+
+    def fitted(
+        self, fits: Callable[[list[Crumb], list[Crumb]], bool]
+    ) -> tuple[list[Crumb], list[Crumb]]:
+        """The pieces with the longest titles that fit (``fits`` tries them), else the shortest."""
+        for long in LONGEST:
+            line, rest = self.crumbs(long=long)
+            if fits(line, rest):
+                break
+        return line, rest
 
     def describe(self) -> list[dict[str, object]]:
         """For an agent: the stages, and which one is in view."""

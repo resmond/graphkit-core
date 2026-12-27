@@ -7,13 +7,13 @@ is picked and what the person pressed, and draws ``Levels.open`` and the titles.
 - **Nothing picked: the level is open.** No level behind it can be opened meanwhile.
 - **Picking folds it** and opens the next one with nothing picked; with none left, the page has all
   the room. *When* a pick is done (a click, Enter, the focus gone, not an arrow key on its way
-  through the list) is the host's to notice: it calls ``done``.
+  through the list) is ``Picking``'s to say: a host tells it what the person's hand does.
 - **A title never hides what matters:** a filter that is on, how many are listed, the review state.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 
@@ -74,6 +74,89 @@ class Levels:
         if was is not None:
             self.done(was)
         return self.open != was
+
+
+class Picking:
+    """When a pick is done. While the person's hand is at a level the pick there is not: the mouse
+    is down, or an arrow key is on its way through the list. It is done at a click, at Enter, or
+    when the focus leaves the level. A pick by the program is done at once.
+
+    A level that just folded or opened moved its rows, so the second half of a double click there
+    is not meant for what stands under it now (``too_soon``). It asks no clock."""
+
+    WAIT, DONE = "wait", "done"
+
+    def __init__(self) -> None:
+        self.at = ""  # the level the person is picking at
+        self._turned = float("-inf")  # when a level last folded or opened
+
+    def reach(self, name: str) -> None:
+        """The person pressed on a row there, or a key that goes through them."""
+        self.at = name
+
+    def over(self) -> None:
+        self.at = ""
+
+    def left(self, pressed: bool, elsewhere: bool) -> str:
+        """The focus went somewhere: ``DONE`` with the level when it is ``elsewhere``, but what is
+        pressed there comes first (``WAIT``): nothing moves under a pressed mouse."""
+        if pressed:
+            return self.WAIT
+        return self.DONE if self.at and elsewhere else ""
+
+    def turned(self, now: float) -> None:
+        self._turned = now
+
+    def too_soon(self, now: float, double: float) -> bool:
+        """``double``: how long a double click may take."""
+        return now - self._turned < double
+
+
+def cut_front(name: str, room: float, width: Callable[[str], float]) -> str:
+    """As much of ``name`` as fits, its front left out for an ellipsis ("" where not even that
+    fits); ``width`` measures a text."""
+    if width(name) <= room:
+        return name
+    low, high = 0, len(name)  # how much of its end is kept
+    while low < high:
+        middle = (low + high + 1) // 2
+        if width("…" + name[len(name) - middle :]) <= room:
+            low = middle
+        else:
+            high = middle - 1
+    if low:
+        return "…" + name[len(name) - low :]
+    return "…" if width("…") <= room else ""
+
+
+def laid_out(
+    title: Title,
+    mark: str,
+    room: float,
+    plain: Callable[[str], float],
+    bold: Callable[[str], float],
+    gap: int = 10,
+    edge: int = 6,
+) -> list[tuple[str, int, int, bool]]:
+    """A title in ``room``: each piece with where it begins, its width, and whether it is bold (the
+    name). The name gives way; what it is and the facts are never cut."""
+    out: list[tuple[str, int, int, bool]] = []
+    x = edge
+
+    def put(text: str, width: Callable[[str], float], strong: bool = False) -> None:
+        nonlocal x
+        wide = round(width(text))
+        out.append((text, x, wide, strong))
+        x += wide + gap
+
+    put(mark, plain)
+    put(title.what, plain)
+    facts = sum(round(plain(f)) + gap for f in title.facts)
+    if name := cut_front(title.name, room - x - facts - edge, bold):
+        put(name, bold, True)
+    for fact in title.facts:
+        put(fact, plain)
+    return out
 
 
 def _of(count: int, one: str) -> str:

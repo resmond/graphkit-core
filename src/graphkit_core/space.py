@@ -347,9 +347,22 @@ class Attention:
 
     def __init__(self) -> None:
         self.focus = ""  # empty: the person's own arrangement stands
+        self._acts = 0
+        self._pressed = ("", 0)  # where the mouse went down, and the acts until then
+
+    def pressed(self, name: str) -> None:
+        """The mouse went down in a panel ("": in none)."""
+        self._pressed = (name, self._acts)
+
+    def clicked(self) -> str:
+        """The click is over, and has done its own work: the panel it was an act for. "" when it
+        led to another act meanwhile, such as opening a panel: that one counts."""
+        (name, acts), self._pressed = self._pressed, ("", 0)
+        return name if acts == self._acts else ""
 
     def act(self, name: str) -> bool:
         """A click in a panel, a panel opened, the pointer arriving; whether the focus moved."""
+        self._acts += 1
         moved, self.focus = name != self.focus, name
         return moved
 
