@@ -1,4 +1,9 @@
-"""An MWidget's spec: what it holds, read from a YAML file (the code layer)."""
+"""An MWidget's spec: what it holds, read from a YAML file (the code layer).
+
+Its block ``describes`` says what the engine that arranges components reads about it
+(``graphkit_core.components.describe``; D88). A spec without the block gets what today's code
+implies for its shape (``implied``), and a block says only where the component differs.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from graphkit_core import presence
+from graphkit_core.components import words as W
+from graphkit_core.components.describe import DescribeError, Description, read
 
 SHAPES = ("card", "bar", "menu")  # a menu: a window's menu bar, holding commands and menus only
 DIRECTIONS = ("row", "column")  # how a bar runs: along an edge (a row) or down one (a column)
@@ -19,8 +28,37 @@ KINDS = ("slider", "choice", "toggle", "action", "status", "part")
 HOLDS = {"card": KINDS, "bar": KINDS, "menu": ("action", "toggle")}
 
 
+# what wakes a panel (``presence``), in the description's words for what it opens on
+OPENS_ON = {
+    presence.POINTER: W.ON_POINTER,
+    presence.KEY: W.ON_KEY,
+    presence.CLICK: W.ON_PRESS,
+    presence.GUIDE: W.ON_SCRIPT,
+}
+
+
 class SpecError(ValueError):
     pass
+
+
+def implied(shape: str, place: str = "") -> Description:
+    """What today's code implies for a component of this shape, in a description's words. A
+    card stands over the window, rests as its label and opens as a tool does (``presence``:
+    used for a moment, beside the work); a bar and a menu bar are docked and open. Nothing
+    today says which verbs a component takes or which events it tells of."""
+    if shape == "card":
+        tool = presence.TYPES["tool"]
+        return Description(
+            role="region",
+            shows=(W.HIDDEN, W.STRIP, W.OPEN, W.FULL),  # no card, its label, open, its editor
+            starts=W.STRIP,
+            stands=(W.FLOATING,),
+            at=place,
+            opens_on=tuple(w for w in W.OPENS_ON if w in {OPENS_ON[x] for x in tool.wakes_by}),
+            goes_back_after=tool.recedes_after,
+        )
+    role = "menubar" if shape == "menu" else "toolbar"
+    return Description(role=role, shows=(W.OPEN,), starts=W.OPEN, stands=(W.DOCKED,), at=place)
 
 
 @dataclass(frozen=True)
@@ -86,6 +124,8 @@ class Spec:
     path: Path | None = field(default=None, compare=False)
     direction: str = "row"
     tears: bool = True  # an unfolding card's title pulled far enough tears it free (D68)
+    # what the engine that arranges components reads (D88); None: what its shape implies
+    describes: Description | None = None
 
     def __post_init__(self) -> None:
         if self.shape not in SHAPES:
@@ -109,6 +149,11 @@ class Spec:
     @property
     def keys(self) -> list[str]:
         return [i.key for i in self.items]
+
+    @property
+    def description(self) -> Description:
+        """What the engine reads about it: its ``describes`` block, else what its shape implies."""
+        return self.describes or implied(self.shape, self.place)
 
     def item(self, key: str) -> Item:
         for i in self.items:
@@ -174,7 +219,8 @@ def _item(raw: dict[str, Any], where: str) -> Item:
 
 
 def load_spec(path: str | Path) -> Spec:
-    """Read one spec (YAML: id, title, shape, place, direction, items, summary, tears)."""
+    """Read one spec (YAML: id, title, shape, place, direction, items, summary, tears,
+    describes)."""
     path = Path(path)
     try:
         raw = yaml.safe_load(path.read_text())
@@ -183,17 +229,25 @@ def load_spec(path: str | Path) -> Spec:
     if not isinstance(raw, dict) or "id" not in raw:
         raise SpecError(f"{path}: a spec needs an id")
     items = tuple(_item(r, str(path)) for r in raw.get("items") or ())
+    shape, place = str(raw.get("shape", "card")), str(raw.get("place", ""))
+    describes = None
+    if "describes" in raw:
+        try:
+            describes = read(raw["describes"], implied(shape, place) if shape in SHAPES else None)
+        except DescribeError as exc:
+            raise SpecError(f"{path}: describes: {exc}") from None
     try:
         return Spec(
             id=str(raw["id"]),
             title=str(raw.get("title", raw["id"])),
-            shape=str(raw.get("shape", "card")),
-            place=str(raw.get("place", "")),
+            shape=shape,
+            place=place,
             items=items,
             summary=tuple(str(k) for k in raw.get("summary") or ()),
             path=path,
             direction=str(raw.get("direction", "row")),
             tears=bool(raw.get("tears", True)),
+            describes=describes,
         )
     except SpecError as exc:
         raise SpecError(f"{path}: {exc}") from None
