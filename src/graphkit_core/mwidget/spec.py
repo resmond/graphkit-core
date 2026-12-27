@@ -8,7 +8,7 @@ name the kind it differs from (``as: asked card``; ``mwidget.kinds``) in place o
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -104,6 +104,9 @@ class Spec:
     tears: bool = True  # an unfolding card's title pulled far enough tears it free (D68)
     # what the engine that arranges components reads (D88); None: what its shape implies
     describes: Description | None = None
+    # for a panel: what its host is given at registering that a description has no word for
+    # (``Desk.register``'s options, and the host's own)
+    register: Mapping[str, Any] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         if self.shape not in SHAPES:
@@ -209,7 +212,7 @@ def _describes(raw: Any, shape: str, place: str) -> Description:
 
 def load_spec(path: str | Path) -> Spec:
     """Read one spec (YAML: id, title, shape, place, direction, items, summary, tears,
-    describes)."""
+    describes, register)."""
     path = Path(path)
     try:
         raw = yaml.safe_load(path.read_text())
@@ -225,6 +228,9 @@ def load_spec(path: str | Path) -> Spec:
             describes = _describes(raw["describes"], shape, place)
         except DescribeError as exc:
             raise SpecError(f"{path}: describes: {exc}") from None
+    register = raw.get("register") or {}
+    if not isinstance(register, dict):
+        raise SpecError(f"{path}: register: a block of options, each with its value")
     try:
         return Spec(
             id=str(raw["id"]),
@@ -237,6 +243,7 @@ def load_spec(path: str | Path) -> Spec:
             direction=str(raw.get("direction", "row")),
             tears=bool(raw.get("tears", True)),
             describes=describes,
+            register={str(k): v for k, v in register.items()},
         )
     except SpecError as exc:
         raise SpecError(f"{path}: {exc}") from None

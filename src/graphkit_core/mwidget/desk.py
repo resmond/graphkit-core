@@ -53,6 +53,7 @@ from graphkit_core.components.engine import Said, Verb
 from graphkit_core.components.levels import DESK, FOLD, level_of
 from graphkit_core.components.values import left_by, refusal
 from graphkit_core.mwidget.forms import least_lines
+from graphkit_core.mwidget.kinds import PANEL_TAKES, described
 from graphkit_core.mwidget.layout import Layout
 from graphkit_core.mwidget.spec import Spec
 
@@ -78,9 +79,9 @@ TEXT_LEAST, TEXT_MOST = 0.5, 2.0  # the text of everything around the graph, all
 ZOOM_STEP, ZOOM_LEAST, ZOOM_MOST = 1.15, 0.2, 2.0
 WHEEL_PAN = 0.08  # of the desk: how far one notch of the wheel moves it
 HOME_VIEW = {"zoom": 1.0, "x": 0.0, "y": 0.0}
-# the verbs every surface takes: the desk's ops are the same for all (show and hide; dock, float,
-# shrink and grow; move; size and split; raise; attention)
-TAKES = (W.SHOW, W.ATTEND, W.RAISE, W.PLACE, W.STAND, W.SIZE_TO)
+TAKES = PANEL_TAKES  # the verbs every surface takes (``kinds``: a panel)
+# what a spec's ``register`` block may give a surface, beside what a host reads there itself
+REGISTER = ("family", "float_at", "shrink", "anchor")
 # which terms an op sets, on the thing its argument names: who set them last is kept (``set_by``)
 _SHOWN = (("surface", W.STANDING), ("surface", W.SHOWING))
 SETS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -186,6 +187,7 @@ class Surface:
     attention: str = "auto"  # the person's layer: auto, or low / medium / high
     shown: bool = True
     standard_shown: bool = True
+    standard_placement: str = "docked"  # how it stands as registered: docked or floating
 
     def sections(self) -> list[str]:
         return [s for col in self.columns for s in col]
@@ -224,17 +226,22 @@ class Desk:
         float_at: tuple[str, float, float] | None = None,
         context: str = "",
         family: str = "",
+        placement: str = "docked",
     ) -> Surface:
         """A surface and its sections: ``columns`` are lists of (section id, title) or (id,
-        title, weight); without them the surface holds one section of its own id."""
+        title, weight); without them the surface holds one section of its own id.
+        ``placement``: how it stands until the person changes that, docked or floating."""
         if area not in AREAS:
             raise LayoutError(f"area is one of {', '.join(AREAS)}")
+        if placement not in PLACEMENTS[:2]:
+            raise LayoutError(f"placement is one of {', '.join(PLACEMENTS[:2])}")
         columns = columns or [[(id, title)]]
         cols = [[x[0] for x in col] for col in columns]
         s = Surface(id, title, area, columns=[list(c) for c in cols],
                     standard=[list(c) for c in cols],
                     home_area=area, shrink=tuple(shrink), anchor=anchor, float_at=float_at,
-                    family=family, shown=shown, standard_shown=shown)  # fmt: skip
+                    family=family, shown=shown, standard_shown=shown,
+                    placement=placement, standard_placement=placement)  # fmt: skip
         self.surfaces.append(s)
         self.order.append(id)
         self.stand.append(id)
@@ -247,15 +254,23 @@ class Desk:
 
     def register_spec(self, spec: Spec, columns: list[list[tuple]] | None = None, **register):
         """A surface from an MWidget spec: a panel is a card that stands on the desk. What its
-        ``describes`` block says of where it stands (a side of the desk) and of the level it
-        starts at decides its area and whether it is shown, unless ``register`` (the options of
-        ``register``) says so. A spec without the block is described by what registering implies."""
+        ``describes`` block says of where it stands (a side of the desk), of the level it starts
+        at and of how it stands (the first way named) decides its area, whether it is shown and
+        whether it floats, and its ``register`` block gives the options a description has no
+        word for (``REGISTER``), unless ``register`` (the options of ``register``) says so. A
+        spec without the block is described by what registering implies."""
         d = spec.describes
+        for word in REGISTER:
+            if word in spec.register:
+                value = spec.register[word]
+                register.setdefault(word, tuple(value) if isinstance(value, list) else value)
         if d is not None:
             if d.at in AREAS:
                 register.setdefault("area", d.at)
             if d.starts:
                 register.setdefault("shown", W.above(d.starts, W.AWAY))
+            if d.stands[:1] == (W.FLOATING,):
+                register.setdefault("placement", "floating")
         s = self.register(spec.id, spec.title, columns, **register)
         if d is not None:
             self.specs[spec.id] = spec
@@ -737,7 +752,7 @@ class Desk:
                 self.op_home(sid)
             self.sections[sid].fold = "open"
         for s in self.surfaces:
-            s.placement, s.rect = "docked", None
+            s.placement, s.rect = s.standard_placement, None
             s.area, s.weight = s.home_area or s.area, 1.0
             s.columns = [list(c) for c in s.standard]
             s.shown = s.standard_shown
@@ -1004,19 +1019,24 @@ def _implied(s: Surface) -> Description:
     """What registering a surface implies, in a description's words: it is shown or not and can
     be shrunk; it docks at its side and floats; it takes the desk's ops. A surface torn out of
     another only floats. Nothing today says whether one works in it, or which events it tells of."""
-    return Description(
-        role="region",
-        shows=(W.HIDDEN, W.SMALL, W.OPEN),
+    if s.made:
+        stands: tuple[str, ...] = (W.FLOATING,)
+    elif s.standard_placement == "floating":
+        stands = (W.FLOATING, W.DOCKED)
+    else:
+        stands = (W.DOCKED, W.FLOATING)
+    return described(
+        "panel",
         starts=W.OPEN if s.standard_shown else W.HIDDEN,
-        stands=(W.FLOATING,) if s.made else (W.DOCKED, W.FLOATING),
+        stands=stands,
         at=s.home_area or s.area,
         least=(0, least_lines(s.id) or 0),
-        takes=TAKES,
     )
 
 
 _SHAPE = (
     "title", "home_area", "standard", "shrink", "anchor", "float_at", "family", "standard_shown",
+    "standard_placement",
 )  # fmt: skip
 OPS = sorted(n[3:] for n in dir(Desk) if n.startswith("op_"))
 

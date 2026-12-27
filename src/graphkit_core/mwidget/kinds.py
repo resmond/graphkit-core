@@ -28,6 +28,9 @@ OPENS_ON = {
     presence.GUIDE: W.ON_SCRIPT,
 }
 _TOOL = presence.TYPES["tool"]  # a card is used for a moment, beside the work
+# the verbs every panel takes: the desk's ops are the same for all (show and hide; dock, float,
+# shrink and grow; move; size and split; raise; attention)
+PANEL_TAKES = (W.SHOW, W.ATTEND, W.RAISE, W.PLACE, W.STAND, W.SIZE_TO)
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,17 @@ COMPONENT_KINDS: dict[str, Kind] = {
             {"role": "toolbar", "starts": W.OPEN, "stands": (W.DOCKED,)},
         ),
         Kind("menu", "a window's menu bar", {"role": "menubar"}, of="bar"),
+        # ---- a panel: a component that stands on the desk (``mwidget.desk``)
+        Kind(
+            "panel",
+            "on the desk, docked at its side or floating over it; it stays as it is until closed",
+            {
+                "shows": (W.HIDDEN, W.SMALL, W.OPEN),  # not shown, shrunk, shown
+                "starts": W.OPEN,
+                "stands": (W.DOCKED, W.FLOATING),  # the way it stands at the start comes first
+                "takes": PANEL_TAKES,
+            },
+        ),
         # ---- cards
         Kind(
             "asked card",

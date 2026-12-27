@@ -14,7 +14,7 @@ In a file it is the block ``describes`` of an MWidget spec (``mwidget.spec``)::
       wants_room: false
       shows: [strip, open]          # lowest first
       starts: strip
-      stands: [docked, floating]
+      stands: [docked, floating]    # the way it stands at the start comes first
       at: right
       size: {least: [18, 3], wished: [32, 12]}   # characters wide by lines high
       bands: {amount: {none: 0, few: 4, many: 12}}

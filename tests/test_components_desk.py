@@ -242,3 +242,69 @@ def load(id: str, describes: dict):
     from graphkit_core.mwidget import Spec
 
     return Spec(id, id.capitalize(), describes=read(describes, Description()))
+
+
+# ---- a panel is a kind, and its spec says how it is registered (D90)
+LENSES = """\
+id: lenses
+title: Lenses
+describes:
+  as: panel
+  holds_work: true
+  shows: [hidden, strip, small, open]
+  starts: hidden
+  stands: [floating, docked]
+  at: right
+  size: {least: [46, 22]}
+register:
+  family: review
+  float_at: [top-left, 0.4, 0.88]
+  most_share: 0.4
+"""
+
+
+def test_a_panel_stays_open_and_takes_the_desks_ops(tmp_path):
+    f = tmp_path / "lenses.yaml"
+    f.write_text(LENSES)
+    spec = load_spec(f)
+    got = spec.description
+    assert got.goes_back_after is None and got.opens_on == ()  # not a card's: it stays
+    assert got.takes == TAKES and got.at == "right" and got.least == (46, 22)
+    assert spec.register == {
+        "family": "review",
+        "float_at": ["top-left", 0.4, 0.88],
+        "most_share": 0.4,
+    }
+    f.write_text("id: x\nregister: [a]\n")
+    with pytest.raises(ValueError, match="register: a block of options"):
+        load_spec(f)
+
+
+def test_a_spec_says_how_its_panel_is_registered(tmp_path):
+    f = tmp_path / "lenses.yaml"
+    f.write_text(LENSES)
+    d = Desk()
+    d.register("graph", "Graph")
+    s = d.register_spec(load_spec(f))
+    assert (s.area, s.shown, s.placement) == ("right", False, "floating")  # the first way named
+    assert (s.family, s.float_at) == ("review", ("top-left", 0.4, 0.88))  # the host's own: not here
+    d.apply({"op": "show", "surface": "lenses"})
+    assert d.surface("lenses").placement == "floating" and d.rect("lenses").w == pytest.approx(0.4)
+    d.apply({"op": "dock", "surface": "lenses"})
+    d.apply({"op": "standard"})  # as registered: floating, and not shown
+    assert (d.surface("lenses").placement, d.surface("lenses").shown) == ("floating", False)
+    kept = d.to_json()
+    again = Desk()
+    again.register("graph", "Graph")
+    again.register_spec(load_spec(f), float_at=("top-right", 0.3, 0.5))  # what register says wins
+    assert again.restore(kept) and again.surface("lenses").float_at == ("top-right", 0.3, 0.5)
+    with pytest.raises(LayoutError, match="placement is one of docked, floating"):
+        Desk().register("a", "A", placement="shrunk")
+
+
+def test_a_registered_surface_is_described_as_a_panel():
+    d = desk()
+    d.register("notes", "Notes", area="right", placement="floating")
+    assert d.described("notes").stands == (W.FLOATING, W.DOCKED)
+    assert d.described("graph").stands == (W.DOCKED, W.FLOATING)
+    assert d.described("graph").goes_back_after is None
