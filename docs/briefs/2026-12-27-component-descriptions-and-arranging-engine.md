@@ -2,7 +2,8 @@
 id: brief-2026-12-27-component-descriptions-and-arranging-engine
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: graphkit-core@ce4714e
 read_first:
   - CLAUDE.md
   - ~/src/drafts/requirements-shaping-tools/next-step/term-sheet-3.md
