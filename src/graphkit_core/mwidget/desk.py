@@ -26,16 +26,29 @@ motion; ``Desk.emphasis`` gives an item's emphasis. ``design`` (the presentation
 words and the theme into colours, sizes and style sheets. Nothing in this module imports
 ``design`` (an import contract), and no colour is spelt here (a test).
 
+**One kind (D88).** A panel is described as a card is: every surface has an MWidget spec whose
+description (``components.describe``) the engine that arranges components reads. A surface is
+registered from a spec (``register_spec``), or its spec is built from what ``register`` is given
+(``Desk.specs``, ``Desk.described``, ``Desk.components``). ``Desk.level`` says how much of a
+surface shows in the one set of words (``components.levels``). An op may say who it is ``by``
+(hand, agent, script, rule; the hand unless said); the desk keeps who set what last
+(``Desk.set_by``), in memory only: neither the kept layout nor an op without it changes.
+
 Words (provisional): placement, tone, desk view, surface, section. Promoted from the whiteboard
 draft (2026-12-18).
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+from graphkit_core.components import words as W
+from graphkit_core.components.describe import Description
+from graphkit_core.components.levels import DESK, FOLD, level_of
+from graphkit_core.mwidget.forms import least_lines
 from graphkit_core.mwidget.layout import Layout
+from graphkit_core.mwidget.spec import Spec
 
 PLACEMENTS = ("docked", "floating", "shrunk")
 FOLDS = ("open", "folded")
@@ -58,6 +71,29 @@ FONT_STEP, FONT_LEAST, FONT_MOST = 1.1, 0.4, 3.0
 TEXT_LEAST, TEXT_MOST = 0.5, 2.0  # the text of everything around the graph, all of it at once
 ZOOM_STEP, ZOOM_LEAST, ZOOM_MOST = 1.15, 0.2, 2.0
 HOME_VIEW = {"zoom": 1.0, "x": 0.0, "y": 0.0}
+# the verbs every surface takes: the desk's ops are the same for all (show and hide; dock, float,
+# shrink and grow; move; size and split; raise; attention)
+TAKES = (W.SHOW, W.ATTEND, W.RAISE, W.PLACE, W.STAND, W.SIZE_TO)
+# which terms an op sets, on the thing its argument names: who set them last is kept (``set_by``)
+_SHOWN = (("surface", W.STANDING), ("surface", W.SHOWING))
+SETS: dict[str, tuple[tuple[str, str], ...]] = {
+    "show": (("surface", W.SHOWING),),
+    "hide": (("surface", W.SHOWING),),
+    "dock": (("surface", W.AT), *_SHOWN),
+    "float": _SHOWN,
+    "grow": _SHOWN,
+    "shrink": _SHOWN,
+    "move": (("surface", W.AT),),
+    "size": (("surface", W.SIZE),),
+    "split": (("surface", W.SIZE), ("after", W.SIZE)),
+    "area": (("area", W.SIZE),),
+    "fold": (("section", W.SHOWING),),
+    "unfold": (("section", W.SHOWING),),
+    "tear": (("section", W.AT),),
+    "put": (("section", W.AT),),
+    "home": (("section", W.AT),),
+    "attention": (("surface", W.ATTENDING),),
+}
 
 
 class LayoutError(ValueError):
@@ -132,6 +168,8 @@ class Desk:
     text: float = 1.0  # the size of all text around the graph; a surface's own font is on top
     view: dict[str, float] = field(default_factory=lambda: dict(HOME_VIEW))
     subject: str = ""  # the item every panel marks; "" for none
+    specs: dict[str, Spec] = field(default_factory=dict)  # each registered surface's spec (D88)
+    by: dict[tuple[str, str], str] = field(default_factory=dict)  # (thing, term): who set it last
 
     # ---- registering (not ops: the window's own shape) ----------------------------------------
     def register(
@@ -165,6 +203,23 @@ class Desk:
             for x in col:
                 w = x[2] if len(x) > 2 else 1
                 self.sections[x[0]] = Section(x[0], x[1], id, context=context, weight=w)
+        self.specs[id] = Spec(id, title, place=area, describes=_implied(s))
+        return s
+
+    def register_spec(self, spec: Spec, columns: list[list[tuple]] | None = None, **register):
+        """A surface from an MWidget spec: a panel is a card that stands on the desk. What its
+        ``describes`` block says of where it stands (a side of the desk) and of the level it
+        starts at decides its area and whether it is shown, unless ``register`` (the options of
+        ``register``) says so. A spec without the block is described by what registering implies."""
+        d = spec.describes
+        if d is not None:
+            if d.at in AREAS:
+                register.setdefault("area", d.at)
+            if d.starts:
+                register.setdefault("shown", W.above(d.starts, W.AWAY))
+        s = self.register(spec.id, spec.title, columns, **register)
+        if d is not None:
+            self.specs[spec.id] = spec
         return s
 
     # ---- reading --------------------------------------------------------------------------------
@@ -300,6 +355,43 @@ class Desk:
     def visible(self) -> list[str]:
         return [s.id for s in self.surfaces if s.shown]
 
+    # ---- one kind: what the engine that arranges components reads (D88) -------------------------
+    def described(self, id: str) -> Description:
+        """A surface's description (its spec's; for one torn out, what that implies) holding the
+        sections it has now, or a section's: it folds to its title."""
+        for s in self.surfaces:
+            if s.id == id:
+                spec = self.specs.get(id)
+                d = spec.description if spec is not None else _implied(s)
+                return replace(d, owns=tuple(x for x in s.sections() if x != id))
+        if id in self.sections:
+            fold = self.sections[id].fold
+            return Description(
+                role="group", shows=(W.STRIP, W.OPEN), starts=level_of(FOLD, fold).level
+            )
+        raise LayoutError(f"no surface or section {id!r}")
+
+    def components(self) -> dict[str, Description]:
+        """Every surface and every section that is not its surface's only one, each with its
+        description: what an engine is given (``components.engine.Engine``)."""
+        ids = [s.id for s in self.surfaces]
+        ids += [x for s in self.surfaces for x in s.sections() if x not in ids]
+        return {i: self.described(i) for i in ids}
+
+    def level(self, id: str, held: bool = False) -> str:
+        """How much of a surface or a section shows, in the one set of words. ``held``: the host
+        keeps the shown surface out of sight for now."""
+        if id in self.sections and id not in (s.id for s in self.surfaces):
+            return level_of(FOLD, self.sections[id].fold).level
+        s = self.surface(id)
+        word = "hidden" if not s.shown else "held" if held else s.placement
+        return level_of(DESK, word if word in ("hidden", "held", "shrunk") else "shown").level
+
+    def set_by(self, thing: str, term: str) -> str:
+        """Who set a term of a surface, a section or an area last by an op: hand, agent, script
+        or rule; "": no op has since the start (it is as registered, or as kept from before)."""
+        return self.by.get((thing, term), "")
+
     # ---- attention: person > guide > rule -------------------------------------------------------
     def covered(self, id: str) -> float:
         """How much of the surface (share of its area) the front-most floating one covers."""
@@ -352,16 +444,24 @@ class Desk:
 
     # ---- ops ------------------------------------------------------------------------------------
     def apply(self, op: dict[str, Any]) -> None:
-        """One change, by name: ``{"op": "shrink", "surface": "lenses"}``; logged."""
+        """One change, by name: ``{"op": "shrink", "surface": "lenses"}``; logged. ``by`` says
+        who it is by (``{"op": ..., "by": "agent"}``): the hand unless said."""
         name = op.get("op")
         fn = getattr(self, f"op_{name}", None)
         if not isinstance(name, str) or fn is None:
             raise LayoutError(f"no op {name!r} (ops: {', '.join(OPS)})")
+        by = op.get("by", W.HAND)
+        if by not in W.SET_BY:
+            raise LayoutError(f"by is one of {', '.join(W.SET_BY)}")
         try:
-            fn(**{k: v for k, v in op.items() if k != "op"})
+            fn(**{k: v for k, v in op.items() if k not in ("op", "by")})
         except TypeError as exc:
             raise LayoutError(f"{name}: {exc}") from None
         self.log.append(dict(op))
+        if name == "standard":
+            self.by.clear()  # everything is as registered again
+        for arg, term in SETS.get(name, ()):
+            self.by[str(op[arg]), term] = by
 
     def replay(self, ops: list[dict[str, Any]]) -> None:
         for op in ops:
@@ -792,6 +892,21 @@ class Desk:
     def _to_back(self, s: Surface) -> None:
         self.surfaces.remove(s)
         self.surfaces.insert(0, s)
+
+
+def _implied(s: Surface) -> Description:
+    """What registering a surface implies, in a description's words: it is shown or not and can
+    be shrunk; it docks at its side and floats; it takes the desk's ops. A surface torn out of
+    another only floats. Nothing today says whether one works in it, or which events it tells of."""
+    return Description(
+        role="region",
+        shows=(W.HIDDEN, W.SMALL, W.OPEN),
+        starts=W.OPEN if s.standard_shown else W.HIDDEN,
+        stands=(W.FLOATING,) if s.made else (W.DOCKED, W.FLOATING),
+        at=s.home_area or s.area,
+        least=(0, least_lines(s.id) or 0),
+        takes=TAKES,
+    )
 
 
 _SHAPE = (

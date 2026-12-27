@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from graphkit_core.components.words import AGENT
 from graphkit_core.mwidget.desk import OPS, Desk, state
 from graphkit_core.tools import ToolSpec, grouped
 
@@ -19,9 +20,12 @@ def layout_tools(
     desk: Callable[[], Desk],
     apply: Callable[[dict[str, Any]], None],
     hovered: Callable[[], str] = lambda: "",
+    by: Callable[[], str] = lambda: AGENT,
 ) -> list[ToolSpec]:
     """``desk`` gives the window's desk; ``apply`` does one op in the window (so the window draws
-    it); ``hovered`` names the panel under the pointer (the attention rule spares it)."""
+    it); ``hovered`` names the panel under the pointer (the attention rule spares it). ``by``:
+    who the ops are by (D88): an agent, unless the host knows a script is calling. Whoever calls
+    cannot say otherwise: an op's own ``by`` is replaced."""
 
     def read() -> dict[str, Any]:
         return state(desk(), hovered())
@@ -29,7 +33,7 @@ def layout_tools(
     def op(ops: list[dict[str, Any]]) -> dict[str, Any]:
         done = 0
         for one in ops:
-            apply(dict(one))
+            apply({**one, "by": by()})
             done += 1
         return {"done": done, **state(desk(), hovered())}
 
