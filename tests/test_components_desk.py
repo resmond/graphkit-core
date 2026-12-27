@@ -119,11 +119,11 @@ def test_an_op_is_the_hands_unless_it_says_who_it_is_by():
     assert d.set_by("lenses", W.SHOWING) == ""  # as registered
     d.apply({"op": "show", "surface": "lenses"})
     assert d.set_by("lenses", W.SHOWING) == W.HAND
-    d.apply({"op": "hide", "surface": "lenses", "by": "script"})
-    assert d.set_by("lenses", W.SHOWING) == W.SCRIPT and not d.surface("lenses").shown
+    d.apply({"op": "show", "surface": "graph", "by": "script"})
+    assert d.set_by("graph", W.SHOWING) == W.SCRIPT
     assert d.log[-2:] == [
         {"op": "show", "surface": "lenses"},
-        {"op": "hide", "surface": "lenses", "by": "script"},
+        {"op": "show", "surface": "graph", "by": "script"},
     ]
     with pytest.raises(LayoutError, match="by is one of rule, script, agent, hand"):
         d.apply({"op": "show", "surface": "lenses", "by": "guide"})

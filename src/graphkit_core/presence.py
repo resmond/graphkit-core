@@ -108,6 +108,17 @@ class Presence:
         self.shown, self._open, self._left = True, True, None
         return self.state
 
+    def ask(self, opened: bool, kept: bool | None = None) -> str:
+        """Open, or at rest, because it was asked for through the door (``components.door``).
+        ``kept``: whether it stays so by its pin; None: the pin is left as it is."""
+        if kept is not None:
+            self.pinned = kept
+        if not opened:
+            self._presented = False
+            return self.rest()
+        self.shown, self._open, self._left = True, True, None
+        return self.state
+
     def rest(self) -> str:
         """The person sends it away (Escape)."""
         self._open, self._left, self._away = False, None, True

@@ -33,6 +33,8 @@ registered from a spec (``register_spec``), or its spec is built from what ``reg
 surface shows in the one set of words (``components.levels``). An op may say who it is ``by``
 (hand, agent, script, rule; the hand unless said); the desk keeps who set what last
 (``Desk.set_by``), in memory only: neither the kept layout nor an op without it changes.
+**What the person set stands** (D89): an op by a script or an agent that would change it raises
+``Refused``, and nothing moves. It holds until the person changes it or asks for the default.
 
 Words (provisional): placement, tone, desk view, surface, section. Promoted from the whiteboard
 draft (2026-12-18).
@@ -40,12 +42,16 @@ draft (2026-12-18).
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from graphkit_core.components import words as W
 from graphkit_core.components.describe import Description
+from graphkit_core.components.door import told
+from graphkit_core.components.engine import Said, Verb
 from graphkit_core.components.levels import DESK, FOLD, level_of
+from graphkit_core.components.values import left_by, refusal
 from graphkit_core.mwidget.forms import least_lines
 from graphkit_core.mwidget.layout import Layout
 from graphkit_core.mwidget.spec import Spec
@@ -98,6 +104,24 @@ SETS: dict[str, tuple[tuple[str, str], ...]] = {
 
 class LayoutError(ValueError):
     """An op that cannot be done (an unknown surface, a value out of range)."""
+
+
+class Refused(LayoutError):
+    """A change that was not made because of who set what stands (``said``, ``op``). The same op
+    by the person's hand is let through: that is what allowing it is."""
+
+    def __init__(self, said: Said, op: dict[str, Any], title: str = "") -> None:
+        super().__init__(told(said, title))
+        self.said, self.op, self.title = said, dict(op), title or said.target
+
+    @property
+    def by(self) -> str:
+        return self.op.get("by", W.HAND)
+
+    @property
+    def allowed(self) -> dict[str, Any]:
+        """The op that makes the change after all: the person's own."""
+        return {**self.op, "by": W.HAND}
 
 
 @dataclass
@@ -453,8 +477,17 @@ class Desk:
         by = op.get("by", W.HAND)
         if by not in W.SET_BY:
             raise LayoutError(f"by is one of {', '.join(W.SET_BY)}")
+        given = {k: v for k, v in op.items() if k not in ("op", "by")}
+        said = self._refusal(name, op, by)
         try:
-            fn(**{k: v for k, v in op.items() if k not in ("op", "by")})
+            if said is not None:  # tried on a copy: saying again what is so is let through
+                tried = deepcopy(self)
+                getattr(tried, f"op_{name}")(**given)
+                if tried._stood() != self._stood():
+                    raise Refused(said, op, self.called(said.target))
+                self.log.append(dict(op))
+                return
+            fn(**given)
         except TypeError as exc:
             raise LayoutError(f"{name}: {exc}") from None
         self.log.append(dict(op))
@@ -462,6 +495,40 @@ class Desk:
             self.by.clear()  # everything is as registered again
         for arg, term in SETS.get(name, ()):
             self.by[str(op[arg]), term] = by
+        if name == "attention" and op["level"] == "auto":  # the default asked for: nobody's
+            self.by.pop((str(op["surface"]), W.ATTENDING), None)
+
+    def _refusal(self, name: str, op: dict[str, Any], by: str) -> Said | None:
+        """What is said if ``by`` may not make this change: who set one of the things it sets."""
+        if by == W.HAND:
+            return None
+        if name == "standard":  # everything back as registered
+            things = [*self.by, *((s.id, W.ATTENDING) for s in self.surfaces)]
+        else:
+            things = [(str(op[arg]), t) for arg, t in SETS.get(name, ()) if arg in op]
+        for thing, term in things:
+            holder = self.by.get((thing, term), "")
+            if not holder and term == W.ATTENDING and self._chosen(thing):
+                holder = W.HAND  # a choice kept from an earlier run is the person's
+            if holder and (why := refusal(left_by("", holder, W.ASKED_AGAIN), by)):
+                return Said(W.REFUSED, thing, why, Verb(name, thing))
+        return None
+
+    def _chosen(self, id: str) -> bool:
+        return any(s.id == id and s.attention in ATTENTION for s in self.surfaces)
+
+    def _stood(self) -> dict[str, Any]:
+        """All an op can change, but not who set it."""
+        return {k: v for k, v in vars(self).items() if k not in ("by", "log")}
+
+    def called(self, thing: str) -> str:
+        """What the person calls a surface, a section or an area."""
+        for s in self.surfaces:
+            if s.id == thing:
+                return s.title or thing
+        if thing in self.sections:
+            return self.sections[thing].title or thing
+        return f"the {thing} side" if thing in AREAS else thing
 
     def replay(self, ops: list[dict[str, Any]]) -> None:
         for op in ops:
@@ -794,6 +861,7 @@ class Desk:
         except (KeyError, TypeError, ValueError):
             return False
         self.surfaces = surfaces
+        self.by.clear()  # who set what is not kept
         stand = [k for k in data.get("stand") or [] if k in own]
         self.stand = list(dict.fromkeys(stand + self.order))
         for k, f in (data.get("folds") or {}).items():

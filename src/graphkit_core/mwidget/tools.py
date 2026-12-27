@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from graphkit_core.components.words import AGENT
-from graphkit_core.mwidget.desk import OPS, Desk, state
+from graphkit_core.mwidget.desk import OPS, Desk, Refused, state
 from graphkit_core.tools import ToolSpec, grouped
 
 GROUP = "layout"
@@ -31,11 +31,15 @@ def layout_tools(
         return state(desk(), hovered())
 
     def op(ops: list[dict[str, Any]]) -> dict[str, Any]:
-        done = 0
+        done, refused = 0, []
         for one in ops:
-            apply({**one, "by": by()})
-            done += 1
-        return {"done": done, **state(desk(), hovered())}
+            try:
+                apply({**one, "by": by()})
+                done += 1
+            except Refused as why:  # the person's own stands, and the rest is still done
+                refused.append({"op": one, "why": str(why)})
+        said = {"refused": refused} if refused else {}
+        return {"done": done, **said, **state(desk(), hovered())}
 
     return grouped(
         GROUP,
@@ -63,7 +67,9 @@ def layout_tools(
                 "value: 0.5}, {op: 'fit', surfaces: [...]}, {op: 'view'} (back to 100%), "
                 "{op: 'text', scale: 1.2} (all text around the graph), {op: 'font', surface, "
                 "scale} (one panel's), {op: 'standard'}. Ops: " + ", ".join(OPS) + ". "
-                "The person sees each change.",
+                "The person sees each change. What the person set themselves is not changed: such "
+                "an op is listed under 'refused', and the person is offered to allow it; do not "
+                "send it again.",
                 op,
                 {
                     "type": "object",

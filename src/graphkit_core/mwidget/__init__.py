@@ -37,7 +37,7 @@ from graphkit_core.mwidget.card import (
     kept_state,
     pinned_by,
 )
-from graphkit_core.mwidget.desk import OPS, Desk, LayoutError, Rect, Section, Surface
+from graphkit_core.mwidget.desk import OPS, Desk, LayoutError, Rect, Refused, Section, Surface
 from graphkit_core.mwidget.layout import Layout, arranged, effective, move_item
 from graphkit_core.mwidget.spec import (
     DIRECTIONS,
@@ -73,6 +73,7 @@ __all__ = [
     "Desk",
     "LayoutError",
     "Rect",
+    "Refused",
     "Section",
     "Surface",
     "DIRECTIONS",

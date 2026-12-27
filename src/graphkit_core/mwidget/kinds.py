@@ -58,6 +58,7 @@ COMPONENT_KINDS: dict[str, Kind] = {
                     w for w in W.OPENS_ON if w in {OPENS_ON[x] for x in _TOOL.wakes_by}
                 ),
                 "goes_back_after": _TOOL.recedes_after,
+                "takes": (W.SHOW,),
             },
         ),
         Kind(
@@ -76,13 +77,21 @@ COMPONENT_KINDS: dict[str, Kind] = {
         Kind(
             "talk card",
             "the talk panel: its label says what is on",
-            {"at": "bottom-right", "shows": (W.HIDDEN, W.STRIP, W.SMALL, W.OPEN, W.FULL)},
+            {
+                "at": "bottom-right",  # it is home there: it takes no other place
+                "shows": (W.HIDDEN, W.STRIP, W.SMALL, W.OPEN, W.FULL),
+                "takes": (W.SHOW, W.ZOOM_TO),
+            },
             of="asked card",
         ),
         Kind(
             "unfolding card",
             "a card whose open body has levels, pulled larger and smaller by its title (D68)",
-            {"shows": (W.HIDDEN, W.STRIP, W.SMALL, W.OPEN, W.FULL), "least": (22, 2)},
+            {
+                "shows": (W.HIDDEN, W.STRIP, W.SMALL, W.OPEN, W.FULL),
+                "least": (22, 2),
+                "takes": (W.SHOW, W.PLACE, W.ZOOM_TO),
+            },
             of="card",
         ),
         Kind(

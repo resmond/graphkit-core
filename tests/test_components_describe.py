@@ -70,7 +70,8 @@ def test_a_spec_without_the_block_gets_what_its_shape_implies(tmp_path):
     assert card.shows == (W.HIDDEN, W.STRIP, W.OPEN, W.FULL) and card.starts == W.STRIP
     assert card.stands == (W.FLOATING,) and card.at == "bottom-right"
     assert card.opens_on == ("pointer", "key", "script") and card.goes_back_after == 1.5
-    assert not card.holds_work and not card.takes and not card.tells  # nothing says so today
+    assert not card.holds_work and not card.tells  # nothing says so today
+    assert card.takes == (W.SHOW,)  # the one door (D89)
     bar, menu = implied("bar", "bottom"), implied("menu")
     assert (bar.role, bar.shows, bar.stands, bar.at) == (
         "toolbar",

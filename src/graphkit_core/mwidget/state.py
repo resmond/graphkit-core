@@ -112,9 +112,13 @@ class Defaults:
     def layout(self, mwidget: str) -> Layout:
         return self.layouts.get(mwidget, Layout())
 
-    def shown(self, mwidget: str, store: Store) -> Layout:
-        """The layout in effect: the person's own over these rules."""
-        return effective(self.layout(mwidget), store.state(mwidget).layout)
+    def shown(self, mwidget: str, store: Store, asked: Layout | None = None) -> Layout:
+        """The layout in effect: the person's own over these rules; ``asked``: what a script or
+        an agent asked for, between the two (``asks``)."""
+        under = self.layout(mwidget)
+        if asked is not None:
+            under = effective(under, asked)
+        return effective(under, store.state(mwidget).layout)
 
     def publish(self, mwidget: str, store: Store, allowed: Callable[[], tuple[bool, str]]) -> None:
         """Make the person's own layout the rule for everyone, and clear it from their layer.
