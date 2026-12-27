@@ -379,6 +379,22 @@ source_modules = [
 forbidden_modules = ["graphkit_core.mwidget.design", "graphkit_core.perspective.palette"]
 
 [[tool.importlinter.contracts]]
+name = "Components are arranged by what they declare: the engine and its operations know no desk, card, presence or room maker (D88)"
+type = "forbidden"
+source_modules = ["graphkit_core.components"]
+forbidden_modules = [
+    "graphkit_core.mwidget",
+    "graphkit_core.presence",
+    "graphkit_core.space",
+    "graphkit_core.fold",
+    "graphkit_core.stage",
+    "graphkit_core.live",
+    "graphkit_core.perspective",
+    "graphkit_core.tools",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
 name = "The Explorer reads git itself: it knows no source, no store and no transport"
 type = "forbidden"
 source_modules = ["graphkit_core.explorer"]

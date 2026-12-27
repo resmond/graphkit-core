@@ -130,6 +130,8 @@ VERBS = (
     "stop",
     "wait",
 )
+WORK = "work"  # no verb for a host: an operation gives it, and the engine moves the work there
+WAITING, REFUSED = SIGNS = ("waiting", "refused")  # what is said of a change that was not made
 SETS = {SHOW: SHOWING, ATTEND: ATTENDING, PLACE: AT, STAND: STANDING, SIZE_TO: SIZE, ZOOM_TO: ZOOM}
 
 # ---- events: what happened, in which component, by whom, through what
@@ -143,6 +145,7 @@ PRESS, RELEASE, KEY, WHEEL, DRAG, DROP, PASTE, SAID = ACTS = (
     "paste",
     "said",
 )
+WORK_ACTS = (PRESS, KEY, DRAG, DROP, PASTE)  # acts that are work in a component's content
 ASKED = "asked"  # the person, a script or an agent asks for a component
 ENTERS, LEAVES, RESTS = POINTER_EVENTS = ("enters", "leaves", "rests")
 OPENED, CLOSED, MOVED, RESIZED, GOT_FOCUS, LOST_FOCUS = COMPONENT_EVENTS = (
