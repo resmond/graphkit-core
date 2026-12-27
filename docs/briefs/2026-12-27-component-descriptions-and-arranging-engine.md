@@ -87,7 +87,9 @@ changes them: this brief adds, and moves nothing out from under qt-graphkit or t
    MWidget's layers are this in other words: say how each maps, and change neither file format.
 5. **The situation:** which component the person works in and how, who leads, and the focus window (that component and what
    says more about its current thing).
-6. **Events in one shape:** what happened, in which component, by whom, through what. The kinds are on the term sheet.
+6. **Events in one shape:** what happened, in which component, by whom, through what. The kinds are on the term sheet. A press on
+   a component's own controls (close, float, shrink) is told as that, not as work in it: the slice got this wrong once, and what
+   the person had asked for elsewhere let go when they closed a panel.
 7. **The engine and its first operations.** An operation says what it needs and what it gives, as `live/rules.py` already does
    for how nodes look. The first six are the slice's: the work moves, opens what is needed, keeps a way back, details follow,
    gives way, one at a time. No operation names a component. The engine answers an event with verbs for the host, with which
