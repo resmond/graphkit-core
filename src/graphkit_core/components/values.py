@@ -12,7 +12,8 @@ it or asks for the default), or let go (a pin).
   rule, no script, no agent, and no consequence of the person's own act elsewhere;
 - a script ranks as an agent does: either may change what a rule set, and neither what the
   person set;
-- what follows from the person's act is set by the rule, with no hold;
+- what follows from the person's act is set by the rule, with no hold; it may change what a script
+  or an agent set, as the person themselves may (the owner, 2026-12-27);
 - when the person has paused a script, an agent changes nothing;
 - a change that is refused is said (``refusal`` gives the reason), not dropped.
 """
@@ -65,16 +66,19 @@ def left_by(value: Any, who: str, until: str = "") -> Value:
     return Value(value, who)
 
 
-def refusal(was: Value | None, who: str, leads: str = W.PERSON) -> str:
+def refusal(was: Value | None, who: str, leads: str = W.PERSON, follows: str = "") -> str:
     """Why ``who`` may not change a value that stands as ``was``: who holds it (``hand``,
     ``agent`` or ``script``), or that the script is paused; "" when the change may be made.
-    ``leads``: who leads now (the situation)."""
+    ``leads``: who leads now (the situation). ``follows``: for a rule's change, whose act it
+    follows from: one that follows from the person's meets only what the person set."""
     if who == W.AGENT and leads == W.SCRIPT_PAUSED:
         return PAUSED
     if was is None:
         return ""
     if was.held:
         return "" if who == W.HAND else W.HAND
+    if who == W.RULE and follows == W.HAND:
+        return ""
     return "" if RANK[who] >= RANK[was.by] else was.by
 
 

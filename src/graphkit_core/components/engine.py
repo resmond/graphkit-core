@@ -11,8 +11,9 @@ How an answer comes about:
 2. every operation whose kinds of event include this one says what it asks for, all from the
    state as it was before the event;
 3. each thing asked is carried out in turn, by the order in ``values``: what the event itself
-   asked is set by whoever the event is by, what follows from it by the rule; a change that may
-   not be made is said, not dropped; saying again what is so is always let through;
+   asked is set by whoever the event is by, what follows from it by the rule (from the person's
+   own act, also over what a script or an agent set); a change that may not be made is said, not
+   dropped; saying again what is so is always let through;
 4. when the work moves, what the person had asked for elsewhere "until the work moves on" lets go.
 
 The engine draws nothing and asks no clock. A host carries the verbs out in its own words
@@ -175,7 +176,7 @@ class Engine:
                 said.append(Said(str(give.to), give.target))
             elif give.verb in W.SETS:
                 who = by if give.asked else W.RULE
-                done, why = self._set(give, who, start)
+                done, why = self._set(give, who, start, follows=by)
                 if done is not None:
                     verbs.append(replace(asked, to=done))
                 elif why:
@@ -191,13 +192,13 @@ class Engine:
             self.situation = replace(self.situation, work=to)
         return to
 
-    def _set(self, give: Give, who: str, start: bool) -> tuple[Any, str]:
+    def _set(self, give: Give, who: str, start: bool, follows: str) -> tuple[Any, str]:
         """Set the term the verb sets, if ``who`` may: what it stands at now (None: nothing was
         asked of the host), and why not if it was refused."""
         term, c = W.SETS[give.verb], self.components[give.target]
         to = c.nearest(give.to) if term == W.SHOWING else give.to
         was = self.values.get(give.target, term)
-        why = refusal(was, who, self.situation.leads)
+        why = refusal(was, who, self.situation.leads, follows)
         if why and (was is None or was.value != to):
             return None, why
         if term == W.SHOWING and len(c.shows) == 1 and not start:

@@ -55,6 +55,16 @@ def test_a_script_ranks_as_an_agent_does():
     assert refusal(Value(W.OPEN, W.AGENT), W.HAND) == ""
 
 
+def test_what_follows_from_the_persons_act_meets_only_what_the_person_set():
+    for one in (W.SCRIPT, W.AGENT):
+        assert refusal(Value(W.OPEN, one), W.RULE, follows=W.HAND) == ""
+        assert refusal(Value(W.OPEN, one), W.RULE, follows=W.AGENT) == one
+        assert refusal(Value(W.OPEN, one), W.RULE, follows=W.RULE) == one
+    held = Value(W.OPEN, W.HAND, W.ASKED_AGAIN)
+    assert refusal(held, W.RULE, follows=W.HAND) == W.HAND
+    assert refusal(held, W.AGENT, follows=W.HAND) == W.HAND
+
+
 def test_while_a_script_is_paused_an_agent_changes_nothing():
     assert refusal(Value(W.OPEN), W.AGENT, W.SCRIPT_PAUSED) == PAUSED
     assert refusal(None, W.AGENT, W.SCRIPT_PAUSED) == PAUSED

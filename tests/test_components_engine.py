@@ -255,6 +255,27 @@ def test_what_follows_from_the_persons_act_is_the_rules():
     assert pad.showing("diff") == Value(W.OPEN, W.AGENT)
 
 
+def test_what_follows_from_the_persons_act_may_put_away_what_an_agent_opened():
+    pad = Pad(apart=True)
+    pad.begin()
+    assert pad.tell("agent.shows.diff") == {"diff": "full"}
+    assert pad.showing("diff") == Value(W.OPEN, W.AGENT)
+    said = pad.tell("console.asked")  # the person asks for another at its place
+    assert said["console"] == "full" and said["diff"] == "out" and pad.said() == []
+    assert pad.showing("diff") == Value(W.HIDDEN, W.RULE)  # and it carries no hold
+
+
+def test_what_follows_from_an_agents_act_does_not():
+    two = {
+        k: Description(shows=(W.STRIP, W.OPEN), holds_work=True, at="bottom") for k in ("a", "b")
+    }
+    engine = Engine(two)
+    engine.tell(Event(W.ASKED, "a", by=W.SCRIPT))
+    answer = engine.tell(Event(W.ASKED, "b", by=W.AGENT))
+    assert answer.why()[-1] == "one_at_a_time: show a strip - refused, set by script"
+    assert engine.showing()["a"] == W.OPEN
+
+
 def test_a_refused_change_is_said_and_not_dropped():
     pad = Pad(apart=True)
     pad.begin()
