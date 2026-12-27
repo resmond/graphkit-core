@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Protocol
 
+from graphkit_core.components import words as W
 from graphkit_core.cues import CUES_SCHEMA, Cue, CueError, CueRun, read_cues
 from graphkit_core.heard import KEPT, Heard, sentence
 from graphkit_core.marks import AGENT, PERSON, Marks
@@ -130,7 +131,8 @@ class Display(Protocol):
     def target(self, name: str) -> Target | None: ...  # None: no such target now
     def move_to(self, name: str, arrived: Callable[[], None]) -> None: ...  # glide, light up
     def halt(self) -> None: ...  # stop a movement where it is; ``arrived`` is not called
-    def press(self, name: str) -> None: ...  # run the target's real action
+    # run the target's real action; ``by``: who presses (``components.words``: hand, script, agent)
+    def press(self, name: str, by: str = "hand") -> None: ...
     def reveal(self, name: str) -> bool: ...  # bring up what holds it (a hidden panel); True: wait
     def callout(  # at the pointer's target, or (at None) on its own; ``answer(kind, value)``
         self,
@@ -426,7 +428,8 @@ class Guide:
             t = self._pressable(target)  # it may have changed on the way
             if want and t.checked is not None and t.checked == (want == "on"):
                 return {"pressed": False, "already": want, "target": target}
-            self.display.press(target)
+            # a script's press is the script's, not an agent's (D90)
+            self.display.press(target, W.SCRIPT if self.scripted else W.AGENT)
             now = self.display.target(target)
             out: dict[str, Any] = {"pressed": True, "target": target}
             if now is not None and now.checked is not None:

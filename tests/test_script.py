@@ -59,8 +59,8 @@ text = "Thank you."
 class Window(FakeDisplay):
     """A display whose panel opens when it is pressed, and whose time passes when asked."""
 
-    def press(self, name):
-        super().press(name)
+    def press(self, name, by="hand"):
+        super().press(name, by)
         if name == "panel.lenses":
             self.all[name] = Target(name, "Lenses", safe=True, checked=True)
 
@@ -118,6 +118,7 @@ def test_presented_step_by_step(window, guide):
     assert guide.state == "offered" and not window.pressed
     window.answer("choice", "Start")
     assert window.pressed == ["panel.lenses"] and run.notes().title == "Open the lenses"
+    assert window.pressed_by == ["script"]  # a script's press is no agent's (D90)
     window.wait()
     assert window.said[-1][:3] == ("Here they are.", "lenses.show", (NEXT,))
     window.answer("choice", NEXT)  # in the main window
@@ -340,8 +341,8 @@ class Review:
         self.guide.review = lambda: self.at
         press = window.press
 
-        def pressed(name):
-            press(name)
+        def pressed(name, by="hand"):
+            press(name, by)
             if name == "review.list:Pump":
                 if self.at is None:
                     self.go("Introduction")

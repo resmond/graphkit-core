@@ -17,17 +17,34 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from graphkit_core.components import words as W
+
 LIMIT = 200  # steps kept; older ones drop off
 
-# Who made a step (``Step.by``): the person at the view, a model in the app's chat, or an agent
-# from outside the app (the editor link or the MCP bridge).
-PERSON, CHAT, AGENT = "", "chat", "agent"
+# Who made a step (``Step.by``): the person at the view, a model in the app's chat, an agent
+# from outside the app (the editor link or the MCP bridge), or a guide script the person runs.
+PERSON, CHAT, AGENT, SCRIPT = "", "chat", "agent", "script"
 BY_INITIATOR = {"user": PERSON, "agent": AGENT, "host-agent": AGENT}  # rpc.protocol's names
+# the same four in the words of a component's door (``components.words.SET_BY``), and back
+ASKS_AS = {PERSON: W.HAND, CHAT: W.AGENT, AGENT: W.AGENT, SCRIPT: W.SCRIPT}
+STEP_BY = {W.HAND: PERSON, W.AGENT: AGENT, W.SCRIPT: SCRIPT, W.RULE: PERSON}
 
 
 def by_initiator(initiator: str | None) -> str:
     """How the trail marks a step made by a link call from ``initiator`` (unknown: an agent)."""
     return BY_INITIATOR.get(initiator or "user", AGENT)
+
+
+def asks_as(by: str) -> str:
+    """Who the maker of a step is when it asks something of a component: the person's hand, an
+    agent (the chat's model too) or a script."""
+    return ASKS_AS[by]
+
+
+def step_by(asker: str) -> str:
+    """How the trail marks a step that follows from an ask at a component's door (a press a
+    script or an agent made): what a rule does there follows from the person's own act."""
+    return STEP_BY[asker]
 
 
 @dataclass(frozen=True)
@@ -37,7 +54,7 @@ class Step:
     selected: tuple[str, ...] = ()
     perspective: Mapping[str, Any] | None = None  # dict form after the step; None: no perspective
     at: str = ""  # ISO time, UTC
-    by: str = ""  # who made it: PERSON, CHAT or AGENT (D35)
+    by: str = ""  # who made it: PERSON, CHAT, AGENT or SCRIPT (D35, D90)
 
     def describe(self) -> dict[str, Any]:
         """A short form for people and models: what ran, on what, and what perspective held."""

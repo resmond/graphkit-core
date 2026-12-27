@@ -38,6 +38,7 @@ class FakeDisplay:
         self.pressed, self.markers, self.said, self.timers, self.watched = [], [], [], [], {}
         self.answer = None
         self.cleared = 0
+        self.pressed_by = []
 
     def targets(self, within="", limit=100):
         return [t for n, t in self.all.items() if n.startswith(within)][:limit]
@@ -53,8 +54,9 @@ class FakeDisplay:
     def halt(self):
         self.arrive = None
 
-    def press(self, name):
+    def press(self, name, by="hand"):
         self.pressed.append(name)
+        self.pressed_by.append(by)
 
     def callout(self, text, at, choices, reply, answer, question="", keep=()):
         self.said.append((text, at, tuple(choices), reply))
@@ -135,7 +137,7 @@ def test_a_target_is_the_persons_unless_it_is_registered_safe(guide, shown):
         "at": "lenses.accept"
     }
     assert result(guide.press("lenses.show"))[0]["pressed"]
-    assert shown.pressed == ["lenses.show"]
+    assert shown.pressed == ["lenses.show"] and shown.pressed_by == ["agent"]
 
 
 @pytest.mark.parametrize(
