@@ -276,6 +276,14 @@ class Desk:
             self.specs[spec.id] = spec
         return s
 
+    def first_places(self) -> None:
+        """Each surface that floats and has no place yet gets its first one, by the areas as they
+        are now. A host calls it once its panels are registered: a place then stays where it is
+        when a side grows later, as one given by an op does."""
+        for s in self.surfaces:
+            if s.placement != "docked" and s.rect is None:
+                s.rect = self._first_float(s)
+
     # ---- reading --------------------------------------------------------------------------------
     def surface(self, id: str) -> Surface:
         for s in self.surfaces:

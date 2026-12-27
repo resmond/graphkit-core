@@ -290,6 +290,11 @@ def test_a_spec_says_how_its_panel_is_registered(tmp_path):
     assert (s.family, s.float_at) == ("review", ("top-left", 0.4, 0.88))  # the host's own: not here
     d.apply({"op": "show", "surface": "lenses"})
     assert d.surface("lenses").placement == "floating" and d.rect("lenses").w == pytest.approx(0.4)
+    d.register("work", "Work", area="left")  # a side that comes later moves its first place
+    assert d.rect("lenses").w == pytest.approx(0.32)
+    d.first_places()  # until the host says the panels are all there: then it stays
+    d.apply({"op": "area", "area": "left", "size": 0.4})
+    assert d.rect("lenses").w == pytest.approx(0.32) and d.surface("lenses").rect is not None
     d.apply({"op": "dock", "surface": "lenses"})
     d.apply({"op": "standard"})  # as registered: floating, and not shown
     assert (d.surface("lenses").placement, d.surface("lenses").shown) == ("floating", False)
