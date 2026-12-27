@@ -454,6 +454,11 @@ class Desk:
         or rule; "": no op has since the start (it is as registered, or as kept from before)."""
         return self.by.get((thing, term), "")
 
+    def release(self, thing: str, term: str) -> None:
+        """What the person set there lets go: a host that keeps what releases it (the engine
+        that arranges components: the work moved on) says so, and a rule may change it again."""
+        self.by.pop((thing, term), None)
+
     # ---- attention: person > guide > rule -------------------------------------------------------
     def covered(self, id: str) -> float:
         """How much of the surface (share of its area) the front-most floating one covers."""

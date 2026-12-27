@@ -133,7 +133,13 @@ class Engine:
         if event.where not in self.components:
             return Answer()
         self.situation = self.situation.after(event)
-        now = Now(self.components, self.situation, MappingProxyType(self.values.of(W.SHOWING)))
+        now = Now(
+            self.components,
+            self.situation,
+            MappingProxyType(self.values.of(W.SHOWING)),
+            MappingProxyType(self.values.of(W.STANDING)),
+            MappingProxyType(self.values.of(W.AT)),
+        )
         gives = []
         for op in self.operations:
             if event.what not in op.when:
@@ -143,6 +149,14 @@ class Engine:
                     raise ValueError(f"{op.name} gives {give.verb!r}, which it does not say")
                 gives.append((op.name, give))
         return self._carry_out(gives, event.by)
+
+    def put(self, component: str, term: str, value: Any, by: str = W.RULE, until: str = "") -> None:
+        """The host says what a term of a component stands at now and who set it: it was changed
+        through the component's own door, or is as kept from before. Set by the person, it holds
+        until they change it, unless ``until`` says what else lets go of it."""
+        if term not in W.TERMS:
+            raise ValueError(f"term: {term!r} is not one of {', '.join(W.TERMS)}")
+        self.values.put(component, term, left_by(value, by, until or W.ASKED_AGAIN))
 
     def release(self, until: str, component: str | None = None, term: str | None = None) -> list:
         """What the person set lets go, because the host saw what releases it: the activity

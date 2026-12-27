@@ -18,11 +18,19 @@ from graphkit_core.components.describe import DescribeError, Description, read
 from graphkit_core.components.described import Components
 from graphkit_core.components.engine import Answer, Engine, Said, Verb
 from graphkit_core.components.events import Event
-from graphkit_core.components.operations import OPERATIONS, Give, Now, Operation, operation
+from graphkit_core.components.operations import (
+    ON_A_DESK,
+    OPERATIONS,
+    Give,
+    Now,
+    Operation,
+    operation,
+)
 from graphkit_core.components.situation import Situation
 from graphkit_core.components.values import Value, Values, refusal
 
 __all__ = [
+    "ON_A_DESK",
     "OPERATIONS",
     "Answer",
     "Components",

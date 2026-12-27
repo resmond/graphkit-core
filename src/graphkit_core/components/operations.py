@@ -19,7 +19,7 @@ made is not the operation's business: the engine goes by who set the value that 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from graphkit_core.components import words as W
@@ -49,6 +49,9 @@ class Now:
     components: Components
     situation: Situation
     showing: Mapping[str, Value]  # how much of each component shows, and who set that
+    # how each stands now and where, when the host has said so (``Engine.put``); else as declared
+    standing: Mapping[str, Value] = field(default_factory=dict)
+    at: Mapping[str, Value] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -87,9 +90,20 @@ def the_work_moves(e: Event, now: Now) -> list[Give]:
     return [Give(W.WORK, top)] if now.components[top].holds_work else []
 
 
+def _place(name: str, now: Now) -> str:
+    """Where a component stands now, if that is a place for one ("": it is not). What is docked
+    shares its side with the others docked there; of one whose standing the host has not said,
+    the place it declares counts, as a place for one."""
+    stands = now.standing.get(name)
+    if stands is not None and stands.value == W.DOCKED:
+        return ""
+    at = now.at.get(name)
+    return str(at.value) if at is not None else now.components[name].at
+
+
 @operation(
     when=(*W.WORK_ACTS, W.ASKED, W.ARRIVED),
-    needs=("owns", "holds_work", "lets_go", "at", "showing"),
+    needs=("owns", "holds_work", "lets_go", "at", "standing", "showing"),
     gives=(W.SHOW, W.SAY),
     rule=3,
 )
@@ -105,14 +119,14 @@ def opens_what_is_needed(e: Event, now: Now) -> list[Give]:
             Give(W.SHOW, k, W.OPEN, True, _release(all_[k].lets_go) if works else "") for k in chain
         ]
     if e.what == W.ARRIVED:
-        here = all_[e.where].at
+        here = _place(e.where, now)
         taken = here and any(
             k != e.where
-            and other.at == here
+            and _place(k, now) == here
             and (shown := now.showing.get(k)) is not None
             and shown.held
             and not W.above(W.OPEN, shown.value)
-            for k, other in all_.items()
+            for k in all_
         )
         if taken:
             return [Give(W.SAY, e.where, W.WAITING)]
@@ -162,19 +176,24 @@ def gives_way(e: Event, now: Now) -> list[Give]:
     ]
 
 
-@operation(when=(W.ASKED,), needs=("at", "holds_work", "owns", "shows"), gives=(W.SHOW,), rule=22)
+@operation(
+    when=(W.ASKED,),
+    needs=("at", "standing", "holds_work", "owns", "shows"),
+    gives=(W.SHOW,),
+    rule=22,
+)
 def one_at_a_time(e: Event, now: Now) -> list[Give]:
     """When a component one works in is asked for, what else stands at its place goes to its
-    lowest level. One that is only read displaces nothing."""
+    lowest level. One that is only read displaces nothing, and what is docked shares its side."""
     all_ = now.components
     top = all_.top(e.where)
-    asked = all_[top]
-    if not asked.at or not asked.holds_work:
+    here = _place(top, now)
+    if not here or not all_[top].holds_work:
         return []
     return [
         Give(W.SHOW, k, c.lowest)
         for k, c in all_.items()
-        if k != top and c.at == asked.at and all_.holder(k) is None
+        if k != top and _place(k, now) == here and all_.holder(k) is None
     ]
 
 
@@ -186,3 +205,8 @@ OPERATIONS: tuple[Operation, ...] = (  # in the order they run
     gives_way,
     one_at_a_time,
 )
+# What a host of desk panels runs today (qt-graphkit D90). Not yet, each with why: a desk panel's
+# way back is its button, and its small form is one the person picks (``keeps_a_way_back``);
+# the room maker shares out the room over the graph by its own plan (``gives_way``; D43), and
+# no desk panel opens for what is picked elsewhere (``details_follow``): a later cut.
+ON_A_DESK: tuple[Operation, ...] = (the_work_moves, opens_what_is_needed, one_at_a_time)

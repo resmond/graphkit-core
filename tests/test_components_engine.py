@@ -183,7 +183,7 @@ READS = {  # what reading this of a description, of the components or of what ho
     **{w: w for w in ("holds_work", "wants_room", "shows", "at", "lets_go", "details", "owns")},
     "lowest": "shows", "standing_low": "shows", "closed": "shows", "nearest": "shows",
     "holder": "owns", "holders": "owns", "top": "owns",
-    "window": "details", "showing": "showing",
+    "window": "details", "showing": "showing", "standing": "standing",
 }  # fmt: skip
 
 
@@ -193,9 +193,9 @@ def test_an_operation_reads_what_it_says_it_needs_and_gives_what_it_says():
         tree = ast.parse(inspect.getsource(op.work))
         attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
         calls = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-        reads = {READS[a] for a in attrs if a in READS} | (
-            {"lets_go"} if "_release" in calls else set()
-        )
+        reads = {READS[a] for a in attrs if a in READS}
+        reads |= {"lets_go"} if "_release" in calls else set()
+        reads |= {"at", "standing"} if "_place" in calls else set()  # where it stands now
         assert reads == set(op.needs), op.name
         assert attrs & situation == set(op.uses), op.name
         assert set(op.when) <= set(W.EVENTS) and set(op.gives) <= {*W.VERBS, W.WORK}
@@ -379,3 +379,62 @@ def test_a_description_that_names_what_is_not_there():
         Engine({"a": a, "b": Description(owns=("a",))})
     with pytest.raises(ValueError, match="start in"):
         Engine({"a": Description()}, start_in="b")
+
+
+# ---- where components stand now (D90): what is docked shares its side
+def _three() -> Engine:
+    work = {"holds_work": True, "shows": ("hidden", "open"), "lets_go": True}
+    return Engine(
+        {
+            "chat": Description(at="bottom", **work),
+            "console": Description(at="bottom", **work),
+            "lenses": Description(at="right", **work),
+            "review": Description(at="right", **work),
+        }
+    )
+
+
+def test_what_is_docked_shares_its_side_and_what_floats_at_one_spot_does_not():
+    engine = _three()
+    for name in ("chat", "console"):
+        engine.put(name, W.STANDING, W.DOCKED)
+        engine.put(name, W.SHOWING, W.OPEN, W.HAND)
+    for name in ("lenses", "review"):  # both float at the same corner of the graph
+        engine.put(name, W.STANDING, W.FLOATING)
+        engine.put(name, W.AT, "top-left")
+    assert engine.tell(Event(W.ASKED, "chat")).verbs == (
+        Verb(W.SHOW, "chat", W.OPEN, "opens_what_is_needed"),
+    )  # the console stays: they share the bottom
+    assert engine.tell(Event(W.ASKED, "lenses")).verbs == (
+        Verb(W.SHOW, "lenses", W.OPEN, "opens_what_is_needed"),
+        Verb(W.SHOW, "review", W.HIDDEN, "one_at_a_time"),
+    )
+    answer = engine.tell(Event(W.ASKED, "review"))  # the work moves on: Lenses lets go
+    assert Verb(W.SHOW, "lenses", W.HIDDEN, "one_at_a_time") in answer.verbs and not answer.said
+    engine.put("review", W.STANDING, W.DOCKED)  # the person docked it: they stand apart now
+    assert engine.tell(Event(W.ASKED, "lenses")).verbs == (
+        Verb(W.SHOW, "lenses", W.OPEN, "opens_what_is_needed"),
+    )
+    assert engine.showing()["review"] == W.OPEN
+
+
+def test_what_arrives_waits_only_for_a_place_for_one():
+    engine = _three()
+    engine.put("chat", W.STANDING, W.DOCKED)
+    engine.put("console", W.STANDING, W.DOCKED)
+    engine.put("chat", W.SHOWING, W.OPEN, W.HAND)
+    answer = engine.tell(Event(W.ARRIVED, "console", W.AGENT))
+    assert answer.verbs == (Verb(W.SHOW, "console", W.OPEN, "opens_what_is_needed"),)
+    engine.put("lenses", W.SHOWING, W.OPEN, W.HAND)  # not said how they stand: as declared
+    assert engine.tell(Event(W.ARRIVED, "review", W.AGENT)).said[0].sign == W.WAITING
+
+
+def test_the_host_says_what_stands_and_who_set_it():
+    engine = _three()
+    engine.put("chat", W.SHOWING, W.OPEN, W.HAND)
+    held = engine.values.get("chat", W.SHOWING)
+    assert (held.value, held.by, held.until) == (W.OPEN, W.HAND, W.ASKED_AGAIN)
+    engine.put("chat", W.SHOWING, W.HIDDEN, W.AGENT)
+    assert engine.values.get("chat", W.SHOWING) == Value(W.HIDDEN, W.AGENT)
+    with pytest.raises(ValueError, match="term: 'colour' is not one of"):
+        engine.put("chat", "colour", "red")
