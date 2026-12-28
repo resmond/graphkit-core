@@ -5,6 +5,7 @@ them whatever perspective is in use. The dict form is what a tuning set saves:
 
     [steps]       out = 1000, move = 1000, in = 1000      # ms each
     [layout]      rank_gap = 170, node_gap = 44          # the layered layout, without a pose
+                  clear_links = false                    # links run between nodes, not behind them
     [roll_out]    roll_out_scale = 1.3, keep_scale = 0.9, max_nodes = 24, fields = 5
 """
 
@@ -28,12 +29,14 @@ RANGES: Mapping[tuple[str, str], tuple[float, float, bool]] = {
     ("roll_out", "max_nodes"): (0, 500, True),
     ("roll_out", "fields"): (0, 20, True),
 }
+SWITCHES = frozenset({("layout", "clear_links")})  # on or off: these have no range
 HELP: Mapping[tuple[str, str], str] = {
     ("steps", "out"): "ms: nodes leaving fade out",
     ("steps", "move"): "ms: the nodes in both glide to their new places, the view with them",
     ("steps", "in"): "ms: new nodes fade in",
     ("layout", "rank_gap"): "between the ranks of the layered layout",
     ("layout", "node_gap"): "between nodes in a layer",
+    ("layout", "clear_links"): "links run through the gaps between nodes, not behind them",
     ("roll_out", "roll_out_scale"): "names alone would fit this much larger: show cards",
     ("roll_out", "keep_scale"): "cards stay while they fit at least this large",
     ("roll_out", "max_nodes"): "more nodes than this: names only",
@@ -51,13 +54,18 @@ class ViewSettings:
     rank_gap: float = 170.0
     node_gap: float = 44.0
     detail: Detail = field(default_factory=Detail)
+    clear_links: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         d = self.detail
         out, move, in_ = self.phase_ms
         return {
             "steps": {"out": out, "move": move, "in": in_},
-            "layout": {"rank_gap": self.rank_gap, "node_gap": self.node_gap},
+            "layout": {
+                "rank_gap": self.rank_gap,
+                "node_gap": self.node_gap,
+                "clear_links": self.clear_links,
+            },
             "roll_out": {
                 "roll_out_scale": d.roll_out_scale,
                 "keep_scale": d.keep_scale,
@@ -81,6 +89,11 @@ def parse_settings(data: Mapping[str, Any]) -> ViewSettings:
         for key, v in values.items():
             if (section, key) == ("layout", "layer_gap"):  # its name before D34
                 key = "rank_gap"
+            if (section, key) in SWITCHES:
+                if not isinstance(v, bool):
+                    raise SettingsError(f"{section}.{key}: true or false")
+                base[section][key] = v
+                continue
             if (section, key) not in RANGES:
                 raise SettingsError(f"{section}.{key}: unknown; keys: {', '.join(base[section])}")
             lo, hi, whole = RANGES[section, key]
@@ -98,4 +111,5 @@ def parse_settings(data: Mapping[str, Any]) -> ViewSettings:
         float(base["layout"]["rank_gap"]),
         float(base["layout"]["node_gap"]),
         Detail(float(r["roll_out_scale"]), float(r["keep_scale"]), r["max_nodes"], r["fields"]),
+        base["layout"]["clear_links"],
     )

@@ -88,7 +88,7 @@ def test_fields_carry_the_parsers_limits():
     steps = {f.path: f.value for f in fields(s, "stage:steps")}
     assert steps == {"view.steps.out": 1000, "view.steps.move": 1000, "view.steps.in": 1000}
     plain = {f.path for f in fields(Backstage(), "stage:shape")}
-    assert plain == {"view.layout.rank_gap", "view.layout.node_gap"}
+    assert plain == {"view.layout.rank_gap", "view.layout.node_gap", "view.layout.clear_links"}
 
 
 @pytest.mark.parametrize("channel", [c for c, spec in CHANNELS.items() if spec[0] == "number"])
@@ -236,6 +236,26 @@ def test_settings_saved_before_the_rename_still_load():
     from graphkit_core.perspective.settings import parse_settings
 
     assert parse_settings({"layout": {"layer_gap": 220}}).rank_gap == 220  # D34: now rank_gap
+
+
+def test_clear_links_is_a_switch_off_until_asked_for(tmp_path):
+    from graphkit_core.perspective.settings import SettingsError, parse_settings
+
+    assert not parse_settings({"layout": {"rank_gap": 200}}).clear_links  # an older file
+    assert parse_settings({"layout": {"clear_links": True}}).clear_links
+    for wrong in (1, 0.0, "yes", None):
+        with pytest.raises(SettingsError, match="layout.clear_links: true or false"):
+            parse_settings({"layout": {"clear_links": wrong}})
+    shape = {f.path: f for f in fields(Backstage(), "stage:shape")}
+    switch = shape["view.layout.clear_links"]
+    assert (switch.kind, switch.value, switch.slider) == ("bool", False, False) and switch.help
+    s, t = tune(Backstage(), "view.layout.clear_links", True)
+    assert s.settings.clear_links and (t.before, t.after) == (False, True)
+    with pytest.raises(TuningError, match="view.layout.clear_links"):
+        tune(s, "view.layout.clear_links", 1)
+    store = TuningStore(tmp_path)
+    store.save("clear", [t], s)
+    assert store.load("clear").backstage.settings == s.settings
 
 
 # ---- walks in the backstage (D35) -------------------------------------------------------

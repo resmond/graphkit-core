@@ -41,6 +41,7 @@ from graphkit_core.perspective.palette import palette
 from graphkit_core.perspective.settings import (
     HELP,
     RANGES,
+    SWITCHES,
     SettingsError,
     ViewSettings,
     parse_settings,
@@ -370,6 +371,18 @@ def _arg(path: str, key: str, value: Any) -> Field:
     return Field(path, key, "text", value)
 
 
+def _setting_fields(state: Backstage, section: str) -> list[Field]:
+    """A section of the view's settings: a switch is a yes or no, the others have a range."""
+    out = []
+    for key, v in state.settings.to_dict()[section].items():
+        path, text = f"view.{section}.{key}", HELP[section, key]
+        if (section, key) in SWITCHES:
+            out.append(Field(path, key, "bool", v, help=text))
+        else:
+            out.append(_num(path, key, v, *RANGES[section, key], text))
+    return out
+
+
 def fields(state: Backstage, part: str) -> list[Field]:
     """What the part ``part`` of the backstage graph (a node id of ``backstage_graph``) offers
     to tune, with the values in effect."""
@@ -412,11 +425,7 @@ def fields(state: Backstage, part: str) -> list[Field]:
         )
         out.append(Field("camera.fade_end_on", "fade end-on", "bool", c.get("fade_end_on", True)))
     elif part in ("stage:roll_out", "stage:steps"):
-        section = part.split(":", 1)[1]
-        values = state.settings.to_dict()[section]
-        for key, v in values.items():
-            lo, hi, whole = RANGES[section, key]
-            out.append(_num(f"view.{section}.{key}", key, v, lo, hi, whole, HELP[section, key]))
+        out += _setting_fields(state, part.split(":", 1)[1])
     return out
 
 
@@ -586,8 +595,5 @@ def _shape_fields(state: Backstage) -> list[Field]:
         out.append(_choice("arrangement.spread", "spread", arr.get("spread", "y"), AXES))
         out.append(_num("arrangement.rows", "rows", arr.get("rows", 8), 1, 1000, True))
     else:
-        values = state.settings.to_dict()["layout"]
-        for key, v in values.items():
-            lo, hi, whole = RANGES["layout", key]
-            out.append(_num(f"view.layout.{key}", key, v, lo, hi, whole, HELP["layout", key]))
+        out += _setting_fields(state, "layout")
     return out
