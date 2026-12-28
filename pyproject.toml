@@ -96,6 +96,69 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Layout segments know the model's placing and nothing else of the core"
+type = "forbidden"
+source_modules = ["graphkit_core.segments"]
+forbidden_modules = [
+    "graphkit_core.agent_writes",
+    "graphkit_core.approvals",
+    "graphkit_core.arrangement",
+    "graphkit_core.authoring",
+    "graphkit_core.backstage",
+    "graphkit_core.chat",
+    "graphkit_core.claude_chat",
+    "graphkit_core.code_stamp",
+    "graphkit_core.components",
+    "graphkit_core.cues",
+    "graphkit_core.exhibit",
+    "graphkit_core.explorer",
+    "graphkit_core.findings_tools",
+    "graphkit_core.fold",
+    "graphkit_core.graph_tools",
+    "graphkit_core.guide",
+    "graphkit_core.heard",
+    "graphkit_core.job_builder",
+    "graphkit_core.journey",
+    "graphkit_core.lens",
+    "graphkit_core.live",
+    "graphkit_core.local_llm",
+    "graphkit_core.locate",
+    "graphkit_core.marks",
+    "graphkit_core.messages",
+    "graphkit_core.mwidget",
+    "graphkit_core.near_miss_tools",
+    "graphkit_core.node_text",
+    "graphkit_core.notes",
+    "graphkit_core.perspective",
+    "graphkit_core.presence",
+    "graphkit_core.presenter",
+    "graphkit_core.projection",
+    "graphkit_core.revelation",
+    "graphkit_core.review",
+    "graphkit_core.rpc",
+    "graphkit_core.schema",
+    "graphkit_core.sequence",
+    "graphkit_core.settings",
+    "graphkit_core.sidecar",
+    "graphkit_core.source_config",
+    "graphkit_core.sources",
+    "graphkit_core.space",
+    "graphkit_core.spoken_answers",
+    "graphkit_core.stage",
+    "graphkit_core.syntax_lib",
+    "graphkit_core.talk",
+    "graphkit_core.tool_profiles",
+    "graphkit_core.tools",
+    "graphkit_core.variants",
+    "graphkit_core.versioned",
+    "graphkit_core.view_material",
+    "graphkit_core.viewer",
+    "graphkit_core.walk_tools",
+    "graphkit_core.work_items",
+    "graphkit_core.working",
+]
+
+[[tool.importlinter.contracts]]
 name = "The schema graph and probes know only the model"
 type = "forbidden"
 source_modules = ["graphkit_core.schema"]

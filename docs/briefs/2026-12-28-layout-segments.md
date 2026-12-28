@@ -2,7 +2,7 @@
 id: brief-2026-12-28-layout-segments
 kind: brief
 track: T2
-status: open
+status: in-progress
 read_first:
   - CLAUDE.md
   - ~/src/drafts/requirements-shaping-tools/next-step/layout/segments/README.md
