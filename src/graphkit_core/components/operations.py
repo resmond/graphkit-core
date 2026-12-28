@@ -103,14 +103,14 @@ def _place(name: str, now: Now) -> str:
 
 @operation(
     when=(*W.WORK_ACTS, W.ASKED, W.ARRIVED),
-    needs=("owns", "holds_work", "lets_go", "at", "standing", "showing"),
+    needs=("owns", "holds_work", "lets_go", "opens_on", "at", "standing", "showing"),
     gives=(W.SHOW, W.SAY),
     rule=3,
 )
 def opens_what_is_needed(e: Event, now: Now) -> list[Give]:
     """What the person acts in or what is asked for is open, and so is what holds it; asked by
-    the person of a place one works in, it holds. What only arrives opens itself, unless its
-    place is taken by what the person set: then it says that it waits."""
+    the person of a place one works in, it holds. What only arrives opens a component that opens
+    on arrival, unless its place is taken by what the person set: then it says that it waits."""
     all_ = now.components
     if e.what == W.ASKED:
         works = e.by == W.HAND and all_[all_.top(e.where)].holds_work
@@ -119,6 +119,8 @@ def opens_what_is_needed(e: Event, now: Now) -> list[Give]:
             Give(W.SHOW, k, W.OPEN, True, _release(all_[k].lets_go) if works else "") for k in chain
         ]
     if e.what == W.ARRIVED:
+        if W.ON_ARRIVAL not in all_[e.where].opens_on:
+            return []  # it does not open for what arrives: ``says_what_waits``
         here = _place(e.where, now)
         taken = here and any(
             k != e.where
@@ -197,6 +199,21 @@ def one_at_a_time(e: Event, now: Now) -> list[Give]:
     ]
 
 
+@operation(
+    when=(W.ARRIVED, W.OPENED), needs=("opens_on", "showing"), gives=(W.SAY, W.CLEAR), rule=1
+)
+def says_what_waits(e: Event, now: Now) -> list[Give]:
+    """What arrives in a component that does not open on arrival and is not open waits there,
+    and that is said; once the component is opened, nothing waits any more."""
+    if e.what == W.OPENED:
+        return [Give(W.CLEAR, e.where)]
+    shown = now.showing.get(e.where)
+    is_open = shown is not None and not W.above(W.OPEN, shown.value)
+    if is_open or W.ON_ARRIVAL in now.components[e.where].opens_on:
+        return []
+    return [Give(W.SAY, e.where, W.WAITING)]
+
+
 OPERATIONS: tuple[Operation, ...] = (  # in the order they run
     the_work_moves,
     opens_what_is_needed,
@@ -204,9 +221,15 @@ OPERATIONS: tuple[Operation, ...] = (  # in the order they run
     details_follow,
     gives_way,
     one_at_a_time,
+    says_what_waits,
 )
 # What a host of desk panels runs today (qt-graphkit D90). Not yet, each with why: a desk panel's
 # way back is its button, and its small form is one the person picks (``keeps_a_way_back``);
 # the room maker shares out the room over the graph by its own plan (``gives_way``; D43), and
 # no desk panel opens for what is picked elsewhere (``details_follow``): a later cut.
-ON_A_DESK: tuple[Operation, ...] = (the_work_moves, opens_what_is_needed, one_at_a_time)
+ON_A_DESK: tuple[Operation, ...] = (
+    the_work_moves,
+    opens_what_is_needed,
+    one_at_a_time,
+    says_what_waits,
+)

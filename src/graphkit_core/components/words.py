@@ -48,7 +48,15 @@ LOW, MEDIUM, HIGH = ATTENTION = ("low", "medium", "high")
 # ---- how it is held in the window
 DOCKED, FLOATING, OWN_WINDOW = STANDS = ("docked", "floating", "own window")
 # ---- what it opens on
-ON_POINTER, ON_KEY, ON_PRESS, ON_SCRIPT = OPENS_ON = ("pointer", "key", "press", "script")
+# arrival: something arrives in it (a page an agent publishes); one that leaves it out stays as it
+# is, and a sign says that something waits there (the owner, 2026-12-27)
+ON_POINTER, ON_KEY, ON_PRESS, ON_SCRIPT, ON_ARRIVAL = OPENS_ON = (
+    "pointer",
+    "key",
+    "press",
+    "script",
+    "arrival",
+)
 
 # ---- who set a value, and what lets go of one the person set
 RULE, SCRIPT, AGENT, HAND = SET_BY = ("rule", "script", "agent", "hand")
@@ -130,6 +138,7 @@ VERBS = (
     "stop",
     "wait",
 )
+CLEAR = "clear"  # of a sign: nothing waits any more
 WORK = "work"  # no verb for a host: an operation gives it, and the engine moves the work there
 WAITING, REFUSED = SIGNS = ("waiting", "refused")  # what is said of a change that was not made
 SETS = {SHOW: SHOWING, ATTEND: ATTENDING, PLACE: AT, STAND: STANDING, SIZE_TO: SIZE, ZOOM_TO: ZOOM}
@@ -194,7 +203,8 @@ IDLE, POINTING, TYPING, DRAGGING, PICKING = HOWS = (
     "dragging",
     "picking",
 )
-PERSON, AN_AGENT, PLAYING, SCRIPT_PAUSED, WAITING = LEADS = (
+# (the last is not named WAITING: that is the sign of something that waits, above)
+PERSON, AN_AGENT, PLAYING, SCRIPT_PAUSED, SCRIPT_WAITING = LEADS = (
     "person",
     "agent",
     "script: playing",

@@ -28,7 +28,7 @@ components:
     at: right
     lets_go: when the work moves on
     owns: [plan/readback, plan/gathering, plan/page]
-  plan/readback:  {role: group, shows: [strip, open], starts: open}
+  plan/readback:  {role: group, shows: [strip, open], starts: open, opens_on: [arrival]}
   plan/gathering: {role: group, shows: [strip, open], starts: open}
   plan/page:      {role: group, shows: [strip, open], starts: strip}
 
@@ -56,7 +56,7 @@ apart:
   components:
     properties: {role: note, shows: [hidden, open], at: left, details: [whiteboard]}
     console: {role: region, holds_work: true, shows: [strip, open], starts: strip, at: bottom, lets_go: when the work moves on}
-    diff: {role: region, holds_work: true, shows: [hidden, open], at: bottom, lets_go: when the work moves on}
+    diff: {role: region, holds_work: true, shows: [hidden, open], at: bottom, lets_go: when the work moves on, opens_on: [arrival]}
   events:
     console.asked:     {what: asked,   in: console, by: hand}
     console.used:      {what: press,   in: console, by: hand}

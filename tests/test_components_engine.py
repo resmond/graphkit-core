@@ -181,6 +181,7 @@ def test_an_operation_spells_no_word_of_its_own():
 
 READS = {  # what reading this of a description, of the components or of what holds now rests on
     **{w: w for w in ("holds_work", "wants_room", "shows", "at", "lets_go", "details", "owns")},
+    "opens_on": "opens_on",
     "lowest": "shows", "standing_low": "shows", "closed": "shows", "nearest": "shows",
     "holder": "owns", "holders": "owns", "top": "owns",
     "window": "details", "showing": "showing", "standing": "standing",
@@ -387,9 +388,9 @@ def _three() -> Engine:
     return Engine(
         {
             "chat": Description(at="bottom", **work),
-            "console": Description(at="bottom", **work),
+            "console": Description(at="bottom", opens_on=(W.ON_ARRIVAL,), **work),
             "lenses": Description(at="right", **work),
-            "review": Description(at="right", **work),
+            "review": Description(at="right", opens_on=(W.ON_ARRIVAL,), **work),
         }
     )
 
@@ -438,3 +439,23 @@ def test_the_host_says_what_stands_and_who_set_it():
     assert engine.values.get("chat", W.SHOWING) == Value(W.HIDDEN, W.AGENT)
     with pytest.raises(ValueError, match="term: 'colour' is not one of"):
         engine.put("chat", "colour", "red")
+
+
+def test_what_arrives_where_nothing_opens_for_it_waits_and_that_is_said_until_it_is_opened():
+    """The owner, 2026-12-27: a component says in what it opens on whether what arrives opens it."""
+    engine = _three()  # the chat does not open on arrival; the console does
+    engine.put("chat", W.SHOWING, W.HIDDEN)
+    answer = engine.tell(Event(W.ARRIVED, "chat", W.AGENT))
+    assert answer.verbs == () and answer.said == (Said(W.WAITING, "chat"),)
+    assert answer.why() == ["chat: waiting"] and engine.showing()["chat"] == W.HIDDEN
+    assert W.WAITING == "waiting" and W.WAITING in W.SIGNS  # the sign, not who leads a script
+    opened = engine.tell(Event(W.OPENED, "chat"))
+    assert opened.verbs == (Verb(W.CLEAR, "chat", "", "says_what_waits"),)
+    engine.put("chat", W.SHOWING, W.OPEN, W.HAND)
+    assert not engine.tell(Event(W.ARRIVED, "chat", W.AGENT))  # it is open: nothing waits
+    for name in ("chat", "console"):
+        engine.put(name, W.STANDING, W.DOCKED)  # they share the bottom
+    engine.put("console", W.SHOWING, W.HIDDEN)
+    shows = engine.tell(Event(W.ARRIVED, "console", W.AGENT))  # it opens on arrival: no sign
+    assert [str(v) for v in shows.verbs] == ["opens_what_is_needed: show console open"]
+    assert not shows.said
