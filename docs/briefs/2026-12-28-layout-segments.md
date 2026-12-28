@@ -2,7 +2,8 @@
 id: brief-2026-12-28-layout-segments
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: graphkit-core@5e5b64c
 read_first:
   - CLAUDE.md
   - ~/src/drafts/requirements-shaping-tools/next-step/layout/segments/README.md
@@ -107,3 +108,21 @@ their content into this one.
 - Replacing `arrange`, `nest_layout`, `packed_tree` or `pose_layout`, or moving their callers.
 - The other 30 kinds of shape in the drafts' research, and matching a shape to data by rule.
 - Attaching one shape to another at a join point. The points are declared; the trial never used one.
+
+## Closing note, 2026-12-28
+**Done another way than written.** Before any code the owner chose between the lanes above and a second way found while reading how
+layers wrap: links run level through the gaps that are there already. It costs at most a gap at the edges instead of a lane per
+link, holds where layers wrap and for links going back, and needs nothing changed in `layered_layout`. The price: links that
+share a gap lie close together. The owner also kept "on request", and named the types `Shape`, `Join` and `Course`; the function is
+`flow`. An item's place is the model's own `Rect`. Recorded as D91.
+
+**What a qt-graphkit brief has to do**
+- **Offer the request** in the graph view, and call `flow(..., clear=True)` in `view/sync.py` (`ViewSync._layered`) where it calls
+  `layered_layout`, with the same sizes, gaps and `aspect`, the text viewers' extra items included. `Shape` starts at (0, 0) with its
+  courses, so the items may stand up to a gap lower or further right than today.
+- **Draw a link through its course's points.** Look first at what NodeGraphQt offers for the path of a pipe. Straight pieces between
+  the points hide nothing; a curve has to stay close to them, or the promise is lost.
+- **Ports.** A course is reckoned from the middle of an item's side. Drawn from a port elsewhere on that side it stays clear too, as
+  long as the piece to the first point is straight.
+- **Let go of the points when a person moves an item,** or when the layout glides: they belong to the places they were made for.
+- **Several links between the same two items** share one course (`flow` counts a link once).
