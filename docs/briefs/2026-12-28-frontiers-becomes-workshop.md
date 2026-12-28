@@ -13,7 +13,7 @@ read_first:
 ---
 # Brief: the Explorer's section Frontiers becomes Workshop
 
-**Acting repository:** graphkit-core. **Goes first.** Two short briefs follow and are not written yet: qt-graphkit (its
+**Acting repository:** graphkit-core. **Goes first.** Two short briefs of the same name follow, each in its own repository: qt-graphkit (its
 glossary, one docstring, a decision entry) and qt-graphkit-app (the module `frontiers.py`, its callers, the README, a
 settings text, tests). This brief leaves both hosts working without any change to them.
 
