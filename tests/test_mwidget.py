@@ -211,3 +211,26 @@ def test_a_cards_state_follows_its_presence():
 
 def test_a_choice_with_nothing_chosen_shows_its_first():
     assert Item("shape", "Shape", "choice", choices=("box", "round")).shown_value(None) == "box"
+
+
+def test_an_item_says_what_pressing_it_does(tmp_path):
+    """Safe to press is declared (the owner, 2026-12-27; D90): in the tools' words."""
+    from graphkit_core.mwidget import SpecError, load_spec
+    from graphkit_core.mwidget.spec import EFFECTS, VIEW
+    from graphkit_core.tools import EFFECTS as OF_TOOLS
+
+    assert EFFECTS == OF_TOOLS and VIEW in EFFECTS  # one set of words, spelt in two places
+
+    path = tmp_path / "lenses.yaml"
+    path.write_text(
+        "id: lenses\nitems:\n"
+        "  - {key: show, label: Show in view, kind: action, effect: view}\n"
+        "  - {key: new, label: New lens, kind: action, effect: write}\n"
+        "  - {key: detail, label: The page, kind: part}\n"
+    )
+    spec = load_spec(path)
+    assert [i.effect for i in spec.items] == ["view", "write", ""]
+    assert [i.others_may_press for i in spec.items] == [True, False, False]  # not said: no
+    path.write_text("id: x\nitems:\n  - {key: a, kind: action, effect: harmless}\n")
+    with pytest.raises(SpecError, match="item 'a': effect 'harmless' is not one of"):
+        load_spec(path)

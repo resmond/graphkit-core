@@ -18,6 +18,11 @@ import yaml
 from graphkit_core.components.describe import DescribeError, Description, read
 from graphkit_core.mwidget.kinds import COMPONENT_KINDS, described
 
+# what pressing an item does, in the words the tools use for a call (``tools.EFFECTS``; spelt
+# here, not imported: a test holds the two together). view: it only changes what is shown
+EFFECTS = ("read", "view", "write", "run")
+VIEW = "view"
+
 SHAPES = ("card", "bar", "menu")  # a menu: a window's menu bar, holding commands and menus only
 DIRECTIONS = ("row", "column")  # how a bar runs: along an edge (a row) or down one (a column)
 # slider: a number from lo to hi; choice: one of choices (its index is the value); toggle: on or
@@ -62,10 +67,15 @@ class Item:
     look: str = ""  # a widget asked for by name ("ends": a switch with a dot at each end)
     level: int = 2  # the card's level from which it shows (2: open; 3: its next level)
     group: str = ""  # in a bar: neighbours of one group share a box
+    # what pressing or setting it does, in the words the tools use (``tools.EFFECTS``: read,
+    # view, write, run); "": not said, so it is the person's alone (D90)
+    effect: str = ""
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
             raise SpecError(f"item {self.key!r}: kind {self.kind!r} is not one of {KINDS}")
+        if self.effect and self.effect not in EFFECTS:
+            raise SpecError(f"item {self.key!r}: effect {self.effect!r} is not one of {EFFECTS}")
         if self.kind == "choice" and not self.choices:
             raise SpecError(f"item {self.key!r}: a choice needs choices")
         for name, more in (("details", self.details), ("labels", self.labels)):
@@ -73,6 +83,12 @@ class Item:
                 raise SpecError(f"item {self.key!r}: one of its {name} for each choice")
         if self.kind == "slider" and self.hi <= self.lo:
             raise SpecError(f"item {self.key!r}: a slider needs lo < hi")
+
+    @property
+    def others_may_press(self) -> bool:
+        """A script or an agent may press it: it says that it only changes the view (the owner,
+        2026-12-27). What saves, runs or does not say what it does is the person's to press."""
+        return self.effect == VIEW
 
     def shown_value(self, value: Any) -> str:
         """The value in a few words, for a card's label."""
@@ -170,6 +186,7 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         "look",
         "level",
         "group",
+        "effect",
     }
     unknown = set(raw) - known
     if unknown:
@@ -196,6 +213,7 @@ def _item(raw: dict[str, Any], where: str) -> Item:
         look=str(raw.get("look", "")),
         level=int(raw.get("level", 2)),
         group=str(raw.get("group", "")),
+        effect=str(raw.get("effect", "")),
     )
 
 
