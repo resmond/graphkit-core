@@ -153,9 +153,9 @@ def test_the_bars_are_the_last_moments_and_come_to_rest():
     bars = Bars()
     assert not bars.follow(None, 5.0)
     for i in range(1, 5):
-        assert bars.follow(0.2 * i, 5.0 + 0.08 * i + 0.001)
+        assert bars.follow(0.2 * i, 5.0 + avatar.BAR_STEP * i + 0.001)
     assert list(bars.levels)[-4:] == pytest.approx([0.2, 0.4, 0.6, 0.8])
-    now = 5.4
+    now = 5.0 + avatar.BAR_STEP * 5
     while bars.follow(None, now):
         now += 0.04
         assert now < 8

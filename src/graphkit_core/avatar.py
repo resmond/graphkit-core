@@ -66,7 +66,7 @@ SLOWEST = 2.5  # times the time of a short way, across the whole window
 
 FULL, SHRUNK = FORMS = ("full", "shrunk")
 NEXT = "Next"
-BARS, BAR_STEP = 9, 0.08  # how many bars, and the seconds that each stands for
+BARS, BAR_STEP = 5, 0.14  # how many bars, and the seconds that each stands for
 BAR_FALLS = 0.35  # s from the loudest to nothing once the voice has ended
 
 
@@ -159,7 +159,8 @@ def _nearest(size: tuple[int, int], zone: Rect, to: Rect) -> Rect:
 def _covering(at: Rect, screen: ScreenMap) -> float:
     inch2, total = screen.inch**2, 0.0
     for p in screen.parts:
-        firm = p.role != REST and not (p.role == FOCUS and screen.large)
+        framed = p.role == FOCUS and screen.large
+        firm = p.role != REST and (not framed or screen.around)
         over = shared(_wider(at, round(CLEAR * screen.inch)) if firm else at, p.at)
         if not over:
             continue
