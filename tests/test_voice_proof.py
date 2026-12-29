@@ -101,4 +101,4 @@ when = "hidden"
 say = "Press **⋯**."
 spoken = "Press the three dots."
 """)
-    assert ("Press **⋯**.", "Press the three dots.", "", "") in ScriptRun.words_of(script)
+    assert ("Press **⋯**.", "Press the three dots.", "", "", "") in ScriptRun.words_of(script)

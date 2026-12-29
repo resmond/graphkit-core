@@ -19,7 +19,10 @@
     cues = [                             # nodes that light up at these words (``cues``, D53)
         { say = "two others", show = ["node:a", "node:b"], links = true },
     ]
-    question = "..."                     # shown apart
+    question = "..."                     # shown apart, in the presenter's window if that is open
+    spoken_question = "..."              # the same for the ear, said after the rest (D103)
+    scope = ["card:view-card"]           # targets that belong to what is explained: the box covers
+                                         # none of them (the target's own panel is always in scope)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,
                                          # for what comes when it comes (a question of the chat)
@@ -121,6 +124,8 @@ class ScriptStep:
     spoken_more: str = ""
     cues: tuple[Cue, ...] = ()
     question: str = ""
+    spoken_question: str = ""
+    scope: tuple[str, ...] = ()
     wait: str = NEXT
     until: str = ""
     needs: str = ""
@@ -130,6 +135,12 @@ class ScriptStep:
     test_press: str = ""  # only a test reads it
     expect: Expect = Expect()
     detour: tuple[Detour, ...] = ()
+
+    @property
+    def keeps(self) -> tuple[str, ...]:
+        """The targets its callout should not cover."""
+        lit = (name for cue in self.cues for name in cue.show)
+        return tuple(dict.fromkeys([*lit, *self.scope]))
 
     @property
     def place(self) -> tuple[str, str] | None:
@@ -252,6 +263,7 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
     said = {
         "text": _text(data, "text", where, MAX_TEXT),
         "question": _text(data, "question", where, MAX_QUESTION),
+        "spoken_question": _text(data, "spoken_question", where, MAX_QUESTION),
         "spoken": _text(data, "spoken", where, MAX_TEXT),
         "spoken_more": _text(data, "spoken_more", where, MAX_MORE),
         "target": _text(data, "target", where, 300),
@@ -265,6 +277,8 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         raise ScriptError(f"{where}: text is missing: what is spoken can be read too")
     if said["spoken_more"] and not said["spoken"]:
         raise ScriptError(f"{where}: spoken_more goes on from spoken: give both")
+    if said["spoken_question"] and not said["question"]:
+        raise ScriptError(f"{where}: spoken_question goes with a question")
     if said["until"] and wait != NEXT:
         raise ScriptError(f'{where}: until goes with wait = "next"')
     if said["needs"] and wait != NEXT:
@@ -281,6 +295,7 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         name,
         _text(data, "title", where, MAX_TITLE, needed=True),
         press=_names(data, "press", where),
+        scope=_names(data, "scope", where),
         wait=wait,
         key=key,
         cues=cues,

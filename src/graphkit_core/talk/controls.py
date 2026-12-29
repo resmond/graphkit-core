@@ -26,8 +26,8 @@ The rules:
 **Two tiers** (D42). A callout may have a *summary* (``spoken``) and a *rest* (``spoken_more``).
 With ``detail`` on *summary* only the first is read, and ``more`` (Space, or the callout's More
 button) reads the rest, or stops what is being read. On *all* both are read. A question asked apart
-is read only with ``questions`` on. The rest is made ahead of time only by a voice that costs
-nothing.
+is read only with ``questions`` on, or if it has words of its own for the ear. The rest is made
+ahead of time only by a voice that costs nothing.
 
 **Comparing voices.** ``say_again`` says the last line in another voice, and ``prefer`` writes down
 that the person liked this one better than the one before.
@@ -175,6 +175,7 @@ class Aloud:
     rest: str = ""  # what More would go on with
     lit: tuple[Lit, ...] = ()  # the parts of ``text`` that stand out now, and how much (D99)
     loud: float = 0.0  # how loud the voice is now, 0 to 1 (D102)
+    asks: bool = False  # it is the question, not what explains it (D103)
 
 
 @dataclass(frozen=True)
@@ -326,7 +327,8 @@ class Talk:
             line = reading.lines[len(reading.lines) - len(reading.left) - 1]
             state = SAYING if self.row(SPEAKING).activity == TALKING else MAKING_IT
             rest = c.more.text if c and c.more and c.more is not line else ""
-            return Aloud(state, line.text, rest, self.speaker.lit(), self.speaker.loud())
+            asks = c is not None and line is c.question
+            return Aloud(state, line.text, rest, self.speaker.lit(), self.speaker.loud(), asks)
         if c is None:
             return None
         state = COMING if c is self._coming else SAID if c.read else SILENT
@@ -337,11 +339,14 @@ class Talk:
     def own_words(self, shown: str) -> str | None:
         """What the callout that shows ``shown`` says in the voice's own words, for a box that lets
         them glide along (qt-graphkit D101). Empty: it shows its text, as nobody reads it, or no
-        words of its own were written for the voice. None: another callout is open, or none."""
-        c, aloud = self._callout, self.aloud()
+        words of its own were written for the voice. None: another callout is open or coming, or
+        none. While the voice asks the question it is still what was explained (D103)."""
+        c, aloud = self._callout or self._coming, self.aloud()
         if c is None or aloud is None or c.shown != shown:
             return None
-        return aloud.text if c.summary.written and aloud.state != SILENT else ""
+        if not c.summary.written or aloud.state == SILENT:
+            return ""
+        return c.summary.text if aloud.asks else aloud.text
 
     def describe(self) -> dict[str, Any]:
         """For an agent, which can read this and change none of it."""
@@ -485,29 +490,41 @@ class Talk:
         return self.speaker.title(pair[1]) if kept else ""
 
     # ---- the guide ---------------------------------------------------------------------------
-    def _said(self, shown: str, spoken: str, spoken_more: str, question: str) -> _Callout:
+    def _said(
+        self, shown: str, spoken: str, spoken_more: str, question: str, asked: str = ""
+    ) -> _Callout:
+        """``asked``: the question's own words for the ear."""
         words = clean(spoken)
         c = _Callout(shown, Line(words, True) if words else Line(speakable(shown)))
         if words := clean(spoken_more):
             c.more = Line(words, True)
-        if words := speakable(question):
+        if words := clean(asked):
+            c.question = Line(words, True)
+        elif words := speakable(question):
             c.question = Line(words)
         c.allowed = self._choice[SPEAKING] != OFF
         return c
 
     def lines(
-        self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
+        self,
+        shown: str,
+        spoken: str = "",
+        spoken_more: str = "",
+        question: str = "",
+        spoken_question: str = "",
     ) -> list[Line]:
         """All that may be said of a callout, the rest included, as it would be said."""
-        c = self._said(shown, spoken, spoken_more, question)
-        some = (c.summary, c.more, c.question if self.questions else None)
-        return [x for x in some if x is not None and x.text]
+        c = self._said(shown, spoken, spoken_more, question, spoken_question)
+        return [x for x in (c.summary, c.more, self._asks(c)) if x is not None and x.text]
+
+    def _asks(self, c: _Callout) -> Line | None:
+        """The question, if it is read: its own words for the ear always are (D103)."""
+        return c.question if c.question and (self.questions or c.question.written) else None
 
     def _parts(self, c: _Callout) -> tuple[Line, ...]:
         """What is read of a callout without being asked for."""
         more = c.more if self.detail == ALL else None
-        question = c.question if self.questions else None
-        return tuple(x for x in (c.summary, more, question) if x is not None and x.text)
+        return tuple(x for x in (c.summary, more, self._asks(c)) if x is not None and x.text)
 
     def _prepare(self, c: _Callout) -> None:
         for line in self._parts(c):
@@ -516,10 +533,15 @@ class Talk:
             self.speaker.prepare(c.more)
 
     def coming(
-        self, shown: str, spoken: str = "", spoken_more: str = "", question: str = ""
+        self,
+        shown: str,
+        spoken: str = "",
+        spoken_more: str = "",
+        question: str = "",
+        spoken_question: str = "",
     ) -> None:
         """A callout will open when the pointer arrives: its recordings are made from now on."""
-        c = self._coming = self._said(shown, spoken, spoken_more, question)
+        c = self._coming = self._said(shown, spoken, spoken_more, question, spoken_question)
         if c.allowed:
             self._prepare(c)
         self._changed()
@@ -537,12 +559,14 @@ class Talk:
         spoken_more: str = "",
         question: str = "",
         cues: Sequence[Cue] = (),
+        spoken_question: str = "",
     ) -> None:
         """A callout opened. ``spoken``: what to say instead of what it shows; ``spoken_more``: the
-        rest of it; ``question``: shown apart; ``cues``: what lights up at which words."""
+        rest of it; ``question``: shown apart; ``cues``: what lights up at which words;
+        ``spoken_question``: the question for the ear, read after the rest."""
         self._quiet()
         self._coming = None
-        c = self._callout = self._said(shown, spoken, spoken_more, question)
+        c = self._callout = self._said(shown, spoken, spoken_more, question, spoken_question)
         if c.allowed:
             c.due = self._parts(c)
             self._prepare(c)

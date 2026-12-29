@@ -157,8 +157,10 @@ class Display(Protocol):
         reply: bool,
         answer: Callable[[str, str], None] | None,
         question: str = "",  # shown apart from the text, above the answers
-        keep: Sequence[str] = (),  # targets it should not cover: its cues
+        keep: Sequence[str] = (),  # targets it should not cover: its cues, and what is in scope
     ) -> None: ...
+    # a display may also have ``prepare(text, choices, question, keep)``, called before ``move_to``:
+    # what the callout will hold when it arrives, for one that goes along (qt-graphkit D103)
     def show_cues(self, begun: Sequence[Cue]) -> None: ...  # the last strong; none: as before
     def settle(self, said: str) -> None: ...  # the question has its answer ("": close it)
     def watch(self, name: str, pressed: Callable[[], None]) -> Callable[[], None]: ...
@@ -403,6 +405,7 @@ class Guide:
         spoken: str = "",
         spoken_more: str = "",
         cues: Sequence[Cue | Mapping[str, Any]] = (),
+        scope: Sequence[str] = (),
     ) -> Later | dict[str, Any]:
         self._may_step()
         if not target and not text.strip():
@@ -413,15 +416,16 @@ class Guide:
             raise GuideError("spoken goes with a text: the person must be able to read it too")
         tied = self._cues(cues, aloud)
         if not target:
-            self._told(words, None, aloud, tied)
+            self._told(words, None, aloud, tied, scope)
             return {"said": True}
         self._visible(target)
         if words:
             self.talk.coming(words, *aloud)
+            self._prepare(words, (), "", tied, scope)
 
         def arrived() -> dict[str, Any]:
             if words:
-                self._told(words, target, aloud, tied)
+                self._told(words, target, aloud, tied, scope)
             now = self.display.target(target)
             if now is not None and now.away:
                 return {"at": target, "in_view": False, "note": "the person scrolled elsewhere"}
@@ -430,7 +434,12 @@ class Guide:
         return self._go(target, arrived)
 
     def _told(
-        self, words: str, at: str | None, aloud: tuple[str, str], cues: Sequence[Cue]
+        self,
+        words: str,
+        at: str | None,
+        aloud: tuple[str, str],
+        cues: Sequence[Cue],
+        scope: Sequence[str] = (),
     ) -> None:
         """Say something that is no question. An agent's answer during a script has the person's
         ways on below it."""
@@ -438,7 +447,7 @@ class Guide:
             self._question(words, at, (CARRY_ON, ASK_MORE), False, aloud, cues=cues)
             self._aside = self.on_aside
         else:
-            self._say(words, at, (), False, None, aloud, cues=cues)
+            self._say(words, at, (), False, None, aloud, cues=cues, scope=scope)
 
     def press(self, target: str, want: str = "") -> Later:
         self._may_step()
@@ -471,6 +480,8 @@ class Guide:
         question: str = "",
         until_verdict: bool = False,
         cues: Sequence[Cue | Mapping[str, Any]] = (),
+        scope: Sequence[str] = (),
+        spoken_question: str = "",
     ) -> Later:
         self._may_step()
         asked = _text(question, MAX_QUESTION, "question") if question.strip() else ""
@@ -478,6 +489,11 @@ class Guide:
         aloud = _spoken(spoken, spoken_more)
         if aloud[0] and not words:
             raise GuideError("spoken goes with a text: the person must be able to read it too")
+        asked_aloud = ""
+        if spoken_question.strip():
+            asked_aloud = _text(spoken_question, MAX_QUESTION, "spoken_question")
+            if not asked:
+                raise GuideError("spoken_question goes with a question")
         tied = self._cues(cues, aloud)
         offered = tuple(_text(c, MAX_CHOICE, "a choice") for c in choices)
         if len(offered) > MAX_CHOICES or len(set(offered)) != len(offered):
@@ -487,15 +503,16 @@ class Guide:
         if not offered and not reply and not until_pressed and not until_verdict:
             offered = (NEXT,)
         if not target:
-            self._question(words, None, offered, reply, aloud, asked, tied)
+            self._question(words, None, offered, reply, aloud, asked, tied, scope, asked_aloud)
             self._for_verdict = until_verdict
             return self._wait(wait)
         self._visible(target)
-        self.talk.coming(words, *aloud, asked)
+        self.talk.coming(words, *aloud, asked, asked_aloud)
+        self._prepare(words, offered, asked, tied, scope)
         out = Later(_NO_ANSWER)
 
         def arrived() -> None:
-            self._question(words, target, offered, reply, aloud, asked, tied)
+            self._question(words, target, offered, reply, aloud, asked, tied, scope, asked_aloud)
             self._for_verdict = until_verdict
             if until_pressed:
                 self._pressing = target
@@ -701,6 +718,18 @@ class Guide:
         self.display.move_to(target, arrived)
         return out
 
+    def _prepare(
+        self,
+        text: str,
+        choices: Sequence[str],
+        question: str,
+        cues: Sequence[Cue],
+        scope: Sequence[str],
+    ) -> None:
+        """A display whose callout goes along to the target is told what it will hold there."""
+        if (prepare := getattr(self.display, "prepare", None)) is not None:
+            prepare(text, choices, question, _keeps(cues, scope))
+
     def _halt(self, why: str) -> None:
         move, self._move = self._move, None
         if move is not None:
@@ -717,10 +746,23 @@ class Guide:
         spoken: tuple[str, str],
         question: str = "",
         cues: Sequence[Cue] = (),
+        scope: Sequence[str] = (),
+        spoken_question: str = "",
     ) -> None:
         self._open, self.last_answer, self.choices = True, None, tuple(choices)
         self._aside = None
-        self._say(text, at, choices, reply, self._answered, spoken, question, cues)
+        self._say(
+            text,
+            at,
+            choices,
+            reply,
+            self._answered,
+            spoken,
+            question,
+            cues,
+            scope,
+            spoken_question,
+        )
 
     def _say(
         self,
@@ -732,14 +774,16 @@ class Guide:
         spoken: tuple[str, str],
         question: str = "",
         cues: Sequence[Cue] = (),
+        scope: Sequence[str] = (),
+        spoken_question: str = "",
     ) -> None:
         """Show a callout, and have it read aloud if the person wants that (not its choices)."""
         self.said += 1
         if not self.scripted or self.may_answer:
             self.heard.answered()
-        keep = tuple(dict.fromkeys(name for cue in cues for name in cue.show))
+        keep = _keeps(cues, scope)
         self.display.callout(text, at, choices, reply, answer, question, keep)
-        self.talk.callout(text, *spoken, question, cues)
+        self.talk.callout(text, *spoken, question, cues, spoken_question)
 
     def _clear(self) -> None:
         self.talk.callout_gone()
@@ -841,6 +885,11 @@ def _spoken(summary: str, more: str) -> tuple[str, str]:
         _text(summary, MAX_TEXT, "spoken") if summary.strip() else "",
         _text(more, MAX_MORE, "spoken_more") if more.strip() else "",
     )
+
+
+def _keeps(cues: Sequence[Cue], scope: Sequence[str]) -> tuple[str, ...]:
+    """The targets a callout should not cover."""
+    return tuple(dict.fromkeys([*(name for cue in cues for name in cue.show), *scope]))
 
 
 # ---- the tools -----------------------------------------------------------------------------

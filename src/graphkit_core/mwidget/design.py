@@ -147,17 +147,22 @@ class PathLook:
     lane: float = 0.0  # the ground of the lanes
     bar: float = 0.0  # the ground of the title bar
     moves: float = 0.0  # the button that goes on
+    # the speaking box in the main window (D103): its ground, and the line to what it speaks of
+    box: float = 0.0
+    pointing: float = 0.6
+    thick: float = 2.0  # px, that line
 
 
-# from hardly any to a lot; "plain" has none
+# "plain" has none. The others are one round of a search (D103): the look that was picked last in
+# the middle, and one small step to either side. When a person picks an end, it becomes the middle.
 PATH_LOOKS = {
     "plain": PathLook(),
-    "restrained": PathLook(line=0.8),
-    "middle": PathLook(line=0.9, disc=0.28, bar=0.16),
-    "rich": PathLook(line=1.0, disc=0.95, lane=0.14, bar=0.38, moves=0.9),
+    "calmer": PathLook(0.9, 0.75, 0.09, 0.28, 0.75, box=0.05, pointing=0.7, thick=2.0),
+    "rich": PathLook(1.0, 0.95, 0.14, 0.38, 0.9, box=0.1, pointing=0.85, thick=3.0),
+    "stronger": PathLook(1.0, 1.0, 0.2, 0.5, 1.0, box=0.16, pointing=1.0, thick=4.0),
 }
 # those a person can choose from, with their names, and the one to begin with
-PATH_CHOICES = (("restrained", "Restrained"), ("middle", "Middle"), ("rich", "Rich"))
+PATH_CHOICES = (("calmer", "A step calmer"), ("rich", "Rich"), ("stronger", "A step stronger"))
 PATH_LOOK = "rich"
 # who acts at a step, by lane, and what is done: swatches of the palette
 PATH_SWATCH = {"guide": "teal", "person": "violet", "done": "green"}

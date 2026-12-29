@@ -1,0 +1,263 @@
+"""Where the speaking box stands, how it points, and which form it has (no Qt; qt-graphkit D103).
+
+It asks the map of the window (``screen_map``) and measures nothing itself:
+
+- **About an inch from what it speaks of,** with a line from its nearest corner to an arrow there.
+- **From the side that faces away from the window's edges:** for a button at the bottom right the
+  box stands up and to the left of it. Near the middle no side is asked for: the free room decides.
+- **It covers nothing in scope.** Where it is crowded the line gets longer.
+- **A large target is framed.** The box then stands in the best quiet zone.
+- **It stays where it is** while that is nearly as good as the best place.
+
+Everything is weighed in inches, so that one number means the same on every screen.
+
+Two things about the box vary apart from each other. Its **form** is the person's choice: full, or
+shrunk to a few bars that move with the voice. Its **content** follows from the script. It is shrunk
+only while a voice reads and there is nothing in it to choose but to go on (``may_shrink``).
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from graphkit_core.screen_map import (
+    BUTTON,
+    FOCUS,
+    IN_USE,
+    NODE,
+    PANEL,
+    REST,
+    SCOPE,
+    WORDS,
+    ScreenMap,
+    holds,
+    shared,
+)
+from graphkit_core.space import Rect
+
+Point = tuple[int, int]
+
+AWAY = 1.0  # inch: from the box to what it points at
+LENGTHS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # what is tried, against that
+ANGLES = (25, 45, 65)  # degrees, on each side
+TOO_NEAR = 0.8  # of it: the arrow would have no room
+INSET = 40  # px along a wide target's edge: where the arrow meets it
+# what an inch² of something covered costs, against an inch of line; and covering it at all
+COVERS = {BUTTON: 3.0, WORDS: 2.0, NODE: 1.5, PANEL: 0.15, IN_USE: 200.0}
+IN_SCOPE, AT_ALL = 200.0, 20.0
+GROUND = 0.2  # an inch² of a large target itself
+WRONG_SIDE = 3.0  # it stands toward an edge the target is near to
+MIDDLE = 1 / 6  # of the window, to each side of its middle: no edge is near
+CROSSES, CROSSES_SCOPE = 0.3, 3.0  # an inch of the line over words, or over what is in scope
+MOVES = 0.04  # an inch from where it was
+ZONE = 4.0  # the best quiet zone against none, for a large target
+STAYS = 1.0  # so much better another place must be
+SLOWEST = 2.5  # times the time of a short way, across the whole window
+
+FULL, SHRUNK = FORMS = ("full", "shrunk")
+NEXT = "Next"
+BARS, BAR_STEP = 9, 0.08  # how many bars, and the seconds that each stands for
+BAR_FALLS = 0.35  # s from the loudest to nothing once the voice has ended
+
+
+@dataclass(frozen=True)
+class Stand:
+    """``at``: the box. ``start`` to ``tip``: the line, whose arrow is at the tip (None: the target
+    is framed, or there is none)."""
+
+    at: Rect
+    start: Point | None = None
+    tip: Point | None = None
+
+
+def corners(r: Rect) -> tuple[Point, ...]:
+    right, bottom = r.x + r.width, r.y + r.height
+    return (r.x, r.y), (right, r.y), (r.x, bottom), (right, bottom)
+
+
+def tips(target: Rect) -> tuple[Point, ...]:
+    """Where an arrow may meet it: the middle of its left and right edge, and along the other two
+    near each end."""
+    right, bottom = target.x + target.width, target.y + target.height
+    inset, middle = min(target.width // 2, INSET), target.y + target.height // 2
+    above = [(x, y) for y in (target.y, bottom) for x in (target.x + inset, right - inset)]
+    return (target.x, middle), (right, middle), *above
+
+
+def line(box: Rect, target: Rect) -> tuple[Point, Point]:
+    """From the box's nearest corner to the target."""
+    pairs = ((c, t) for c in corners(box) for t in tips(target))
+    return min(pairs, key=lambda p: (math.dist(*p), p))
+
+
+def edges_near(room: Rect, target: Rect) -> tuple[float, float]:
+    """How near the target is to an edge, across and down: -1 at the left or top one, 1 at the right
+    or bottom one, 0 in the middle part."""
+
+    def near(at: float, begins: int, long: int) -> float:
+        off = min(max((at - begins) / max(long, 1), 0.0), 1.0) - 0.5
+        much = max(abs(off) - MIDDLE, 0.0) / (0.5 - MIDDLE)
+        return math.copysign(much, off)
+
+    x, y = target.x + target.width / 2, target.y + target.height / 2
+    return near(x, room.x, room.width), near(y, room.y, room.height)
+
+
+def _nearest(size: tuple[int, int], zone: Rect, to: Rect) -> Rect:
+    """The box in the zone, as near to ``to`` as it goes."""
+    (w, h), x, y = size, to.x + to.width // 2, to.y + to.height // 2
+    return Rect(
+        min(max(x - w // 2, zone.x), zone.x + zone.width - w),
+        min(max(y - h // 2, zone.y), zone.y + zone.height - h),
+        w,
+        h,
+    )
+
+
+def _covering(at: Rect, screen: ScreenMap) -> float:
+    inch2, total = screen.inch**2, 0.0
+    for p in screen.parts:
+        over = shared(at, p.at)
+        if not over:
+            continue
+        if p.role == FOCUS and screen.large:
+            total += GROUND * over / inch2
+        elif p.role != REST or p.kind == IN_USE:
+            total += AT_ALL + IN_SCOPE * over / inch2
+        else:
+            total += COVERS[p.kind] * over / inch2
+    return total
+
+
+def _crossing(start: Point, tip: Point, screen: ScreenMap, focus: Rect) -> float:
+    """What the line runs over, but for the panel that the target itself is in."""
+    long, step = math.dist(start, tip), screen.inch / 8
+    n, total = max(int(long / step), 1), 0.0
+    around = [p for p in screen.parts if p.kind != PANEL and p.role != FOCUS]
+    around = [p for p in around if not holds(p.at, focus)]
+    for i in range(1, n):
+        x = start[0] + (tip[0] - start[0]) * i / n
+        y = start[1] + (tip[1] - start[1]) * i / n
+        for p in around:
+            r = p.at
+            if r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height:
+                total += CROSSES_SCOPE if p.role == SCOPE else CROSSES
+                break
+    return total / 8
+
+
+def _pointing(at: Rect, screen: ScreenMap, focus: Rect) -> float:
+    """What it costs to point from here."""
+    start, tip = line(at, focus)
+    long = math.dist(start, tip) / screen.inch
+    cost = abs(long - AWAY) + (AT_ALL if long < TOO_NEAR * AWAY else 0.0)
+    across, down = edges_near(screen.room, focus)
+    off_x = at.x + at.width / 2 - focus.x - focus.width / 2
+    off_y = at.y + at.height / 2 - focus.y - focus.height / 2
+    cost += WRONG_SIDE * (max(across * math.copysign(1, off_x), 0.0))
+    cost += WRONG_SIDE * (max(down * math.copysign(1, off_y), 0.0))
+    return cost
+
+
+def _around(size: tuple[int, int], screen: ScreenMap, focus: Rect) -> list[Rect]:
+    """The box at each length and angle, to each side of the target."""
+    (w, h), out = size, []
+    for much in LENGTHS:
+        for angle in ANGLES:
+            dx = round(much * AWAY * screen.inch * math.cos(math.radians(angle)))
+            dy = round(much * AWAY * screen.inch * math.sin(math.radians(angle)))
+            for x, y in tips(focus):
+                for left, up in ((True, True), (True, False), (False, True), (False, False)):
+                    out.append(
+                        Rect(x - dx - w if left else x + dx, y - dy - h if up else y + dy, w, h)
+                    )
+    return out
+
+
+def stand(screen: ScreenMap, size: tuple[int, int], last: Rect | None = None) -> Stand:
+    """Where the box of ``size`` stands for the map's focus. ``last``: where it is now."""
+    room, focus = screen.room, screen.focus
+    size = min(size[0], room.width), min(size[1], room.height)
+    pointed = focus if focus is not None and not screen.large else None
+    zones = screen.quiet(size, last)
+    middle = Rect(room.x + room.width // 2, room.y + room.height // 2, 0, 0)
+    to = pointed or last or middle
+    tries = [(_nearest(size, z.at, to), z.worth) for z in zones]
+    for x in (room.x, room.x + room.width - size[0]):  # its corners, if nothing is free
+        for y in (room.y, room.y + room.height - size[1]):
+            tries.append((Rect(x, y, *size), 0.0))
+    if pointed is not None:
+        tries += [(at, 0.0) for at in _around(size, screen, pointed)]
+    now = None
+    if last is not None:
+        now = Rect(last.x, last.y, *size)
+        worth = max((z.worth for z in zones if holds(z.at, now)), default=0.0)
+        tries.append((now, worth))
+
+    def plain(at: Rect, worth: float) -> float:
+        """What is known without a look at the parts: it costs at least this."""
+        total = _pointing(at, screen, pointed) if pointed is not None else ZONE * (1.0 - worth)
+        if now is not None:
+            total += MOVES * math.dist((at.x, at.y), (now.x, now.y)) / screen.inch
+        return total - (STAYS if at == now else 0.0)
+
+    fits = {(at, worth) for at, worth in tries if holds(room, at)}
+    order = sorted((plain(*t), t[0].x, t[0].y) for t in fits)
+    best, least = Rect(room.x, room.y, *size), math.inf
+    for cost, x, y in order:
+        if cost >= least:
+            break
+        at = Rect(x, y, *size)
+        cost += _covering(at, screen)
+        if cost < least and pointed is not None:
+            cost += _crossing(*line(at, pointed), screen, pointed)
+        if cost < least:
+            best, least = at, cost
+    return Stand(best, *line(best, pointed)) if pointed is not None else Stand(best)
+
+
+def glide_seconds(way: float, across: float, short: float) -> float:
+    """How long it moves: ``short`` seconds for a short way, more for a long one, so that the eye
+    can follow. ``across``: from corner to corner of the window."""
+    return short * (1 + (SLOWEST - 1) * min(way / max(across, 1.0), 1.0))
+
+
+def may_shrink(speaks: bool, choices: Sequence[str], reply: bool) -> bool:
+    """Whether the box may be shown shrunk. ``speaks``: a voice reads its words."""
+    return speaks and not reply and set(choices) <= {NEXT}
+
+
+class Bars:
+    """The last moments of the voice's loudness, the newest at the end. ``follow`` is told the time
+    and may be called as often as one likes."""
+
+    def __init__(self) -> None:
+        self.levels: deque[float] = deque([0.0] * BARS, BARS)
+        self._since: float | None = None
+
+    def follow(self, loud: float | None, now: float) -> bool:
+        """The voice is so loud now, 0 to 1 (None: it has ended). False: they are at rest."""
+        if self._since is None or now - self._since > BARS * BAR_STEP:
+            self._since = now - BAR_STEP
+        while now - self._since >= BAR_STEP:
+            self._since += BAR_STEP
+            level = max(self.levels[-1] - BAR_STEP / BAR_FALLS, 0.0) if loud is None else loud
+            self.levels.append(min(max(level, 0.0), 1.0))
+        return any(self.levels)
+
+
+__all__ = [
+    "BARS",
+    "FORMS",
+    "FULL",
+    "SHRUNK",
+    "Bars",
+    "Stand",
+    "glide_seconds",
+    "line",
+    "may_shrink",
+    "stand",
+]

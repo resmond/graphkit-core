@@ -273,6 +273,8 @@ def test_a_hidden_panel_is_brought_up_by_the_guide(window, guide):
         ('question = "Press it."', "", "text is missing"),
         ('wait = "press"', 'wait = "a while"', "wait is one of"),
         ('wait = "verdict"', 'wait = "press"', "needs the target"),
+        ('wait = "verdict"', 'spoken_question = "Well?"', "goes with a question"),
+        ('wait = "verdict"', 'scope = "graph"', "a list of names"),
         ('press = ["panel.lenses"]', 'press = "panel.lenses"', "a list of names"),
         ('text = "Thank you."', 'text = "Thank you."\nrun = "rm"', "run is not known"),
         ('verdict = "approved"', 'mood = "good"', "mood is not known"),
@@ -284,6 +286,24 @@ def test_a_hidden_panel_is_brought_up_by_the_guide(window, guide):
 def test_a_wrong_script_says_what_is_wrong(old, new, says):
     with pytest.raises(ScriptError, match=says):
         read_script(SCRIPT.replace(old, new, 1))
+
+
+def test_what_is_in_scope_goes_to_the_display_before_the_pointer_and_with_the_callout(window):
+    told = []
+    window.prepare = lambda *args: told.append(args)
+    asked = 'scope = ["lenses.accept"]\nspoken_question = "Will you press it?"\n'
+    text = SCRIPT.replace(
+        'question = "Press it."', f'text = "This."\nquestion = "Press it."\n{asked}'
+    )
+    guide = Guide(window)
+    run = ScriptRun(read_script(text), guide)
+    run.next()
+    window.answer("choice", "Start")
+    run.go("try")
+    window.wait(3)
+    assert told[-1] == ("This.", (), "Press it.", ("lenses.accept",))
+    assert window.keep == ("lenses.accept",)
+    assert ("This.", "", "", "Press it.", "Will you press it?") in ScriptRun.words_of(run.script)
 
 
 def test_a_file_that_cannot_be_read(tmp_path):

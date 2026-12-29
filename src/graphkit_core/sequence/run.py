@@ -419,7 +419,12 @@ class ScriptRun(Track):
         if self._runs_on(step):
             self._call(
                 lambda: self.guide.point(
-                    step.target, step.text, step.spoken, step.spoken_more, step.cues
+                    step.target,
+                    step.text,
+                    step.spoken,
+                    step.spoken_more,
+                    step.cues,
+                    step.scope,
                 ),
                 lambda _at: self._play(step),
             )
@@ -435,6 +440,8 @@ class ScriptRun(Track):
                 spoken_more=step.spoken_more,
                 cues=step.cues,
                 question=step.question,
+                scope=step.scope,
+                spoken_question=step.spoken_question,
                 wait=MAX_WAIT_SECONDS,
             ),
             lambda answer: self._answered(step, answer),
@@ -749,7 +756,7 @@ class ScriptRun(Track):
             ways,
             self._chosen,
             f"Paused, step {self.cursor.number} of {len(self.cursor.steps)}",
-            keep=tuple(dict.fromkeys(name for cue in step.cues for name in cue.show)),
+            keep=step.keeps,
         )
 
     def _at(self, step: ScriptStep) -> str | None:
@@ -981,13 +988,14 @@ class ScriptRun(Track):
         return out
 
     @staticmethod
-    def words_of(s: Script) -> list[tuple[str, str, str, str]]:
-        """Everything it will say: what is shown, its two tiers for the ear, and the question.
+    def words_of(s: Script) -> list[tuple[str, str, str, str, str]]:
+        """Everything it will say: what is shown, its two tiers for the ear, and the question
+        with its own words for the ear.
         What is said on a detour too: it may not wait for its voice either."""
         return [
-            (offer_text(BY, s.title, s.about), s.spoken, "", ""),
-            *((x.text, x.spoken, x.spoken_more, x.question) for x in s.steps),
-            *((d.say, d.spoken, "", "") for x in s.steps for d in x.detour),
+            (offer_text(BY, s.title, s.about), s.spoken, "", "", ""),
+            *((x.text, x.spoken, x.spoken_more, x.question, x.spoken_question) for x in s.steps),
+            *((d.say, d.spoken, "", "", "") for x in s.steps for d in x.detour),
         ]
 
     def report(self) -> list[str]:

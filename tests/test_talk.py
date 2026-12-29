@@ -537,6 +537,32 @@ def test_a_box_shows_the_voices_own_words_only_while_there_is_a_voice(voice):
     assert talk.own_words("Shown") is None
 
 
+def test_a_question_with_words_for_the_ear_is_asked_after_the_rest(voice):
+    talk = Talk(voice)
+    talk.choose(SPEAKING, ON)
+    talk.callout("Shown", "What it is.", question="Well?", spoken_question="Do you like it?")
+    assert voice.said == ["What it is."] and not talk.aloud().asks
+    voice.done("")
+    assert voice.said[-1] == "Do you like it?"
+    aloud = talk.aloud()
+    assert aloud.asks and aloud.text == "Do you like it?"
+    assert talk.own_words("Shown") == "What it is."  # the box keeps to what it explains
+    voice.done("")
+    assert talk.aloud().text == "What it is." and talk.aloud().state == "said"
+    talk.callout("Shown", "What it is.", question="Well?")  # as before: only on request
+    voice.done("")
+    assert voice.said[-1] == "What it is."
+
+
+def test_the_box_that_goes_along_has_its_words_before_it_arrives(voice):
+    talk = Talk(voice)
+    talk.choose(SPEAKING, ON)
+    talk.coming("Shown", "Words for the ear.")
+    assert talk.own_words("Shown") == "Words for the ear."
+    talk.not_coming()
+    assert talk.own_words("Shown") is None
+
+
 def test_the_computers_own_voice_only_says_that_it_speaks(voice):
     """It gives no recording to look at, and has no name."""
     talk = Talk(voice)

@@ -63,5 +63,5 @@ def test_no_words_no_light():
 
 def test_the_colours_one_can_choose_are_all_there():
     assert {name for name, _ in design.PATH_CHOICES} < set(design.PATH_LOOKS)
-    assert design.path_look("middle") == "middle"
+    assert design.path_look("calmer") == "calmer"
     assert design.path_look("plain") == design.path_look(None) == design.PATH_LOOK
