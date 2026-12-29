@@ -521,3 +521,17 @@ def test_who_goes_on_in_the_middle_is_followed_from_there(voice):
     assert voice.said == ["And here it ends."]
     ((start, end, _),) = speaker.lit()
     assert text[start:end] == "And here it ends."
+
+
+def test_a_box_shows_the_voices_own_words_only_while_there_is_a_voice(voice):
+    talk = Talk(voice)
+    talk.callout("Shown", "Words for the ear.")
+    assert talk.own_words("Shown") == ""  # Speaking is off
+    talk.choose(SPEAKING, ON)
+    talk.callout("Shown", "Words for the ear.")
+    assert talk.own_words("Shown") == "Words for the ear."
+    assert talk.own_words("An aside") is None  # it is not this one that is read
+    talk.callout("Shown, and read as it is")
+    assert talk.own_words("Shown, and read as it is") == ""
+    talk.callout_gone()
+    assert talk.own_words("Shown") is None

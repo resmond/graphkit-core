@@ -333,6 +333,15 @@ class Talk:
             state = SILENT
         return Aloud(state, c.summary.text, c.more.text if c.more else "")
 
+    def own_words(self, shown: str) -> str | None:
+        """What the callout that shows ``shown`` says in the voice's own words, for a box that lets
+        them glide along (qt-graphkit D101). Empty: it shows its text, as nobody reads it, or no
+        words of its own were written for the voice. None: another callout is open, or none."""
+        c, aloud = self._callout, self.aloud()
+        if c is None or aloud is None or c.shown != shown:
+            return None
+        return aloud.text if c.summary.written and aloud.state != SILENT else ""
+
     def describe(self) -> dict[str, Any]:
         """For an agent, which can read this and change none of it."""
         out = {r.name: r.describe() for r in self.rows()}
