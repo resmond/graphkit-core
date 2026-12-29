@@ -79,12 +79,13 @@ from graphkit_core.sequence.script import (
     ScriptStep,
 )
 from graphkit_core.sequence.track import START, Cursor, Notes, Piece, Track
-from graphkit_core.talk import SAID, Place
+from graphkit_core.talk import OFF as NOT_AT_ALL
+from graphkit_core.talk import SAID, SPEAKING, Place
 from graphkit_core.talk.text import clean, speakable
+from graphkit_core.talk.voices import COMPUTER
 from graphkit_core.tools import Later
 
 GUIDE, PERSON = "guide", "person"  # the lanes
-LANES = ((GUIDE, "Guide"), (PERSON, "Person"))
 SETTLE = 0.1  # seconds for the window to follow a press, and between two looks at what is expected
 BY = "A script"  # would like to show you...
 FINISHED, LEFT, HALTED = "Finished", "Left", "Stopped"
@@ -884,7 +885,7 @@ class ScriptRun(Track):
             end=self.ended or "End",
             ended=self.ended,
             about="Test of a script" if self.person is not None else "Script",
-            lanes=LANES,
+            lanes=((GUIDE, self._voice()), (PERSON, "You")),
             can_previous=bool(self.cursor.at) and not self.ended,
             can_next=self.resumable or (not self.ended and self.guide.state != OFFERED),
             next_says="Go on"
@@ -895,6 +896,14 @@ class ScriptRun(Track):
             if self.running or self.ended
             else "Begin",
         )
+
+    def _voice(self) -> str:
+        """Who leads, for the lane: the voice by its name ("Ada (local)" is Ada), if one speaks."""
+        talk = self.guide.talk
+        speaker = talk.speaker
+        if talk.row(SPEAKING).choice == NOT_AT_ALL or speaker.first == COMPUTER:
+            return "Guide"
+        return speaker.title(speaker.first).partition(" (")[0].strip() or "Guide"
 
     def notes(self) -> Notes:
         at = self.cursor.at

@@ -48,6 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from graphkit_core.cues import Cue, CueRun
+from graphkit_core.talk.emphasis import Lit
 from graphkit_core.talk.log import Preferences, SpokenLog
 from graphkit_core.talk.speaker import MAKING, NO_VOICE, Line, Speaker
 from graphkit_core.talk.speech import PACES, Voice
@@ -172,7 +173,7 @@ class Aloud:
     state: str
     text: str
     rest: str = ""  # what More would go on with
-    now: tuple[int, int] | None = None  # the characters of ``text`` that are heard now (D98)
+    lit: tuple[Lit, ...] = ()  # the parts of ``text`` that stand out now, and how much (D99)
 
 
 @dataclass(frozen=True)
@@ -324,8 +325,7 @@ class Talk:
             line = reading.lines[len(reading.lines) - len(reading.left) - 1]
             state = SAYING if self.row(SPEAKING).activity == TALKING else MAKING_IT
             rest = c.more.text if c and c.more and c.more is not line else ""
-            heard = self.speaker.heard()
-            return Aloud(state, line.text, rest, (heard.start, heard.end) if heard else None)
+            return Aloud(state, line.text, rest, self.speaker.lit())
         if c is None:
             return None
         state = COMING if c is self._coming else SAID if c.read else SILENT

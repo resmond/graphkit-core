@@ -25,10 +25,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from graphkit_core.talk import making
+from graphkit_core.talk.emphasis import EASE, Lit, alone, emphasis
 from graphkit_core.talk.players import Player
 from graphkit_core.talk.recordings import Recording, Recordings
 from graphkit_core.talk.speech import PACES, Voice, rate_of
-from graphkit_core.talk.timing import Stretch, moments, seconds_of, stretches
+from graphkit_core.talk.timing import Stretch, by_word, moments, seconds_of, stretches
 from graphkit_core.talk.voices import COMPUTER, COMPUTER_TITLE, VoiceConfig
 
 TICK = 0.05  # s between looks at whether a recording is made
@@ -97,6 +98,7 @@ class Speaker:
         self.delay = 0.0  # s until what is played is heard: a wireless loudspeaker's (D98)
         self.clock: Callable[[], float] = time.monotonic
         self._stretches: tuple[Stretch, ...] = ()  # of the line that sounds, for the eye
+        self._by_word = False  # those are words, not sentences
         self._skipped = 0.0  # how far into the line it began
         self._starts = 0.0  # what the player needs before it sounds
         self._sounded = 0.0  # when it began
@@ -247,13 +249,18 @@ class Speaker:
         gone, text = self.clock() - self._sounded - self.delay, self._job.line.text
         return next((p for p in range(len(text), 0, -1) if self.moment(p) <= gone), 0)
 
-    def heard(self) -> Stretch | None:
-        """The part of the line that is heard now: a word, or a sentence where the voice does not
-        tell when its words are said. None between two of them, and while nothing sounds."""
+    def lit(self) -> tuple[Lit, ...]:
+        """What stands out of the line now, for the eye: a few words around the one that is heard,
+        or a sentence where the voice does not tell when its words are said. Nothing while none
+        sounds."""
         if self._job is None or not self._job.by:
-            return None
-        gone = self.clock() - self._sounded - self.delay - self._starts + self._skipped
-        return next((s for s in self._stretches if s.begins <= gone < s.ends), None)
+            return ()
+        late = self.delay + self._starts
+        now = self.clock() - self._sounded - late + self._skipped
+        since = [s for s in self._stretches if s.end > self._job.since]
+        if not self._by_word:
+            return alone(since, now)
+        return emphasis(since, now, first=self._skipped - late + EASE / 2)
 
     def stop(self) -> None:
         """At once, and only what we say. A recording being made is still kept."""
@@ -319,6 +326,7 @@ class Speaker:
         moment = moments(job.line.text, pace=self.pace)
         self.moment = _from(moment, job.since)
         self._stretches = stretches(job.line.text, pace=self.pace)
+        self._by_word = False
         self._skipped, self._starts = moment(job.since) if job.since else 0.0, 0.0
         self._sounds(job, COMPUTER, self.own.name, self.own.settings)
         self.own.speak(
@@ -367,6 +375,7 @@ class Speaker:
         length = seconds_of(got.path)
         moment = moments(job.line.text, got.words, length, pace)
         self._stretches = stretches(job.line.text, got.words, length, pace)
+        self._by_word = by_word(job.line.text, got.words)
         since = job.since if getattr(self.player, "can_skip", False) else 0
         skip = {"since": moment(since) * pace} if since else {}  # seconds of the recording
         self.moment = _from(moment, since)

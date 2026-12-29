@@ -138,6 +138,36 @@ ATTENTION_LOOK = {
 }
 
 
+@dataclass(frozen=True)
+class PathLook:
+    """How much colour the path through a script has (qt-graphkit D99); each a share, 0 to 1."""
+
+    line: float = 0.0  # the steps' edges, the lanes' names and lines
+    disc: float = 0.0  # the ground of the steps
+    lane: float = 0.0  # the ground of the lanes
+    bar: float = 0.0  # the ground of the title bar
+    moves: float = 0.0  # the button that goes on
+
+
+# from hardly any to a lot; "plain" has none
+PATH_LOOKS = {
+    "plain": PathLook(),
+    "restrained": PathLook(line=0.8),
+    "middle": PathLook(line=0.9, disc=0.28, bar=0.16),
+    "rich": PathLook(line=1.0, disc=0.95, lane=0.14, bar=0.38, moves=0.9),
+}
+# who acts at a step, by lane, and what is done: swatches of the palette
+PATH_SWATCH = {"guide": "teal", "person": "violet", "done": "green"}
+
+
+def path_colour(what: str, scheme: str) -> str:
+    """The colour of a lane or of what is done, strong enough to be read on this scheme's cards."""
+    lighter = {"dark": 0.35, "medium": 0.5, "light": 0.0}[scheme_of(scheme)]
+    plain = (palette().hex_of(PATH_SWATCH[what]) or colour(scheme, "text")).lstrip("#")
+    parts = (int(plain[i : i + 2], 16) for i in (0, 2, 4))
+    return "#" + "".join(f"{round(x + (255 - x) * lighter):02x}" for x in parts)
+
+
 def scheme_of(name: str) -> str:
     return name if name in COLOURS else "dark"
 

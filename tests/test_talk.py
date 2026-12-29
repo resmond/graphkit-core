@@ -502,13 +502,13 @@ def test_what_is_heard_now_follows_the_clock_and_the_loudspeaker(voice):
     talk.speaker.clock = lambda: now[0]
     talk.choose(SPEAKING, ON)
     talk.callout("Shown", "Here it begins. And here it ends.")
-    assert talk.aloud().now == (0, 15)
+    assert talk.aloud().lit == ((0, 15, 1.0),)
     now[0] += 1.3
-    assert talk.aloud().now == (16, 33)
+    assert talk.aloud().lit == ((16, 33, 1.0),)
     talk.speaker.delay = 0.5  # a wireless loudspeaker: it is heard later
-    assert talk.aloud().now == (0, 15)
+    assert talk.aloud().lit == ((0, 15, 1.0),)
     voice.done("")
-    assert talk.aloud().now is None and talk.speaker.heard() is None
+    assert not talk.aloud().lit and not talk.speaker.lit()
 
 
 def test_who_goes_on_in_the_middle_is_followed_from_there(voice):
@@ -518,5 +518,5 @@ def test_who_goes_on_in_the_middle_is_followed_from_there(voice):
     text = "Here it begins. And here it ends."
     speaker.speak(talk.lines(text)[0], lambda _p: None, since=16)
     assert voice.said == ["And here it ends."]
-    heard = speaker.heard()
-    assert text[heard.start : heard.end] == "And here it ends."
+    ((start, end, _),) = speaker.lit()
+    assert text[start:end] == "And here it ends."
