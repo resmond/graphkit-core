@@ -247,3 +247,18 @@ def test_a_tests_person_looks_before_they_act(window, guide):
     person.ready = lambda: True
     window.wait(200)
     assert run.results["tick"].state == PASSED
+
+
+def test_a_change_that_does_not_stay_is_none(window, guide):
+    """The lines jump and are as before once they stand still: a person would see nothing new."""
+    window.works = False
+    person, tick = Strays(window, guide), window.tick
+    window.tick = lambda: (setattr(window, "lines", "jumping"), tick())
+
+    def ready():
+        jumped, window.lines = window.lines == "jumping", "behind"
+        return not jumped
+
+    person.ready = ready
+    run = as_test(window, guide, person)
+    assert run.results["tick"].state == FAILED

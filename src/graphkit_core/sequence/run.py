@@ -178,6 +178,7 @@ class ScriptRun(Track):
         self._there = False  # the pointer was at its target then
         self._place: Place | None = None  # where the voice was then
         self._before_step: dict[str, object] = {}  # a test's: how what should change looked
+        self._still = False  # a test's: the change was seen, and nothing moves any more
         self._strayed: Detour | None = None  # the detour whose callout is open
         self._heard: set[Detour] = set()  # said already, and still so
         self._waits = False  # the present step is still to be done
@@ -618,6 +619,7 @@ class ScriptRun(Track):
         if self.person is None:
             self._on()
         else:
+            self._still = False
             self._check(step, answer, TRIES)
 
     def _check(self, step: ScriptStep, answer: Mapping[str, Any], tries: int) -> None:
@@ -627,6 +629,10 @@ class ScriptRun(Track):
         wrong = problems(step.expect, self.guide, answer, self._before_step)
         if wrong and tries:
             self._soon(lambda: self._check(step, answer, tries - 1))
+        elif not wrong and step.expect.changes and not self._still:
+            # on its way: it counts once it stands still, or what only flickers would pass
+            self._still = self.person.ready()
+            self._soon(lambda: self._check(step, answer, tries))
         else:
             self._result(Result(FAILED if wrong else PASSED, "; ".join(wrong)))
 
