@@ -297,7 +297,10 @@ def test_a_wrong_script_says_what_is_wrong(old, new, says):
 def test_what_is_in_scope_goes_to_the_display_before_the_pointer_and_with_the_callout(window):
     told = []
     window.prepare = lambda *args: told.append(args)
-    asked = 'scope = ["lenses.accept"]\nalso = [{ target = "lenses.show", says = "here" }]\nspoken_question = "Will you press it?"\n'
+    asked = (
+        'scope = ["lenses.accept"]\nalso = [{ target = "lenses.show", says = "here" }]\n'
+        'spoken_question = "Will you press it?"\n'
+    )
     text = SCRIPT.replace(
         'question = "Press it."', f'text = "This."\nquestion = "Press it."\n{asked}'
     )

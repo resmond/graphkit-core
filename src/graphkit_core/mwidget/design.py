@@ -211,8 +211,13 @@ def path_look(name: object) -> str:
 
 def path_colour(what: str, scheme: str) -> str:
     """The colour of a lane or of what is done, strong enough to be read on this scheme's cards."""
+    return swatch_colour(PATH_SWATCH[what], scheme)
+
+
+def swatch_colour(name: str, scheme: str) -> str:
+    """A swatch of the palette, strong enough to be read on this scheme's cards."""
     lighter = {"dark": 0.35, "medium": 0.5, "light": 0.0}[scheme_of(scheme)]
-    plain = (palette().hex_of(PATH_SWATCH[what]) or colour(scheme, "text")).lstrip("#")
+    plain = (palette().hex_of(name) or colour(scheme, "text")).lstrip("#")
     parts = (int(plain[i : i + 2], 16) for i in (0, 2, 4))
     return "#" + "".join(f"{round(x + (255 - x) * lighter):02x}" for x in parts)
 
