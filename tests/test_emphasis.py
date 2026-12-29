@@ -2,6 +2,7 @@
 
 import pytest
 
+from graphkit_core.mwidget import design
 from graphkit_core.talk.emphasis import BEFORE, FULL, LAST, NEXT, emphasis
 from graphkit_core.talk.timing import Stretch
 
@@ -55,3 +56,9 @@ def test_a_pause_lets_the_last_word_sink_and_the_next_rise_just_before_it():
 
 def test_no_words_no_light():
     assert emphasis((), 1.0) == ()
+
+
+def test_the_colours_one_can_choose_are_all_there():
+    assert {name for name, _ in design.PATH_CHOICES} < set(design.PATH_LOOKS)
+    assert design.path_look("rich") == "rich"
+    assert design.path_look("plain") == design.path_look(None) == design.PATH_LOOK

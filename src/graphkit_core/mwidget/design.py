@@ -156,8 +156,16 @@ PATH_LOOKS = {
     "middle": PathLook(line=0.9, disc=0.28, bar=0.16),
     "rich": PathLook(line=1.0, disc=0.95, lane=0.14, bar=0.38, moves=0.9),
 }
+# those a person can choose from, with their names, and the one to begin with
+PATH_CHOICES = (("restrained", "Restrained"), ("middle", "Middle"), ("rich", "Rich"))
+PATH_LOOK = "middle"
 # who acts at a step, by lane, and what is done: swatches of the palette
 PATH_SWATCH = {"guide": "teal", "person": "violet", "done": "green"}
+
+
+def path_look(name: object) -> str:
+    """``name`` if it can be chosen, else the one to begin with."""
+    return name if any(name == key for key, _ in PATH_CHOICES) else PATH_LOOK
 
 
 def path_colour(what: str, scheme: str) -> str:
