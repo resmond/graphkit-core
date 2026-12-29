@@ -23,7 +23,9 @@ from dataclasses import dataclass
 from graphkit_core.space import Rect
 
 # what a part is
-PANEL, BUTTON, WORDS, NODE, IN_USE = KINDS = ("panel", "button", "words", "node", "in use")
+PANEL, BUTTON, WORDS, NODE, IN_USE = ("panel", "button", "words", "node", "in use")
+AREA = "area"  # around several things, as all the nodes of a graph: always framed
+KINDS = (PANEL, BUTTON, WORDS, NODE, IN_USE, AREA)
 FOCUS, SCOPE, REST = ROLES = ("focus", "scope", "")
 CELL = 16  # px: how finely free room is looked for
 LARGE = 0.15  # of the window's room: a target this large is framed, not pointed at
@@ -69,17 +71,24 @@ class ScreenMap:
     def large(self) -> bool:
         """The focus is so large that one frames it: an arrow at its edge would say nothing."""
         at = self.focus
-        return at is not None and area(at) >= LARGE * area(self.room)
+        return at is not None and (self.around or area(at) >= LARGE * area(self.room))
+
+    @property
+    def around(self) -> bool:
+        return any(p.role == FOCUS and p.kind == AREA for p in self.parts)
 
     def taken(self) -> list[Rect]:
         """Where no zone is quiet. The ground of a large focus, and of a panel that holds the focus,
-        is not taken: what stands on it is."""
+        is not taken: what stands on it is. With a large panel in focus the others' empty ground is
+        free too: what is said of it had better stand beside it."""
         focus = self.focus
+        beside = self.large and not self.around
         return [
             p.at
             for p in self.parts
-            if not (p.role == FOCUS and self.large)
+            if not (p.role == FOCUS and area(p.at) >= LARGE * area(self.room))
             and not (p.kind == PANEL and p.role == REST and focus and holds(p.at, focus))
+            and not (p.kind == PANEL and p.role == REST and beside)
         ]
 
     def quiet(self, least: tuple[int, int] = (160, 90), last: Rect | None = None) -> list[Zone]:
@@ -123,6 +132,35 @@ def picture(
         out.append(Part(p.at, p.kind, SCOPE, p.name) if around and small else p)
     out += [Part(at, WORDS, SCOPE) for at in scope if focus is None or at != focus.at]
     return ScreenMap(room, tuple(out), inch)
+
+
+def framed(whole: Rect, port: Rect) -> tuple[Rect, frozenset[str]] | None:
+    """A frame around ``whole`` as far as the view ``port`` shows it, and the sides at which it goes
+    on beyond the view: there the frame is open. None: nothing of it is in view."""
+    left, top = max(whole.x, port.x), max(whole.y, port.y)
+    right = min(whole.x + whole.width, port.x + port.width)
+    bottom = min(whole.y + whole.height, port.y + port.height)
+    if right <= left or bottom <= top:
+        return None
+    sides = {
+        "left": whole.x < port.x,
+        "top": whole.y < port.y,
+        "right": whole.x + whole.width > port.x + port.width,
+        "bottom": whole.y + whole.height > port.y + port.height,
+    }
+    return Rect(left, top, right - left, bottom - top), frozenset(
+        s for s, on in sides.items() if on
+    )
+
+
+def around_all(rects: Sequence[Rect], margin: int = 0) -> Rect | None:
+    """The smallest rectangle that holds them all, and so much more to each side."""
+    if not rects:
+        return None
+    left, top = min(r.x for r in rects) - margin, min(r.y for r in rects) - margin
+    right = max(r.x + r.width for r in rects) + margin
+    bottom = max(r.y + r.height for r in rects) + margin
+    return Rect(left, top, right - left, bottom - top)
 
 
 def inch_of(said: float) -> float:
@@ -193,6 +231,7 @@ def free_rects(room: Rect, taken: Sequence[Rect], least: tuple[int, int]) -> Ite
 
 
 __all__ = [
+    "AREA",
     "BUTTON",
     "FOCUS",
     "INCH",
@@ -207,6 +246,8 @@ __all__ = [
     "Zone",
     "apart",
     "area",
+    "around_all",
+    "framed",
     "holds",
     "inch_of",
     "picture",

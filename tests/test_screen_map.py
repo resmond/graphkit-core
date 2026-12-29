@@ -8,6 +8,7 @@ import pytest
 from graphkit_core import avatar
 from graphkit_core.avatar import Bars, may_shrink, stand
 from graphkit_core.screen_map import (
+    AREA,
     BUTTON,
     FOCUS,
     IN_USE,
@@ -17,6 +18,8 @@ from graphkit_core.screen_map import (
     Part,
     ScreenMap,
     area,
+    around_all,
+    framed,
     holds,
     inch_of,
     picture,
@@ -201,3 +204,42 @@ def test_the_line_comes_to_a_row_by_the_shortest_way_over_its_card():
     grown = Rect(card.x - 9, card.y - 9, card.width + 18, card.height + 18)
     assert not shared(there.at, grown)  # with room between
     assert inches(screen, there) < 1.25 * (row.at.x - card.x) / 96 + 0.3
+
+
+def test_labels_stand_against_the_box_off_each_other_and_off_the_main_line():
+    screen, box = ScreenMap(SCREENS[0]), Rect(1000, 500, *BOX)
+    start = (1420, 700)
+    targets = [Rect(300, 550, 80, 30), Rect(1150, 1200, 80, 30), Rect(1200, 1250, 80, 30)]
+    size = (180, 30)
+    got = avatar.snuggle(box, [(size, t) for t in targets], screen, start)
+    for i, at in enumerate(got):
+        assert not any(shared(at, r) for r in (box, *got[:i], *got[i + 1 :]))
+        near = Rect(at.x - 5, at.y - 5, at.width + 10, at.height + 10)
+        assert any(shared(near, r) for r in (box, *got[:i], *got[i + 1 :]))  # close against it
+        assert start not in avatar.corners(at)
+    assert got[0].x < box.x and got[1].y > box.y + box.height  # each toward its own target
+
+
+def test_a_frame_is_open_where_the_graph_goes_on():
+    port = Rect(100, 100, 1000, 800)
+    assert framed(Rect(200, 200, 300, 100), port) == (Rect(200, 200, 300, 100), frozenset())
+    at, sides = framed(Rect(0, 200, 3000, 100), port)
+    assert at == Rect(100, 200, 1000, 100) and sides == {"left", "right"}
+    assert framed(Rect(2000, 0, 10, 10), port) is None
+    assert around_all([Rect(0, 0, 10, 10), Rect(50, 40, 10, 10)], 5) == Rect(-5, -5, 70, 60)
+    assert around_all([]) is None
+
+
+def test_all_the_nodes_are_framed_however_small_and_the_box_stands_outside():
+    nodes = [Part(Rect(x, 700, 60, 30), NODE) for x in (1000, 1300)]
+    hull = Part(Rect(990, 690, 380, 50), AREA, FOCUS)
+    screen = picture(SCREENS[0], nodes, hull)
+    there = stand(screen, BOX, Rect(1010, 600, *BOX))
+    assert screen.large and there.tip is None and not shared(there.at, hull.at)
+
+
+def test_what_is_said_of_a_window_stands_beside_it_if_there_is_room():
+    room = SCREENS[0]
+    dock, graph = Part(Rect(0, 60, 600, 1300), PANEL), Part(Rect(610, 60, 1950, 1300), PANEL, FOCUS)
+    there = stand(picture(room, [dock], graph), BOX, Rect(1500, 600, *BOX))
+    assert there.at.x + BOX[0] <= 610

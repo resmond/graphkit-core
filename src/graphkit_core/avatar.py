@@ -14,6 +14,10 @@ Everything is weighed in inches, so that one number means the same on every scre
 Two things about the box vary apart from each other. Its **form** is the person's choice: full, or
 shrunk to a few bars that move with the voice. Its **content** follows from the script. It is shrunk
 only while a voice reads and there is nothing in it to choose but to go on (``may_shrink``).
+
+**Secondary targets** (D104). Each has a label with a check box close against the box (``snuggle``),
+where its own line begins. A tick means "got it": ``Around.also`` says what there is, and the
+drawing takes away what was ticked. **What is not referred to is dimmed** by ``Around.dim``.
 """
 
 from __future__ import annotations
@@ -48,7 +52,7 @@ INSET = 40  # px along a wide target's edge: where the arrow meets it
 # what an inch² of something covered costs, against an inch of line; and covering it at all
 COVERS = {BUTTON: 3.0, WORDS: 2.0, NODE: 1.5, PANEL: 0.15, IN_USE: 200.0}
 IN_SCOPE, AT_ALL = 200.0, 20.0
-GROUND = 0.2  # an inch² of a large target itself
+GROUND = 1.0  # an inch² of a large target itself
 WRONG_SIDE = 3.0  # it stands toward an edge the target is near to
 MIDDLE = 1 / 6  # of the window, to each side of its middle: no edge is near
 # an inch of the line over words, over the panel that the target is in, or over what is in scope
@@ -64,6 +68,38 @@ FULL, SHRUNK = FORMS = ("full", "shrunk")
 NEXT = "Next"
 BARS, BAR_STEP = 9, 0.08  # how many bars, and the seconds that each stands for
 BAR_FALLS = 0.35  # s from the loudest to nothing once the voice has ended
+
+
+DIM = 0.3  # of the window's ground, over what is not referred to
+DIMMEST = 0.6
+MOST_ALSO = 3  # secondary targets
+GAP = 4  # px between the box and a label, and between two labels
+SECOND = 0.6  # their lines and rings, against the main one's
+
+
+@dataclass(frozen=True)
+class Also:
+    """A secondary target, and what its label says."""
+
+    target: str
+    says: str
+
+
+@dataclass(frozen=True)
+class Around:
+    """What a step refers to beside its target. ``scope``: targets that belong to it. ``dim``: how
+    much the rest is dimmed (None: as usual)."""
+
+    scope: tuple[str, ...] = ()
+    also: tuple[Also, ...] = ()
+    dim: float | None = None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (*self.scope, *(a.target for a in self.also))
+
+
+ALONE = Around()
 
 
 @dataclass(frozen=True)
@@ -239,6 +275,55 @@ def stand(
     return Stand(best, *line(best, pointed)) if pointed is not None else Stand(best)
 
 
+def snuggle(
+    box: Rect,
+    labels: Sequence[tuple[tuple[int, int], Rect]],
+    screen: ScreenMap,
+    start: Point | None,
+) -> list[Rect]:
+    """Where each label stands, close against the box: ``labels`` are their sizes and targets. On
+    the side where its line is short, off the other labels and off the corner where the main line
+    begins (``start``)."""
+    out: list[Rect] = []
+    for (w, h), target in labels:
+        right, bottom = box.x + box.width, box.y + box.height
+        xs = (box.x, box.x + (box.width - w) // 2, right - w)
+        ys = (box.y, box.y + (box.height - h) // 2, bottom - h)
+        spots = [Rect(x, y, w, h) for x in xs for y in (box.y - GAP - h, bottom + GAP)]
+        spots += [Rect(x, y, w, h) for y in ys for x in (box.x - GAP - w, right + GAP)]
+        for other in out:  # a second row, or further along
+            spots += [
+                Rect(other.x, other.y - GAP - h, w, h),
+                Rect(other.x, other.y + other.height + GAP, w, h),
+                Rect(other.x + other.width + GAP, other.y, w, h),
+                Rect(other.x - GAP - w, other.y, w, h),
+            ]
+
+        def cost(at: Rect, target: Rect = target) -> float:
+            a, b = line(at, target)
+            total = math.dist(a, b) / screen.inch + _covering(at, screen)
+            total += _crossing(a, b, screen, target)
+            if any(shared(at, r) for r in (box, *out)) or not holds(screen.room, at):
+                total += 1000.0
+            if start and shared(Rect(start[0] - GAP, start[1] - GAP, 2 * GAP, 2 * GAP), at):
+                total += AT_ALL
+            if _passes(a, b, box):
+                total += AT_ALL
+            return total
+
+        out.append(min(spots, key=lambda at: (cost(at), at.x, at.y)))
+    return out
+
+
+def _passes(a: Point, b: Point, r: Rect) -> bool:
+    """Whether the line runs over ``r``."""
+    return any(
+        r.x < a[0] + (b[0] - a[0]) * i / 40 < r.x + r.width
+        and r.y < a[1] + (b[1] - a[1]) * i / 40 < r.y + r.height
+        for i in range(1, 40)
+    )
+
+
 def kept_at(box: Rect, size: tuple[int, int], start: Point | None) -> Rect:
     """The box with another size, whose line goes on from the same corner (None: its top left)."""
     w, h = size
@@ -278,6 +363,13 @@ class Bars:
 
 
 __all__ = [
+    "ALONE",
+    "DIM",
+    "DIMMEST",
+    "MOST_ALSO",
+    "SECOND",
+    "Also",
+    "Around",
     "BARS",
     "FORMS",
     "FULL",
@@ -288,5 +380,6 @@ __all__ = [
     "kept_at",
     "line",
     "may_shrink",
+    "snuggle",
     "stand",
 ]

@@ -65,3 +65,10 @@ def test_the_colours_one_can_choose_are_all_there():
     assert {name for name, _ in design.PATH_CHOICES} < set(design.PATH_LOOKS)
     assert design.path_look("calmer") == "calmer"
     assert design.path_look("plain") == design.path_look(None) == design.PATH_LOOK
+
+
+def test_the_strip_has_five_schemes_and_none_is_amber():
+    names = [name for name, _ in design.STRIP_CHOICES]
+    assert len(names) == 5 and set(names) == set(design.STRIP_LOOKS)
+    assert not any(look.swatch == "amber" for look in design.STRIP_LOOKS.values())
+    assert design.strip_look("violet") == "violet" and design.strip_look(3) == design.STRIP_LOOK

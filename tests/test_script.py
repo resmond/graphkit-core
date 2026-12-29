@@ -5,6 +5,7 @@ import json
 import pytest
 from test_guide import FakeDisplay, call
 
+from graphkit_core.avatar import Also, Around
 from graphkit_core.guide import DRIVING, IDLE, NEXT, PAUSED, STOPPED, Guide, Target, guide_tools
 from graphkit_core.rpc.protocol import Dispatcher, Session
 from graphkit_core.sequence import AHEAD, DONE, FAILED, NOT_CHECKED, NOW, PASSED
@@ -13,6 +14,7 @@ from graphkit_core.sequence.run import BACK, LEAVE, SETTLE, TRIES, ScriptRun
 from graphkit_core.sequence.script import ScriptError, load_script, read_script, script_files
 from graphkit_core.tools import ToolSpec
 
+ALSO = '{ target = "a", says = "b" }'
 SCRIPT = """
 kind = "guide script"
 title = "Show it"
@@ -275,6 +277,10 @@ def test_a_hidden_panel_is_brought_up_by_the_guide(window, guide):
         ('wait = "verdict"', 'wait = "press"', "needs the target"),
         ('wait = "verdict"', 'spoken_question = "Well?"', "goes with a question"),
         ('wait = "verdict"', 'scope = "graph"', "a list of names"),
+        ('wait = "verdict"', 'also = ["graph"]', "also is a list"),
+        ('wait = "verdict"', 'also = [{ target = "a" }]', "says is missing"),
+        ('wait = "verdict"', f"also = [{', '.join(4 * [ALSO])}]", "at most 3 targets"),
+        ('wait = "verdict"', "dim = 0.9", "a number from 0"),
         ('press = ["panel.lenses"]', 'press = "panel.lenses"', "a list of names"),
         ('text = "Thank you."', 'text = "Thank you."\nrun = "rm"', "run is not known"),
         ('verdict = "approved"', 'mood = "good"', "mood is not known"),
@@ -291,7 +297,7 @@ def test_a_wrong_script_says_what_is_wrong(old, new, says):
 def test_what_is_in_scope_goes_to_the_display_before_the_pointer_and_with_the_callout(window):
     told = []
     window.prepare = lambda *args: told.append(args)
-    asked = 'scope = ["lenses.accept"]\nspoken_question = "Will you press it?"\n'
+    asked = 'scope = ["lenses.accept"]\nalso = [{ target = "lenses.show", says = "here" }]\nspoken_question = "Will you press it?"\n'
     text = SCRIPT.replace(
         'question = "Press it."', f'text = "This."\nquestion = "Press it."\n{asked}'
     )
@@ -301,8 +307,9 @@ def test_what_is_in_scope_goes_to_the_display_before_the_pointer_and_with_the_ca
     window.answer("choice", "Start")
     run.go("try")
     window.wait(3)
-    assert told[-1] == ("This.", (), "Press it.", ("lenses.accept",))
-    assert window.keep == ("lenses.accept",)
+    keep = ("lenses.accept", "lenses.show")
+    around = Around(("lenses.accept",), (Also("lenses.show", "here"),))
+    assert told[-1] == ("This.", (), "Press it.", keep, around) and window.keep == keep
     assert ("This.", "", "", "Press it.", "Will you press it?") in ScriptRun.words_of(run.script)
 
 

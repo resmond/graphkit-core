@@ -23,6 +23,10 @@
     spoken_question = "..."              # the same for the ear, said after the rest (D103)
     scope = ["card:view-card"]           # targets that belong to what is explained: the box covers
                                          # none of them (the target's own panel is always in scope)
+    also = [                             # up to three more targets, each with a label to tick
+        { target = "node:a", says = "where it comes from" },     # when it is understood (D104)
+    ]
+    dim = 0.15                           # how much all else is dimmed, 0 to 0.6 (left out: 0.3)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,
                                          # for what comes when it comes (a question of the chat)
@@ -64,6 +68,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
+from graphkit_core.avatar import DIMMEST, MOST_ALSO, Also, Around
 from graphkit_core.cues import Cue, CueError, read_cues
 from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
 
@@ -75,6 +80,7 @@ ROWS, PAGES = ("review.list:", "lenses.members:"), ("review.step:", "lenses.step
 INTRODUCTION = "Introduction"
 MAX_FILE, MAX_STEPS = 200_000, 40
 MAX_DETOURS = 6  # of a step
+MAX_LABEL = 40  # what a secondary target's label says
 
 
 class ScriptError(ValueError):
@@ -126,6 +132,8 @@ class ScriptStep:
     question: str = ""
     spoken_question: str = ""
     scope: tuple[str, ...] = ()
+    also: tuple[Also, ...] = ()
+    dim: float | None = None
     wait: str = NEXT
     until: str = ""
     needs: str = ""
@@ -140,7 +148,11 @@ class ScriptStep:
     def keeps(self) -> tuple[str, ...]:
         """The targets its callout should not cover."""
         lit = (name for cue in self.cues for name in cue.show)
-        return tuple(dict.fromkeys([*lit, *self.scope]))
+        return tuple(dict.fromkeys([*lit, *self.around.names]))
+
+    @property
+    def around(self) -> Around:
+        return Around(self.scope, self.also, self.dim)
 
     @property
     def place(self) -> tuple[str, str] | None:
@@ -248,6 +260,29 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
     return tuple(out)
 
 
+def _also(data: Any, where: str) -> tuple[Also, ...]:
+    if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
+        raise ScriptError(f'{where}: also is a list, as [{{ target = "...", says = "..." }}]')
+    if len(data) > MOST_ALSO:
+        raise ScriptError(f"{where}: also names at most {MOST_ALSO} targets, not {len(data)}")
+    out = []
+    for d in data:
+        _known(d, {"target", "says"}, f"{where}, also")
+        out.append(
+            Also(_text(d, "target", where, 300, True), _text(d, "says", where, MAX_LABEL, True))
+        )
+    return tuple(out)
+
+
+def _dim(data: Mapping[str, Any], where: str) -> float | None:
+    dim = data.get("dim")
+    if dim is None:
+        return None
+    if isinstance(dim, bool) or not isinstance(dim, int | float) or not 0 <= dim <= DIMMEST:
+        raise ScriptError(f"{where}: dim is a number from 0 to {DIMMEST}")
+    return float(dim)
+
+
 def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
     name = _text(data, "name", f"step {n}", 40, needed=True)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
@@ -296,6 +331,8 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         _text(data, "title", where, MAX_TITLE, needed=True),
         press=_names(data, "press", where),
         scope=_names(data, "scope", where),
+        also=_also(data.get("also", []), where),
+        dim=_dim(data, where),
         wait=wait,
         key=key,
         cues=cues,

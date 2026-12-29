@@ -168,6 +168,42 @@ PATH_LOOK = "rich"
 PATH_SWATCH = {"guide": "teal", "person": "violet", "done": "green"}
 
 
+@dataclass(frozen=True)
+class StripLook:
+    """The control strip of the scriptpath card and what it lies on (qt-graphkit D104). ``swatch``:
+    its colour ("": none, only greys); the others are shares of it, 0 to 1."""
+
+    swatch: str = ""
+    band: float = 0.0  # the ground that the strip lies on
+    box: float = 0.0  # the strip
+    line: float = 0.0  # its edge
+    button: float = 0.0  # the buttons' ground
+    flat: bool = False  # the buttons have an edge and no ground
+
+
+# five schemes, all about as strong as the rich card; none is amber, which says where to look
+STRIP_LOOKS = {
+    "plain": StripLook(),
+    "teal": StripLook("teal", band=0.2, box=0.34, line=0.8, button=0.5),
+    "blue": StripLook("azure", band=0.16, box=0.3, line=0.8, button=0.45),
+    "violet": StripLook("violet", band=0.16, box=0.3, line=0.8, button=0.45),
+    "lines": StripLook("teal", band=0.0, box=0.0, line=1.0, flat=True),
+}
+STRIP_CHOICES = (
+    ("plain", "As now"),
+    ("teal", "Teal"),
+    ("blue", "Blue"),
+    ("violet", "Violet"),
+    ("lines", "Lines only"),
+)
+STRIP_LOOK = "plain"
+
+
+def strip_look(name: object) -> str:
+    """``name`` if it can be chosen, else the one to begin with."""
+    return name if any(name == key for key, _ in STRIP_CHOICES) else STRIP_LOOK
+
+
 def path_look(name: object) -> str:
     """``name`` if it can be chosen, else the one to begin with."""
     return name if any(name == key for key, _ in PATH_CHOICES) else PATH_LOOK

@@ -424,7 +424,7 @@ class ScriptRun(Track):
                     step.spoken,
                     step.spoken_more,
                     step.cues,
-                    step.scope,
+                    step.around,
                 ),
                 lambda _at: self._play(step),
             )
@@ -440,7 +440,7 @@ class ScriptRun(Track):
                 spoken_more=step.spoken_more,
                 cues=step.cues,
                 question=step.question,
-                scope=step.scope,
+                around=step.around,
                 spoken_question=step.spoken_question,
                 wait=MAX_WAIT_SECONDS,
             ),
