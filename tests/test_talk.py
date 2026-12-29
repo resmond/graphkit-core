@@ -535,3 +535,13 @@ def test_a_box_shows_the_voices_own_words_only_while_there_is_a_voice(voice):
     assert talk.own_words("Shown, and read as it is") == ""
     talk.callout_gone()
     assert talk.own_words("Shown") is None
+
+
+def test_the_computers_own_voice_only_says_that_it_speaks(voice):
+    """It gives no recording to look at, and has no name."""
+    talk = Talk(voice)
+    talk.choose(SPEAKING, ON)
+    talk.callout("Shown", "Words for the ear.")
+    assert talk.aloud().loud == 0.5 and talk.speaker.who() == ""
+    voice.done("")
+    assert talk.aloud().loud == 0

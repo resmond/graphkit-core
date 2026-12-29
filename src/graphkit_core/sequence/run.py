@@ -83,7 +83,6 @@ from graphkit_core.sequence.track import START, Cursor, Notes, Piece, Track
 from graphkit_core.talk import OFF as NOT_AT_ALL
 from graphkit_core.talk import SAID, SPEAKING, Place
 from graphkit_core.talk.text import clean, speakable
-from graphkit_core.talk.voices import COMPUTER
 from graphkit_core.tools import Later
 
 GUIDE, PERSON = "guide", "person"  # the lanes
@@ -901,10 +900,8 @@ class ScriptRun(Track):
     def _voice(self) -> str:
         """Who leads, for the lane: the voice by its name ("Ada (local)" is Ada), if one speaks."""
         talk = self.guide.talk
-        speaker = talk.speaker
-        if talk.row(SPEAKING).choice == NOT_AT_ALL or speaker.first == COMPUTER:
-            return "Guide"
-        return speaker.title(speaker.first).partition(" (")[0].strip() or "Guide"
+        silent = talk.row(SPEAKING).choice == NOT_AT_ALL
+        return "Guide" if silent else talk.speaker.who() or "Guide"
 
     def notes(self) -> Notes:
         at = self.cursor.at

@@ -26,6 +26,7 @@ from typing import Any
 
 from graphkit_core.talk import making
 from graphkit_core.talk.emphasis import EASE, Lit, alone, emphasis
+from graphkit_core.talk.loudness import level_at, loudness
 from graphkit_core.talk.players import Player
 from graphkit_core.talk.recordings import Recording, Recordings
 from graphkit_core.talk.speech import PACES, Voice, rate_of
@@ -37,6 +38,7 @@ PLAYER_STARTS = 0.12  # s until a player that was started sounds (measured, D53)
 FRESH = 10  # s a failure counts for the line it was made ahead for, so it is not sent twice
 AT_ONCE = 3  # recordings one voice makes at the same time
 NO_VOICE = "no voice yet"
+SPEAKS = 0.5  # how loud a voice is of which only is known that it speaks
 QUIET, MAKING, SOUNDING = "quiet", "making", "sounding"
 READY, BUSY, OWN = "ready", "busy", "own"  # of a recording made ahead, with MAKING
 
@@ -100,6 +102,8 @@ class Speaker:
         self._stretches: tuple[Stretch, ...] = ()  # of the line that sounds, for the eye
         self._by_word = False  # those are words, not sentences
         self._skipped = 0.0  # how far into the line it began
+        self._loud: tuple[float, ...] = ()  # how loud its recording is, step by step (D102)
+        self._paced = 1.0  # seconds of the recording in a second
         self._starts = 0.0  # what the player needs before it sounds
         self._sounded = 0.0  # when it began
         self._job: _Job | None = None
@@ -143,6 +147,12 @@ class Speaker:
             return [COMPUTER]
         at = self.order.index(first) + 1 if first in self.order else 0
         return [first, *self.order[at:], COMPUTER]
+
+    def who(self) -> str:
+        """The name, for a person, of the voice that speaks now, or that would be the first to:
+        "Ada (local)" is Ada. Empty: this computer's own, which has none."""
+        by = (self._job.by if self._job is not None else "") or self.first
+        return "" if by == COMPUTER else self.title(by).partition(" (")[0].strip()
 
     def available(self) -> str:
         """Empty when some voice can speak, else why none can."""
@@ -255,12 +265,25 @@ class Speaker:
         sounds."""
         if self._job is None or not self._job.by:
             return ()
-        late = self.delay + self._starts
-        now = self.clock() - self._sounded - late + self._skipped
+        late, now = self.delay + self._starts, self._now()
         since = [s for s in self._stretches if s.end > self._job.since]
         if not self._by_word:
             return alone(since, now)
         return emphasis(since, now, first=self._skipped - late + EASE / 2)
+
+    def _now(self) -> float:
+        """The second of the line that is heard."""
+        return self.clock() - self._sounded - self.delay - self._starts + self._skipped
+
+    def loud(self) -> float:
+        """How loud the voice is that is heard now, from 0 to 1 (qt-graphkit D102). For a voice
+        without a recording that can be looked at only that it speaks."""
+        if self._job is None or not self._job.by:
+            return 0.0
+        now = self._now()
+        if self._loud:
+            return level_at(self._loud, now * self._paced)
+        return SPEAKS if now >= 0 else 0.0
 
     def stop(self) -> None:
         """At once, and only what we say. A recording being made is still kept."""
@@ -328,6 +351,7 @@ class Speaker:
         self._stretches = stretches(job.line.text, pace=self.pace)
         self._by_word = False
         self._skipped, self._starts = moment(job.since) if job.since else 0.0, 0.0
+        self._loud = ()
         self._sounds(job, COMPUTER, self.own.name, self.own.settings)
         self.own.speak(
             job.line.text[job.since :], lambda problem="": self._ended(job, COMPUTER, problem)
@@ -380,6 +404,7 @@ class Speaker:
         skip = {"since": moment(since) * pace} if since else {}  # seconds of the recording
         self.moment = _from(moment, since)
         self._skipped, self._starts = moment(since) if since else 0.0, PLAYER_STARTS
+        self._loud, self._paced = loudness(got.path), pace
         self._sounds(job, voice.name, voice.name, voice.settings)
         if note := self.player.note(pace):
             self.because = ", ".join(x for x in (self.because, note) if x)

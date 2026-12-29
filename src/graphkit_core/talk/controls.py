@@ -174,6 +174,7 @@ class Aloud:
     text: str
     rest: str = ""  # what More would go on with
     lit: tuple[Lit, ...] = ()  # the parts of ``text`` that stand out now, and how much (D99)
+    loud: float = 0.0  # how loud the voice is now, 0 to 1 (D102)
 
 
 @dataclass(frozen=True)
@@ -325,7 +326,7 @@ class Talk:
             line = reading.lines[len(reading.lines) - len(reading.left) - 1]
             state = SAYING if self.row(SPEAKING).activity == TALKING else MAKING_IT
             rest = c.more.text if c and c.more and c.more is not line else ""
-            return Aloud(state, line.text, rest, self.speaker.lit())
+            return Aloud(state, line.text, rest, self.speaker.lit(), self.speaker.loud())
         if c is None:
             return None
         state = COMING if c is self._coming else SAID if c.read else SILENT

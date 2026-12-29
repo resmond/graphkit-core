@@ -166,6 +166,29 @@ def test_a_command_voice_is_recorded_once_and_played_at_the_pace(studio):
     assert [e["voice"] for e in logged] == ["narrator"] * 2
 
 
+def test_the_voice_that_speaks_is_named_and_its_loudness_goes_with_its_pace(studio):
+    """For the mark that moves with it (qt-graphkit D102)."""
+    s, now = studio, [100.0]
+    with wave.open(str(s.folder / "sound.wav"), "wb") as w:  # a second of silence, one of sound
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(bytes(16000) + b"\x00\x40\x00\xc0" * 4000)
+    s.voices(narrator=s.narrator(title="Ada (local)"))
+    s.speaker.clock = lambda: now[0]
+    s.talk.choose(SPEAKING, ON)
+    s.talk.set_pace(1.25)
+    assert s.speaker.who() == "Ada" and s.speaker.loud() == 0
+    s.talk.callout("Shown", "Words.")
+    s.until(lambda: s.player.played)
+    now[0] += 0.5
+    assert s.talk.aloud().loud == 0
+    now[0] += 0.8  # 1.3 s, less the player's start: 1.5 s of the recording at this pace
+    assert s.talk.aloud().loud > 0.9
+    s.player.done("")
+    assert s.speaker.loud() == 0
+
+
 def test_a_recording_is_another_one_for_another_voice_or_setting_not_for_another_place(studio):
     s = studio
 
