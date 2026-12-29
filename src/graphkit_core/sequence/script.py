@@ -25,7 +25,10 @@
                                          # none of them (the target's own panel is always in scope)
     also = [                             # up to three more targets, each with a label to tick
         { target = "node:a", says = "where it comes from" },     # when it is understood (D104)
+        # kind = "instead": several equal ones, numbered, at a step without a target; "standing": it
+        # has nothing to do with the step, and stays at each later step until it is ticked (D105)
     ]
+    options = ["pace"]                   # what the person may choose here: spreads of the host's
     dim = 0.15                           # how much all else is dimmed, 0 to 0.6 (left out: 0.3)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,
@@ -64,11 +67,21 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.avatar import DIMMEST, MOST_ALSO, Also, Around
+from graphkit_core.avatar import (
+    DIMMEST,
+    INSTEAD,
+    KINDS,
+    MOST_ALSO,
+    MOST_STANDING,
+    STANDING,
+    TOGETHER,
+    Also,
+    Around,
+)
 from graphkit_core.cues import Cue, CueError, read_cues
 from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
 
@@ -134,6 +147,7 @@ class ScriptStep:
     scope: tuple[str, ...] = ()
     also: tuple[Also, ...] = ()
     dim: float | None = None
+    options: tuple[str, ...] = ()
     wait: str = NEXT
     until: str = ""
     needs: str = ""
@@ -152,7 +166,7 @@ class ScriptStep:
 
     @property
     def around(self) -> Around:
-        return Around(self.scope, self.also, self.dim)
+        return Around(self.scope, self.also, self.dim, self.options)
 
     @property
     def place(self) -> tuple[str, str] | None:
@@ -179,6 +193,14 @@ class Script:
 
     def step(self, name: str) -> ScriptStep:
         return next(s for s in self.steps if s.name == name)
+
+    def around(self, step: ScriptStep) -> Around:
+        """What this step refers to, with the labels that stand since an earlier one."""
+        before = self.steps[: self.steps.index(step)]
+        mine = {a.target for a in step.also}
+        since = {a.target: a for s in before for a in s.also if a.kind == STANDING}
+        more = tuple(a for target, a in since.items() if target not in mine)
+        return replace(step.around, also=(*step.also, *more))
 
     def silent(self) -> tuple[str, ...]:
         """The steps where something is pressed and nothing is said to change: a person would press
@@ -260,17 +282,22 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
     return tuple(out)
 
 
-def _also(data: Any, where: str) -> tuple[Also, ...]:
+def _also(data: Any, where: str, target: str) -> tuple[Also, ...]:
     if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
         raise ScriptError(f'{where}: also is a list, as [{{ target = "...", says = "..." }}]')
-    if len(data) > MOST_ALSO:
-        raise ScriptError(f"{where}: also names at most {MOST_ALSO} targets, not {len(data)}")
     out = []
     for d in data:
-        _known(d, {"target", "says"}, f"{where}, also")
-        out.append(
-            Also(_text(d, "target", where, 300, True), _text(d, "says", where, MAX_LABEL, True))
-        )
+        _known(d, {"target", "says", "kind"}, f"{where}, also")
+        kind = d.get("kind", TOGETHER)
+        if kind not in KINDS:
+            raise ScriptError(f"{where}: a label's kind is one of {', '.join(KINDS)}, not {kind!r}")
+        says = _text(d, "says", where, MAX_LABEL, True)
+        out.append(Also(_text(d, "target", where, 300, True), says, kind))
+    own = [a.kind for a in out if a.kind != STANDING]
+    if len(own) > MOST_ALSO:
+        raise ScriptError(f"{where}: also names at most {MOST_ALSO} targets, not {len(own)}")
+    if INSTEAD in own and (target or set(own) != {INSTEAD}):
+        raise ScriptError(f'{where}: "instead" labels stand alone, at a step without a target')
     return tuple(out)
 
 
@@ -331,7 +358,8 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         _text(data, "title", where, MAX_TITLE, needed=True),
         press=_names(data, "press", where),
         scope=_names(data, "scope", where),
-        also=_also(data.get("also", []), where),
+        also=_also(data.get("also", []), where, said["target"]),
+        options=_names(data, "options", where),
         dim=_dim(data, where),
         wait=wait,
         key=key,
@@ -359,6 +387,9 @@ def read_script(text: str) -> Script:
     names = [s.name for s in made]
     if twice := sorted({n for n in names if names.count(n) > 1}):
         raise ScriptError(f"two steps have the name {twice[0]}")
+    standing = {a.target for s in made for a in s.also if a.kind == STANDING}
+    if len(standing) > MOST_STANDING:
+        raise ScriptError(f"a script has at most {MOST_STANDING} standing labels")
     return Script(
         _text(data, "title", "the script", MAX_TITLE, needed=True),
         made,

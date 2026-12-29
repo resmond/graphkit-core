@@ -1,0 +1,71 @@
+"""When a panel that is only there for a while lets what lies under it show through (no Qt;
+qt-graphkit D105).
+
+It is see-through while it is in the way, that is while it covers something one may want to see. The
+person moves the mouse onto it to have it back: once the mouse has rested there a moment
+(``RESTS``), so that a mouse that only passes by changes nothing. It goes back a moment after the
+mouse has left (``LEAVES``). This is only for such panels: any other opens when it is asked to.
+"""
+
+from __future__ import annotations
+
+import math
+
+from graphkit_core.options import Spread
+from graphkit_core.screen_map import BUTTON, FOCUS, NODE, WORDS, ScreenMap, area, shared
+from graphkit_core.space import Rect
+
+RESTS, LEAVES = 0.35, 0.8  # s
+STILL = 6  # px: a hand that rests moves so much
+LEAST = 0.01  # of the panel: what it covers of a thing and may be left unsaid
+THROUGH = {"light": 0.35, "medium": 0.55, "strong": 0.75}  # how much shows through
+SEEN = Spread(
+    "through",
+    "How much shows through",
+    (("light", "Light"), ("medium", "Medium"), ("strong", "Strong")),
+    "medium",
+)
+BLURRED, SHARP = "blurred", "sharp"
+BLUR = Spread("blur", "What lies behind it", ((BLURRED, "Blurred"), (SHARP, "As it is")), BLURRED)
+
+
+def in_the_way(at: Rect, screen: ScreenMap) -> bool:
+    """Whether a panel here covers something: a node, words, a button, or what is spoken of."""
+    kinds = (NODE, WORDS, BUTTON)
+    return any(
+        shared(at, p.at) > LEAST * area(at) or (p.kind == NODE and shared(at, p.at) > 0)
+        for p in screen.parts
+        if p.kind in kinds or p.role == FOCUS
+    )
+
+
+class SeeThrough:
+    """One panel's state. ``follow`` is told how it is now, many times a second."""
+
+    def __init__(self) -> None:
+        self.on = False
+        self._back = False  # the person has it back
+        self._rest: tuple[tuple[int, int], float] | None = None  # where the mouse rests, since when
+        self._left: float | None = None
+
+    def follow(self, covers: bool, mouse: tuple[int, int] | None, now: float) -> bool:
+        """``covers``: it is in the way; ``mouse``: where that is on the panel (None: not on it).
+        Whether it is see-through."""
+        if mouse is None:
+            self._rest = None
+            self._left = now if self._left is None else self._left
+            if self._back and now - self._left >= LEAVES:
+                self._back = False
+        else:
+            self._left = None
+            if self._rest is None or math.dist(mouse, self._rest[0]) > STILL:
+                self._rest = mouse, now
+            elif now - self._rest[1] >= RESTS:
+                self._back = True
+        if not self.on and mouse is not None:  # it does not go from under a hand that works in it
+            self._back = True
+        self.on = covers and not self._back
+        return self.on
+
+
+__all__ = ["BLUR", "BLURRED", "SEEN", "SHARP", "THROUGH", "SeeThrough", "in_the_way"]

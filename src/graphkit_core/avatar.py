@@ -17,7 +17,9 @@ only while a voice reads and there is nothing in it to choose but to go on (``ma
 
 **Secondary targets** (D104). Each has a label with a check box close against the box (``snuggle``),
 where its own line begins. A tick means "got it": ``Around.also`` says what there is, and the
-drawing takes away what was ticked. **What is not referred to is dimmed** by ``Around.dim``.
+drawing takes away what was ticked. A label is of one of three kinds (D105): it adds to the main
+target, it stands instead of one, or it has nothing to do with the step (``KINDS``). **What is not
+referred to is dimmed** by ``Around.dim``.
 """
 
 from __future__ import annotations
@@ -74,6 +76,11 @@ DIM = 0.3  # of the window's ground, over what is not referred to
 DIMMEST = 0.6
 MOST_ALSO = 3  # secondary targets
 GAP = 4  # px between the box and a label, and between two labels
+APART = 28  # px: a label that has nothing to do with the step stands so far from the box
+# a label's kind: it goes with the main target; it is one of several equal ones, with no main
+# target; or it is there whatever the step is about, until the person ticks it
+TOGETHER, INSTEAD, STANDING = KINDS = ("together", "instead", "standing")
+MOST_STANDING = 2
 SECOND = 0.6  # their lines and rings, against the main one's
 
 
@@ -83,20 +90,24 @@ class Also:
 
     target: str
     says: str
+    kind: str = TOGETHER
 
 
 @dataclass(frozen=True)
 class Around:
     """What a step refers to beside its target. ``scope``: targets that belong to it. ``dim``: how
-    much the rest is dimmed (None: as usual)."""
+    much the rest is dimmed (None: as usual). ``options``: what the person may choose here, by the
+    names of its spreads (``options``)."""
 
     scope: tuple[str, ...] = ()
     also: tuple[Also, ...] = ()
     dim: float | None = None
+    options: tuple[str, ...] = ()
 
     @property
     def names(self) -> tuple[str, ...]:
-        return (*self.scope, *(a.target for a in self.also))
+        """What the step is about."""
+        return (*self.scope, *(a.target for a in self.also if a.kind != STANDING))
 
 
 ALONE = Around()
@@ -241,7 +252,7 @@ def stand(
     pointed = focus if focus is not None and not screen.large else None
     zones = screen.quiet(size, last)
     middle = Rect(room.x + room.width // 2, room.y + room.height // 2, 0, 0)
-    to = pointed or last or middle
+    to = pointed or screen.toward or last or middle
     tries = [(_nearest(size, z.at, to), z.worth) for z in zones]
     for x in (room.x, room.x + room.width - size[0]):  # its corners, if nothing is free
         for y in (room.y, room.y + room.height - size[1]):
@@ -281,18 +292,22 @@ def snuggle(
     labels: Sequence[tuple[tuple[int, int], Rect]],
     screen: ScreenMap,
     start: Point | None,
+    gaps: Sequence[int] = (),
+    taken: Sequence[Rect] = (),
 ) -> list[Rect]:
     """Where each label stands, close against the box: ``labels`` are their sizes and targets. On
     the side where its line is short, off the other labels and off the corner where the main line
-    begins (``start``)."""
+    begins (``start``). ``gaps``: how far each stands off (else ``GAP``); ``taken``: what else is
+    at the box."""
     out: list[Rect] = []
-    for (w, h), target in labels:
+    for n, ((w, h), target) in enumerate(labels):
+        gap = gaps[n] if gaps else GAP
         right, bottom = box.x + box.width, box.y + box.height
         xs = (box.x, box.x + (box.width - w) // 2, right - w)
         ys = (box.y, box.y + (box.height - h) // 2, bottom - h)
-        spots = [Rect(x, y, w, h) for x in xs for y in (box.y - GAP - h, bottom + GAP)]
-        spots += [Rect(x, y, w, h) for y in ys for x in (box.x - GAP - w, right + GAP)]
-        for other in out:  # a second row, or further along
+        spots = [Rect(x, y, w, h) for x in xs for y in (box.y - gap - h, bottom + gap)]
+        spots += [Rect(x, y, w, h) for y in ys for x in (box.x - gap - w, right + gap)]
+        for other in (*taken, *out):  # a second row, or further along
             spots += [
                 Rect(other.x, other.y - GAP - h, w, h),
                 Rect(other.x, other.y + other.height + GAP, w, h),
@@ -304,7 +319,7 @@ def snuggle(
             a, b = line(at, target)
             total = math.dist(a, b) / screen.inch + _covering(at, screen)
             total += _crossing(a, b, screen, target)
-            if any(shared(at, r) for r in (box, *out)) or not holds(screen.room, at):
+            if any(shared(at, r) for r in (box, *taken, *out)) or not holds(screen.room, at):
                 total += 1000.0
             if start and shared(Rect(start[0] - GAP, start[1] - GAP, 2 * GAP, 2 * GAP), at):
                 total += AT_ALL
@@ -314,6 +329,21 @@ def snuggle(
 
         out.append(min(spots, key=lambda at: (cost(at), at.x, at.y)))
     return out
+
+
+def fold(box: Rect, size: tuple[int, int], screen: ScreenMap, start: Point | None) -> Rect:
+    """Where a bubble of this size folds out of the box: at the side where it covers the least, in
+    line with one of the box's edges, and off the line to the target."""
+    (w, h), right, bottom = size, box.x + box.width, box.y + box.height
+    spots = [Rect(x, y, w, h) for y in (box.y, bottom - h) for x in (right + GAP, box.x - GAP - w)]
+    spots += [Rect(x, y, w, h) for x in (box.x, right - w) for y in (bottom + GAP, box.y - GAP - h)]
+    ends = line(box, screen.focus) if start and screen.focus is not None else None
+
+    def cost(at: Rect) -> float:
+        out = 0.0 if holds(screen.room, at) else 1000.0
+        return out + _covering(at, screen) + (AT_ALL if ends and _passes(*ends, at) else 0.0)
+
+    return min(spots, key=cost)  # of equal ones the first: at its right
 
 
 def _passes(a: Point, b: Point, r: Rect) -> bool:
@@ -368,7 +398,12 @@ __all__ = [
     "DIM",
     "DIMMEST",
     "MOST_ALSO",
+    "INSTEAD",
+    "KINDS",
     "SECOND",
+    "STANDING",
+    "TOGETHER",
+    "fold",
     "Also",
     "Around",
     "BARS",

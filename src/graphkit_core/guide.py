@@ -734,6 +734,10 @@ class Guide:
         for name in around.names:
             if self.display.target(name) is None:
                 raise GuideError(f"no target {name!r} now: the step refers to it")
+        here = getattr(self.display, "options", None)
+        for name in around.options:
+            if here is None or name not in here.spreads:
+                raise GuideError(f"nothing called {name!r} can be chosen here")
         if (prepare := getattr(self.display, "prepare", None)) is not None:
             prepare(text, choices, question, _keeps(cues, around.names), around)
 

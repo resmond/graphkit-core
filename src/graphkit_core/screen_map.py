@@ -24,10 +24,11 @@ from graphkit_core.space import Rect
 
 # what a part is
 PANEL, BUTTON, WORDS, NODE, IN_USE = ("panel", "button", "words", "node", "in use")
-AREA = "area"  # around several things, as all the nodes of a graph: always framed
+AREA = "area"  # around several things, as all the nodes of a graph: pointed at while it can be
 KINDS = (PANEL, BUTTON, WORDS, NODE, IN_USE, AREA)
 FOCUS, SCOPE, REST = ROLES = ("focus", "scope", "")
 CELL = 16  # px: how finely free room is looked for
+FILLS = 0.5  # the same for an ``AREA``: beside a larger one there is no room
 LARGE = 0.15  # of the window's room: a target this large is framed, not pointed at
 ZONES = 6  # at most
 ALIKE = 0.6  # two zones that share so much of the smaller one: only the better is kept
@@ -58,6 +59,7 @@ class ScreenMap:
     room: Rect
     parts: tuple[Part, ...] = ()
     inch: float = INCH
+    toward: Rect | None = None  # with no focus: what several equal targets lie in
 
     @property
     def focus(self) -> Rect | None:
@@ -71,7 +73,8 @@ class ScreenMap:
     def large(self) -> bool:
         """The focus is so large that one frames it: an arrow at its edge would say nothing."""
         at = self.focus
-        return at is not None and (self.around or area(at) >= LARGE * area(self.room))
+        much = FILLS if self.around else LARGE
+        return at is not None and area(at) >= much * area(self.room)
 
     @property
     def around(self) -> bool:
@@ -93,7 +96,7 @@ class ScreenMap:
 
     def quiet(self, least: tuple[int, int] = (160, 90), last: Rect | None = None) -> list[Zone]:
         """The quiet zones of at least this size, the best first. ``last``: where the eye was."""
-        room, focus = self.room, self.focus
+        room, focus = self.room, self.focus or self.toward
         across = (room.width**2 + room.height**2) ** 0.5 or 1.0
 
         def near(at: Rect, other: Rect | None) -> float:
@@ -120,6 +123,7 @@ def picture(
     focus: Part | None = None,
     scope: Sequence[Rect] = (),
     inch: float = INCH,
+    toward: Rect | None = None,
 ) -> ScreenMap:
     """The map of what a host measured. ``focus``: what is spoken of now; ``scope``: what belongs to
     it. The panel that holds the focus does too, unless it is large itself."""
@@ -131,7 +135,7 @@ def picture(
         small = area(p.at) < LARGE * area(room)
         out.append(Part(p.at, p.kind, SCOPE, p.name) if around and small else p)
     out += [Part(at, WORDS, SCOPE) for at in scope if focus is None or at != focus.at]
-    return ScreenMap(room, tuple(out), inch)
+    return ScreenMap(room, tuple(out), inch, toward if focus is None else None)
 
 
 def framed(whole: Rect, port: Rect) -> tuple[Rect, frozenset[str]] | None:

@@ -230,12 +230,12 @@ def test_a_frame_is_open_where_the_graph_goes_on():
     assert around_all([]) is None
 
 
-def test_all_the_nodes_are_framed_however_small_and_the_box_stands_outside():
+def test_the_frame_around_all_the_nodes_is_pointed_at_from_outside():
     nodes = [Part(Rect(x, 700, 60, 30), NODE) for x in (1000, 1300)]
     hull = Part(Rect(990, 690, 380, 50), AREA, FOCUS)
     screen = picture(SCREENS[0], nodes, hull)
     there = stand(screen, BOX, Rect(1010, 600, *BOX))
-    assert screen.large and there.tip is None and not shared(there.at, hull.at)
+    assert not screen.large and there.tip is not None and not shared(there.at, hull.at)
 
 
 def test_what_is_said_of_a_window_stands_beside_it_if_there_is_room():

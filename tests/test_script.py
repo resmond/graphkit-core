@@ -279,6 +279,8 @@ def test_a_hidden_panel_is_brought_up_by_the_guide(window, guide):
         ('wait = "verdict"', 'scope = "graph"', "a list of names"),
         ('wait = "verdict"', 'also = ["graph"]', "also is a list"),
         ('wait = "verdict"', 'also = [{ target = "a" }]', "says is missing"),
+        ('wait = "verdict"', f"also = [{ALSO[:-2]}, kind = 1 }}]", "kind is one of"),
+        ('wait = "verdict"', f'also = [{ALSO}, {ALSO[:-2]}, kind = "instead" }}]', "alone"),
         ('wait = "verdict"', f"also = [{', '.join(4 * [ALSO])}]", "at most 3 targets"),
         ('wait = "verdict"', "dim = 0.9", "a number from 0"),
         ('press = ["panel.lenses"]', 'press = "panel.lenses"', "a list of names"),
@@ -691,3 +693,14 @@ def test_the_start_is_asked_at_the_end_of_the_approach(window, guide):
     run.approach = lambda: ("lenses.show", "nowhere")
     run.next()
     assert window.said[-1][1] == "lenses.show" and guide.state == "offered"
+
+
+def test_a_standing_label_is_there_from_its_step_on():
+    also = f'also = [{ALSO[:-2]}, kind = "standing" }}]'
+    script = read_script(
+        SCRIPT.replace('question = "Press it."', f'question = "Press it."\n{also}')
+    )
+    has = [len(script.around(s).also) for s in script.steps]
+    first = next(i for i, s in enumerate(script.steps) if s.also)
+    assert has == [0] * first + [1] * (len(has) - first)
+    assert "a" not in script.around(script.steps[-1]).names  # no step is about it
