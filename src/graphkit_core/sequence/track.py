@@ -97,6 +97,8 @@ class Notes:
     came: str = ""  # what did happen
     problem: str = ""
     over: bool = False  # it has ended
+    do: str = ""  # what waits for the person elsewhere, as they would be told: "Click View"
+    coming: bool = False  # the step was entered, and its words are not there yet
 
 
 class Track:

@@ -907,16 +907,22 @@ class ScriptRun(Track):
                 self.script.steps[0].spoken or self.script.steps[0].text,
                 "Start, in the main window" if offered else "",
                 problem=self.problem,
+                do="Press Start in the main window" if offered else "",
             )
         step = self.script.step(at)
-        waits = {PRESS: "", VERDICT: "A verdict. It is given in the main window."}.get(
-            step.wait, ""
-        )
-        if step.wait == PRESS:
+        waits = do = ""
+        if step.wait == VERDICT:
+            waits = "A verdict. It is given in the main window."
+            do = "Give your verdict in the main window"
+        elif step.wait == PRESS:
             t = self.guide.display.target(step.target)
-            waits = f"A press on: {t.title if t else step.target}"
+            name = t.title if t else step.target
+            waits, do = f"A press on: {name}", f"Click {name}"
+        if self.problem:
+            do = ""  # there is nothing to click: one may go on
         if self.guide.state == PAUSED:
             waits = "Paused. Carry on in the main window, or go to a step here."
+            do = "Carry on in the main window"
         after = self.script.step(self.cursor.next) if self.cursor.next else None
         return Notes(
             step.title,
@@ -933,6 +939,11 @@ class ScriptRun(Track):
             (after.spoken or after.text) if after else "",
             waits,
             problem=self.problem,
+            do=do,
+            coming=self.running
+            and self.guide.state == DRIVING
+            and not self.problem
+            and not self._shown(),
         )
 
     def _outcome(self) -> list[Piece]:

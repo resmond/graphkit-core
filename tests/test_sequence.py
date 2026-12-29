@@ -16,14 +16,27 @@ from graphkit_core.sequence import (
     START,
     Cursor,
     Mark,
+    Notes,
     Presenting,
     Strip,
     positions,
     screen_for,
 )
 from graphkit_core.sequence.model import lanes_of
-from graphkit_core.sequence.presenting import NOTHING_SAID, voice_head
-from graphkit_core.talk import ALL, ON, SPEAKING, Talk
+from graphkit_core.sequence.presenting import (
+    ANSWER,
+    DO,
+    GO_ON,
+    GOES_ON,
+    NOTHING_SAID,
+    NOWHERE,
+    WORDS,
+    attention,
+    go_on_says,
+    voice_head,
+)
+from graphkit_core.talk import ALL, ON, SPEAKING, Aloud, Talk
+from graphkit_core.talk.controls import COMING, SAID, SAYING, SILENT
 
 
 def test_order_is_even_and_a_clock_needs_times():
@@ -124,6 +137,7 @@ def test_what_a_presenter_reads_at_each_step(track):
     ]
     assert n.next_title == "Doubt" and "(1)" in n.next_words and not n.waits
     walk.go("Verdict")
+    assert "main window" in track.notes().do
     assert "main window" in track.notes().waits and "Change" in track.notes().words[0].text
     told = []
     track.watch(told.append)
@@ -189,3 +203,33 @@ def test_the_words_of_the_voice():
     talk.coming("Next.")
     talk.not_coming()
     assert talk.aloud() is None
+
+
+def test_one_thing_at_a_time_has_the_attention():
+    """The words while they are read, then what the person is to do (qt-graphkit D96)."""
+    here, ask = Notes("At a"), "Does it hide a box?"
+    reading, read, off = (Aloud(state, "Words.") for state in (SAYING, SAID, SILENT))
+    assert attention(here, reading, True, ask) == WORDS
+    assert attention(here, Aloud(COMING, "Words."), True, ask) == WORDS
+    assert attention(Notes("At a", coming=True), None, True, ask) == WORDS  # no flash before it
+    for aloud in (read, off, None):
+        assert attention(here, aloud, True, ask) == ANSWER
+        assert attention(here, aloud, True, ask, answered=True) == GO_ON
+        assert attention(here, aloud, True, "Press Next to go on.") == GO_ON
+    # the person begins before the voice is done: it does not call them back
+    assert attention(here, reading, True, ask, typing=True, typed=True) == ANSWER
+    assert attention(here, reading, True, ask, typed=True, answered=True) == GO_ON
+    click = Notes("At a", do="Click View")
+    assert attention(click, reading, True, "Click View.") == WORDS
+    assert attention(click, read, True, "Click View.") == DO
+    assert attention(click, read, True, "Click View.", typing=True, typed=True) == ANSWER
+    assert attention(Notes("Finished", over=True), None, False) == NOWHERE
+
+
+def test_the_button_that_goes_on_says_what_it_does_or_waits_for():
+    one = (Mark("a", "A"),)
+    assert go_on_says(Strip("x", one, can_next=True), Notes("")) == (GOES_ON, True)
+    last = Strip("x", one, can_next=True, next_says="Finish")
+    assert go_on_says(last, Notes("")) == ("Finish (space bar)", True)
+    assert go_on_says(last, Notes("", do="Click View")) == ("Click View", False)
+    assert go_on_says(Strip("x", one), Notes("")) == ("", False)

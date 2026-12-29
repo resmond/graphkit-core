@@ -1,12 +1,18 @@
 """What a presenter's window says beside the strip (no Qt; qt-graphkit D49, proposed): the time
 since the start, what the person last pressed, and the words of the voice. It asks no clock: each
 call is told what time it is. Nothing of it is kept or logged.
+
+**Where the eye belongs** (qt-graphkit D96): one thing in the window is amber, and ``attention``
+says which. The words while they are read aloud; then what the person is to do: click in the main
+window, answer the question, or go on.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
+from graphkit_core.sequence.model import Strip
+from graphkit_core.sequence.track import Notes
 from graphkit_core.talk.controls import COMING, MAKING_IT, SAID, SAYING, SILENT, Aloud
 
 VOICE = {
@@ -17,6 +23,50 @@ VOICE = {
     SILENT: "On the screen only: Speaking is off",
 }
 NOTHING_SAID = "The voice has nothing to say now"
+
+# what has the attention: the words, the answer to the question, what is to be done in the main
+# window, the button that goes on, or nothing (it is over)
+WORDS, ANSWER, DO, GO_ON, NOWHERE = "words", "answer", "do", "go on", ""
+GOES_ON = "Continue… (space bar)"
+
+
+def is_question(text: str) -> bool:
+    """Whether a script's question asks something: "Press Next to go on." does not."""
+    return "?" in text
+
+
+def attention(
+    notes: Notes,
+    aloud: Aloud | None,
+    can_go_on: bool,
+    question: str = "",
+    typing: bool = False,
+    typed: bool = False,
+    answered: bool = False,
+) -> str:
+    """The one thing that has the attention now. ``question``: what can be answered here ("":
+    nothing); ``typing``: the person is at it this moment; ``typed``: they did at this step, so the
+    voice does not call them back; ``answered``: an answer is there."""
+    if typing:
+        return ANSWER
+    reading = aloud.state in (COMING, MAKING_IT, SAYING) if aloud else notes.coming
+    if reading and not typed:
+        return WORDS
+    if notes.do:
+        return DO
+    if is_question(question) and not answered:
+        return ANSWER
+    return GO_ON if can_go_on else NOWHERE
+
+
+def go_on_says(strip: Strip, notes: Notes) -> tuple[str, bool]:
+    """The words of the large button that goes on, and whether it can be pressed now ("": there is
+    nothing to go on to). While something is to be done in the main window it says what."""
+    if notes.do:
+        return notes.do, False
+    if not strip.can_next:
+        return "", False
+    return (GOES_ON if strip.next_says == "Next" else f"{strip.next_says} (space bar)"), True
 
 
 def ago(seconds: float) -> str:

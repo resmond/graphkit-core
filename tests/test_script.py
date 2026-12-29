@@ -115,6 +115,7 @@ def test_presented_step_by_step(window, guide):
     assert run.notes().title == "Show it" and run.strip().can_next
     run.next()
     assert guide.state == "offered" and "main window" in run.notes().waits
+    assert run.notes().do == "Press Start in the main window"
     assert window.said[-1][0].startswith("A script would like")
     assert "A short tour." in window.said[-1][0] and not run.strip().can_next
     run.next()  # only the person's Start, in their window, lets it begin
@@ -127,6 +128,7 @@ def test_presented_step_by_step(window, guide):
     window.answer("choice", NEXT)  # in the main window
     assert run.cursor.at == "try" and states(run) == [DONE, NOW, AHEAD, AHEAD]
     assert run.notes().waits == "A press on: Show in view"
+    assert run.notes().do == "Click Show in view"
     window.watched["lenses.show"]()  # the person does what is asked
     assert run.cursor.at == "judge" and "verdict" in run.notes().waits
     run.next()  # the presenter skips it: it was not done
@@ -164,6 +166,7 @@ def test_not_now_stop_and_a_pause(window, guide):
     guide.person_acted()  # while the pointer is on its way
     window.wait()
     assert guide.state == PAUSED and "Paused" in run.notes().waits
+    assert run.notes().do == "Carry on in the main window" and not run.notes().coming
     window.slow = False
     guide.carry_on()
     window.wait()
@@ -193,6 +196,7 @@ def test_it_can_do_no_more_than_a_guide(window, guide, name):
     window.answer("choice", "Start")
     window.wait(TRIES)  # it might still come
     assert name in run.notes().problem and not window.pressed
+    assert not run.notes().coming and not run.notes().do  # its words never come: one may go on
     assert "cannot be shown" in window.said[-1][0] and window.said[-1][2] == (NEXT, LEAVE)
     run.next()
     assert not run.done  # it was not shown

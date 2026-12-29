@@ -75,6 +75,7 @@ class ReviewTrack(Track):
             waits,
             came,
             self.session.problem,
+            do="Give your verdict in the main window" if waits else "",
         )
 
     # ---- what there is to say ------------------------------------------------------------------
