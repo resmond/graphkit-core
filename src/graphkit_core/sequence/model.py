@@ -32,6 +32,7 @@ class Mark:
     result: str = ""  # of a test: passed, failed or not checked
     tip: str = ""
     at: float | None = None  # seconds from the start, on a clock axis
+    waits: bool = False  # it is done by the person in the main window
 
 
 @dataclass(frozen=True)

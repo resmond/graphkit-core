@@ -871,6 +871,7 @@ class ScriptRun(Track):
                 s.key,
                 self.results[s.name].state if s.name in self.results else "",
                 self.results[s.name].why if s.name in self.results else "",
+                waits=s.wait in (PRESS, VERDICT),
             )
             for s in self.script.steps
         )

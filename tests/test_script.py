@@ -129,6 +129,8 @@ def test_presented_step_by_step(window, guide):
     assert run.cursor.at == "try" and states(run) == [DONE, NOW, AHEAD, AHEAD]
     assert run.notes().waits == "A press on: Show in view"
     assert run.notes().do == "Click Show in view"
+    marks = {m.key: m.waits for m in run.strip().marks}
+    assert marks[run.cursor.at] and marks["judge"] and not all(marks.values())
     window.watched["lenses.show"]()  # the person does what is asked
     assert run.cursor.at == "judge" and "verdict" in run.notes().waits
     run.next()  # the presenter skips it: it was not done
