@@ -35,7 +35,7 @@ GLIDE, SMALL, AHEAD, FADE = "glide", "small", "ahead", "fade"
 PACE = Spread(
     "pace",
     "How long it takes",
-    tuple((key, "As long" if key == "1" else f"{key} times as long") for key in PACES),
+    tuple((key, f"{key} ×") for key in PACES),
     "1.5",
     ladder=True,
 )

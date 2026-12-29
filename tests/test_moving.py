@@ -211,3 +211,9 @@ def test_a_label_has_a_check_box_only_where_it_is_needed():
     kinds = [Also("x", "x", k).ticks for k in KINDS]
     assert kinds == [False, False, True]
     assert Also("x", "x", tick=True).ticks and not Also("x", "x", KINDS[2], False).ticks
+
+
+def test_a_label_does_not_lie_on_its_own_target():
+    row, box = Rect(21, 1205, 470, 32), Rect(98, 962, 360, 256)
+    (at,) = snuggle(box, [((207, 34), row)], ScreenMap(ROOM), None, gaps=(28,))
+    assert not shared(at, row) and not shared(at, box)

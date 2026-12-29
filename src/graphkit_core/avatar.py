@@ -364,6 +364,8 @@ def snuggle(
             total += _crossing(a, b, screen, target)
             if any(shared(at, r) for r in (box, *taken, *out)) or not holds(screen.room, at):
                 total += 1000.0
+            if shared(at, target):  # which the map may not have: a standing one's is not in scope
+                total += 100.0
             if start and shared(Rect(start[0] - GAP, start[1] - GAP, 2 * GAP, 2 * GAP), at):
                 total += AT_ALL
             if _passes(a, b, box):
