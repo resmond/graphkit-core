@@ -237,3 +237,13 @@ def test_where_the_person_presses_that_press_is_the_change(window, guide):
     run.next()
     window.wait(200)
     assert run.results["tick"].state == PASSED, run.results["tick"].why
+
+
+def test_a_tests_person_looks_before_they_act(window, guide):
+    person = Strays(window, guide)
+    person.ready = lambda: False
+    run = as_test(window, guide, person)
+    assert run.cursor.at == "tick" and person.strayed == []
+    person.ready = lambda: True
+    window.wait(200)
+    assert run.results["tick"].state == PASSED

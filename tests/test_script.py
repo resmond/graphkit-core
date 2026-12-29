@@ -81,6 +81,9 @@ class StandIn:
     def start(self):
         self.window.answer("choice", "Start")
 
+    def ready(self):
+        return True
+
     def act(self, step):
         self.acted.append(step.name)
         if step.wait == "press":

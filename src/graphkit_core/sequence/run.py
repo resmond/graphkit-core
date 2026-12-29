@@ -104,6 +104,7 @@ class Person(Protocol):
     def act(self, step: ScriptStep) -> None: ...  # do what the step waits for
     def stray(self, detour: Detour) -> None: ...  # bring it about, as the person might
     def mend(self, detour: Detour) -> None: ...  # and put it right
+    def ready(self) -> bool: ...  # nothing moves any more: a person looks before they act
 
 
 @dataclass(frozen=True)
@@ -522,8 +523,14 @@ class ScriptRun(Track):
             return
         self.cursor.tell("step")
         if self.person is not None:
-            self._soon(lambda: self._by_person(lambda: self.person.mend(d)))
+            self._soon(lambda: self._put_right(d))
         self._soon(lambda: self._mind(step))
+
+    def _put_right(self, d: Detour) -> None:
+        if self.person.ready():
+            self._by_person(lambda: self.person.mend(d))
+        else:
+            self._soon(lambda: self._put_right(d))
 
     def _stray(self, step: ScriptStep, d: Detour) -> None:
         """In a test: the person goes astray on purpose, and the run has to notice."""
@@ -590,7 +597,7 @@ class ScriptRun(Track):
 
     def _act(self, step: ScriptStep) -> None:
         """A test's person, once the question is there."""
-        if not self.guide.asking:
+        if not self.guide.asking or not self.person.ready():
             self._soon(lambda: self._act(step))
             return
         astray = next((d for d in step.detour if d not in self._tried), None)
