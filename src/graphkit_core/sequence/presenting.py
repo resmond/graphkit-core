@@ -59,6 +59,15 @@ def attention(
     return GO_ON if can_go_on else NOWHERE
 
 
+def read_along(notes: Notes, aloud: Aloud | None, voiced: bool) -> str:
+    """The words to show large, exactly as they are said, so that the eye can follow the voice
+    (qt-graphkit D98). ``voiced``: the last callout was read aloud. Empty: show the notes' own
+    words, as nobody reads, or it is not known what is said."""
+    if not notes.spoken or not voiced or (aloud is not None and aloud.state == SILENT):
+        return ""
+    return aloud.text if aloud is not None else notes.spoken
+
+
 def go_on_says(strip: Strip, notes: Notes) -> tuple[str, bool]:
     """The words of the large button that goes on, and whether it can be pressed now ("": there is
     nothing to go on to). While something is to be done in the main window it says what."""

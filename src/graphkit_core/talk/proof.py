@@ -22,6 +22,7 @@ from pathlib import Path
 from graphkit_core.talk.ahead import Ahead
 from graphkit_core.talk.hearing import HearingConfig, transcribe
 from graphkit_core.talk.speaker import Line, Speaker
+from graphkit_core.talk.timing import by_word
 
 LIMIT = 180.0  # seconds for making all of them
 RIGHT = 0.9  # of the words: a recogniser mishears one now and then
@@ -40,6 +41,7 @@ class Proof:
     heard: str = ""
     right: float = 0.0  # the part of its words that was heard
     why: str = ""
+    timed: bool = False  # the eye can follow it word by word (qt-graphkit D98)
 
 
 class NoSound:
@@ -116,21 +118,23 @@ def _prove(speaker: Speaker, line: Line, hear: Hear | None) -> Proof:
     if why := speaker.why_not(line):
         return Proof(line.text, why=why)
     try:
-        sound, rate = read_sound(speaker.recording(line).path)
+        made = speaker.recording(line)
+        sound, rate = read_sound(made.path)
     except (OSError, EOFError, ValueError, wave.Error) as exc:
         return Proof(line.text, why=f"its recording cannot be read: {exc}")
     samples = array("h", sound)
     seconds = len(samples) / rate
     if not samples or max(max(samples), -min(samples)) < FAINT:
         return Proof(line.text, seconds, why="its recording is silent")
+    timed = by_word(line.text, made.words)
     if hear is None:
-        return Proof(line.text, seconds)
+        return Proof(line.text, seconds, timed=timed)
     try:
         heard = hear(sound, rate)
     except Exception as exc:  # noqa: BLE001 - said in the report: it is not known to be right
         return Proof(line.text, seconds, why=f"it was not heard back: {exc or type(exc).__name__}")
     right, apart = compare(line.text, heard)
-    return Proof(line.text, seconds, heard, right, "" if right >= RIGHT else apart)
+    return Proof(line.text, seconds, heard, right, "" if right >= RIGHT else apart, timed)
 
 
 def report(proofs: list[Proof], title: str, heard: bool) -> list[str]:
@@ -139,6 +143,7 @@ def report(proofs: list[Proof], title: str, heard: bool) -> list[str]:
     good = [p for p in proofs if not p.why]
     said = f"{title} said {len(good)} of {len(proofs)} lines"
     said += f", {sum(p.seconds for p in good):.0f} s"
+    said += f", {sum(p.timed for p in good)} to follow word by word"
     if heard:
         exact = sum(p.right == 1 for p in good)
         said += f"; heard back, {exact} word for word"

@@ -28,10 +28,11 @@ from graphkit_core.talk import making
 from graphkit_core.talk.players import Player
 from graphkit_core.talk.recordings import Recording, Recordings
 from graphkit_core.talk.speech import PACES, Voice, rate_of
-from graphkit_core.talk.timing import moments, seconds_of
+from graphkit_core.talk.timing import Stretch, moments, seconds_of, stretches
 from graphkit_core.talk.voices import COMPUTER, COMPUTER_TITLE, VoiceConfig
 
 TICK = 0.05  # s between looks at whether a recording is made
+PLAYER_STARTS = 0.12  # s until a player that was started sounds (measured, D53)
 FRESH = 10  # s a failure counts for the line it was made ahead for, so it is not sent twice
 AT_ONCE = 3  # recordings one voice makes at the same time
 NO_VOICE = "no voice yet"
@@ -93,7 +94,11 @@ class Speaker:
         self.player: Player | None = None
         # of the line that sounds: for a place in its text, the second it is said (D53)
         self.moment: Callable[[int], float] = lambda place: 0.0
+        self.delay = 0.0  # s until what is played is heard: a wireless loudspeaker's (D98)
         self.clock: Callable[[], float] = time.monotonic
+        self._stretches: tuple[Stretch, ...] = ()  # of the line that sounds, for the eye
+        self._skipped = 0.0  # how far into the line it began
+        self._starts = 0.0  # what the player needs before it sounds
         self._sounded = 0.0  # when it began
         self._job: _Job | None = None
         self._making: dict[tuple[str, str], _Making] = {}
@@ -239,8 +244,16 @@ class Speaker:
         """The character of the line that sounds which is being said now; 0 before it sounds."""
         if self._job is None or not self._job.by:
             return 0
-        gone, text = self.clock() - self._sounded, self._job.line.text
+        gone, text = self.clock() - self._sounded - self.delay, self._job.line.text
         return next((p for p in range(len(text), 0, -1) if self.moment(p) <= gone), 0)
+
+    def heard(self) -> Stretch | None:
+        """The part of the line that is heard now: a word, or a sentence where the voice does not
+        tell when its words are said. None between two of them, and while nothing sounds."""
+        if self._job is None or not self._job.by:
+            return None
+        gone = self.clock() - self._sounded - self.delay - self._starts + self._skipped
+        return next((s for s in self._stretches if s.begins <= gone < s.ends), None)
 
     def stop(self) -> None:
         """At once, and only what we say. A recording being made is still kept."""
@@ -303,7 +316,10 @@ class Speaker:
             return why
         if hasattr(self.own, "rate"):
             self.own.rate = rate_of(self.pace)
-        self.moment = _from(moments(job.line.text, pace=self.pace), job.since)
+        moment = moments(job.line.text, pace=self.pace)
+        self.moment = _from(moment, job.since)
+        self._stretches = stretches(job.line.text, pace=self.pace)
+        self._skipped, self._starts = moment(job.since) if job.since else 0.0, 0.0
         self._sounds(job, COMPUTER, self.own.name, self.own.settings)
         self.own.speak(
             job.line.text[job.since :], lambda problem="": self._ended(job, COMPUTER, problem)
@@ -348,10 +364,13 @@ class Speaker:
     def _play(self, job: _Job, voice: VoiceConfig, got: Recording) -> None:
         low, high = PACES
         pace = min(max(self.pace, low), high)
-        moment = moments(job.line.text, got.words, seconds_of(got.path), pace)
+        length = seconds_of(got.path)
+        moment = moments(job.line.text, got.words, length, pace)
+        self._stretches = stretches(job.line.text, got.words, length, pace)
         since = job.since if getattr(self.player, "can_skip", False) else 0
         skip = {"since": moment(since) * pace} if since else {}  # seconds of the recording
         self.moment = _from(moment, since)
+        self._skipped, self._starts = moment(since) if since else 0.0, PLAYER_STARTS
         self._sounds(job, voice.name, voice.name, voice.settings)
         if note := self.player.note(pace):
             self.because = ", ".join(x for x in (self.because, note) if x)

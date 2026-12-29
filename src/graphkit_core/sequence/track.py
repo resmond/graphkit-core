@@ -98,6 +98,7 @@ class Notes:
     problem: str = ""
     over: bool = False  # it has ended
     do: str = ""  # what waits for the person elsewhere, as they would be told: "Click View"
+    spoken: str = ""  # what a voice says of it, if that is known: to follow along
     coming: bool = False  # the step was entered, and its words are not there yet
 
 

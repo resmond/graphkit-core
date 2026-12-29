@@ -33,6 +33,7 @@ from graphkit_core.sequence.presenting import (
     WORDS,
     attention,
     go_on_says,
+    read_along,
     voice_head,
 )
 from graphkit_core.talk import ALL, ON, SPEAKING, Aloud, Talk
@@ -233,3 +234,12 @@ def test_the_button_that_goes_on_says_what_it_does_or_waits_for():
     assert go_on_says(last, Notes("")) == ("Finish (space bar)", True)
     assert go_on_says(last, Notes("", do="Click View")) == ("Click View", False)
     assert go_on_says(Strip("x", one), Notes("")) == ("", False)
+
+
+def test_the_words_shown_are_those_that_are_said():
+    here = Notes("At a", spoken="Now look at it.")
+    assert read_along(here, Aloud(SAYING, "Now look."), True) == "Now look."  # a detour's too
+    assert read_along(here, None, True) == "Now look at it."  # before its callout opens
+    assert read_along(here, None, False) == ""
+    assert read_along(here, Aloud(SILENT, "Now look."), True) == ""  # nobody reads
+    assert read_along(Notes("A review"), Aloud(SAYING, "Now look."), True) == ""

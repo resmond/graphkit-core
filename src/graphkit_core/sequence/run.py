@@ -80,6 +80,7 @@ from graphkit_core.sequence.script import (
 )
 from graphkit_core.sequence.track import START, Cursor, Notes, Piece, Track
 from graphkit_core.talk import SAID, Place
+from graphkit_core.talk.text import clean, speakable
 from graphkit_core.tools import Later
 
 GUIDE, PERSON = "guide", "person"  # the lanes
@@ -909,6 +910,7 @@ class ScriptRun(Track):
                 "Start, in the main window" if offered else "",
                 problem=self.problem,
                 do="Press Start in the main window" if offered else "",
+                spoken=clean(self.script.spoken),
             )
         step = self.script.step(at)
         waits = do = ""
@@ -941,6 +943,7 @@ class ScriptRun(Track):
             waits,
             problem=self.problem,
             do=do,
+            spoken=clean(step.spoken) or speakable(step.text),
             coming=self.running
             and self.guide.state == DRIVING
             and not self.problem

@@ -172,6 +172,7 @@ class Aloud:
     state: str
     text: str
     rest: str = ""  # what More would go on with
+    now: tuple[int, int] | None = None  # the characters of ``text`` that are heard now (D98)
 
 
 @dataclass(frozen=True)
@@ -323,7 +324,8 @@ class Talk:
             line = reading.lines[len(reading.lines) - len(reading.left) - 1]
             state = SAYING if self.row(SPEAKING).activity == TALKING else MAKING_IT
             rest = c.more.text if c and c.more and c.more is not line else ""
-            return Aloud(state, line.text, rest)
+            heard = self.speaker.heard()
+            return Aloud(state, line.text, rest, (heard.start, heard.end) if heard else None)
         if c is None:
             return None
         state = COMING if c is self._coming else SAID if c.read else SILENT
@@ -649,7 +651,8 @@ class Talk:
             if self.log is not None and not reading.resumed:
                 self.log.add(reading.shown, line.text, name, settings)
             if self.cues is not None:
-                self.cues.begin(line.text, self.speaker.moment)
+                late, moment = self.speaker.delay, self.speaker.moment
+                self.cues.begin(line.text, lambda place: moment(place) + late)
             before = self.last
             self.last = (line, voice, reading.shown)
             if not reading.again:

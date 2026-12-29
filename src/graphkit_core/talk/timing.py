@@ -3,14 +3,19 @@
 Some speech servers say when each word begins; those times are kept with the recording. For the
 others the moment is estimated from the share of characters before it, of the recording's length
 if that is known, else of what a voice usually needs.
+
+``stretches`` cuts a text for the eye to follow (qt-graphkit D98): into its words where the
+voice told their times, else into its sentences, since an estimated time is too far off for a word.
 """
 
 from __future__ import annotations
 
 import math
+import re
 import struct
 from bisect import bisect_right
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +24,19 @@ from graphkit_core.talk.text import clean
 USUAL = 14.5  # characters a second at a voice's own pace
 NEAR = 60  # characters ahead in which a word of the times is looked for
 
+TOLD = 0.5  # the share of a text's words whose times must be known to follow it word by word
+
 Word = tuple[str, float, float]  # the word, when it begins and ends, in seconds
+
+
+@dataclass(frozen=True)
+class Stretch:
+    """A part of a text, from the character ``start`` to before ``end``, and when it is said."""
+
+    start: int
+    end: int
+    begins: float
+    ends: float
 
 
 def read_words(data: Any) -> tuple[Word, ...]:
@@ -41,21 +58,60 @@ def read_words(data: Any) -> tuple[Word, ...]:
     return tuple(out)
 
 
+def _found(text: str, words: Sequence[Word]) -> list[tuple[int, float, float]]:
+    """Where in ``text`` the words are, with their times, for those that are there as said."""
+    known, low, at = [], text.casefold(), 0
+    if len(low) != len(text):  # a place in one is not the same place in the other
+        return []
+    for word, start, end in words:
+        word = word.casefold()
+        if not any(c.isalnum() for c in word):
+            continue
+        found = low.find(word, at, at + NEAR + len(word))
+        if found >= 0 and (not known or start >= known[-1][1]):
+            known.append((found, start, end))
+            at = found + len(word)
+    return known
+
+
+def by_word(text: str, words: Sequence[Word]) -> bool:
+    """Whether the voice told enough to follow ``text`` word by word."""
+    starts = {place for place, _, _ in _found(text, words)}
+    cut = _cut(text)
+    return sum(start in starts for start, _ in cut) >= TOLD * max(len(cut), 1)
+
+
+def _cut(text: str) -> list[tuple[int, int]]:
+    """Its words with their hyphens and apostrophes, without the marks around them."""
+    return [m.span() for m in re.finditer(r"\w+(?:[^\w\s]+\w+)*", text)]
+
+
+def stretches(
+    text: str, words: Sequence[Word] = (), length: float = 0.0, pace: float = 1.0
+) -> tuple[Stretch, ...]:
+    """The parts of ``text`` one after the other, as they are said at ``pace``: its words, or its
+    sentences if too few of the words' times are known."""
+    moment = moments(text, words, length, pace)
+    ends = {place: end / pace for place, _, end in _found(text, words)}
+    cut = _cut(text)
+    if not by_word(text, words):
+        cut = [m.span() for m in re.finditer(r"\S.*?(?:[.!?…]+[\"')\]”’»]*(?=\s)|$)", text)]
+        ends = {}
+    out = []
+    for n, (start, end) in enumerate(cut):
+        after = moment(cut[n + 1][0] if n + 1 < len(cut) else len(text))
+        whole = not any(start < place < end for place in ends)  # else it was told in parts
+        until = min(ends[start], after) if whole and start in ends else after
+        out.append(Stretch(start, end, moment(start), max(until, moment(start))))
+    return tuple(out)
+
+
 def moments(
     text: str, words: Sequence[Word] = (), length: float = 0.0, pace: float = 1.0
 ) -> Callable[[int], float]:
     """For a place in ``text`` (a character's number), the second when it is said at ``pace``."""
     size = max(len(text), 1)
-    known, low, at = [], text.casefold(), 0
-    if len(low) == len(text):  # else a place in one is not the same place in the other
-        for word, start, _ in words:
-            word = word.casefold()
-            if not any(c.isalnum() for c in word):
-                continue
-            found = low.find(word, at, at + NEAR + len(word))
-            if found >= 0 and (not known or start >= known[-1][1]):
-                known.append((found, start))
-                at = found + len(word)
+    known = [(place, start) for place, start, _ in _found(text, words)]
     if known:
         end = max(words[-1][2], known[-1][1])
         if known[0][0] > 0:

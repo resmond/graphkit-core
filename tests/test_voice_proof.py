@@ -55,7 +55,8 @@ def test_every_line_is_made_and_heard_back(speaker, monkeypatch):
     got = prove(speaker, LINES, lambda _sound, rate: next(said) if rate == 24000 else "")
     assert [(p.why, p.right, round(p.seconds)) for p in got] == [("", 1, 1)] * 2
     assert report(got, "First", True) == [
-        "voice        First said 2 of 2 lines, 2 s; heard back, 2 word for word"
+        "voice        First said 2 of 2 lines, 2 s, 0 to follow word by word; "
+        "heard back, 2 word for word"
     ]
 
 

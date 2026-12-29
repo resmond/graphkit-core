@@ -147,6 +147,14 @@ def test_panel_text_is_a_percentage():
             Settings.from_mapping({"panel_text": bad})
 
 
+def test_the_loudspeakers_delay_is_written_only_when_there_is_one():
+    assert "speech_delay" not in Settings().to_mapping()
+    assert Settings.from_mapping({"speech_delay": 180}).to_mapping()["speech_delay"] == 180
+    for bad in (-1, 5000, 0.2, True):
+        with pytest.raises(SettingsError, match="speech_delay"):
+            Settings.from_mapping({"speech_delay": bad})
+
+
 def test_speech_rate_is_written_only_when_it_is_not_the_voices_own():
     assert "speech_rate" not in Settings().to_mapping()  # an older app refuses unknown keys
     assert Settings.from_mapping({"speech_rate": 40}).to_mapping()["speech_rate"] == 40

@@ -15,6 +15,8 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
     panel_text = 140                  # text around the graph, % of the desktop's (a layout first)
     speech_rate = 0                   # the first pace of Speaking, -100 to 100; the talk panel
                                       # has a slider since D42, and remembers it
+    speech_delay = 0                  # ms until the loudspeaker is heard: a wireless one is late,
+                                      # and what lights up with the voice waits for it; by hand
     properties_floating = true        # properties as a card over the graph (false: a panel)
     make_room = false                 # panels give way to the one in focus (D43)
     make_room_movement = true         # and are seen moving
@@ -82,6 +84,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MESSAGE_SIZES = ("compact", "normal", "large")
 MIN_OPACITY = 0.2
 PANEL_TEXT = (80, 250)  # percent
+LONGEST_DELAY = 1000  # ms of a loudspeaker
 PANEL_TEXT_USUAL = 140
 
 
@@ -125,6 +128,7 @@ class Settings:
     play_pen: bool = False  # only trying things out: what is written says so (D45)
     arrangements_space: bool = True  # layered graphs as planes in space may be offered (D70)
     panel_text: int = PANEL_TEXT_USUAL  # the panels' text size, percent of the desktop's font
+    speech_delay: int = 0  # ms until the loudspeaker is heard (qt-graphkit D98)
     speech_rate: int = 0  # the pace of Speaking until the person moves its slider (D40, D42)
     voices: dict[str, VoiceConfig] = field(default_factory=dict)  # (D42)
     voice_order: tuple[str, ...] | None = None  # None: not given
@@ -181,6 +185,7 @@ class Settings:
                 "arrangements_space",
                 "panel_text",
                 "speech_rate",
+                "speech_delay",
                 "voices",
                 "voice_order",
                 "recordings_mb",
@@ -237,6 +242,9 @@ class Settings:
         speech_rate = data.get("speech_rate", 0)
         if type(speech_rate) is not int or not RATES[0] <= speech_rate <= RATES[1]:
             raise SettingsError(f"speech_rate is a whole number from {RATES[0]} to {RATES[1]}")
+        speech_delay = data.get("speech_delay", 0)
+        if type(speech_delay) is not int or not 0 <= speech_delay <= LONGEST_DELAY:
+            raise SettingsError(f"speech_delay is a whole number from 0 to {LONGEST_DELAY} (ms)")
         order = data.get("voice_order")
         if order is not None and not (
             isinstance(order, list) and all(isinstance(n, str) for n in order)
@@ -272,6 +280,7 @@ class Settings:
             change_colours=change_colours,
             panel_text=panel_text,
             speech_rate=speech_rate,
+            speech_delay=speech_delay,
             voices=read_voices(data.get("voices", {})),
             voice_order=None if order is None else tuple(order),
             recordings_mb=recordings_mb,
@@ -302,6 +311,8 @@ class Settings:
         }
         if self.speech_rate:  # left out at its default: an older app refuses keys it lacks
             data["speech_rate"] = self.speech_rate
+        if self.speech_delay:
+            data["speech_delay"] = self.speech_delay
         if self.make_room:
             data["make_room"] = True
         if not self.make_room_movement:

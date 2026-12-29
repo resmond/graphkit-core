@@ -8,7 +8,7 @@ from graphkit_core.cues import READING, REST, Cue, CueError, placed, read_cues
 from graphkit_core.guide import Guide, GuideError, Target, guide_tools
 from graphkit_core.sequence.script import ScriptError, read_script
 from graphkit_core.talk import OFF, ON, SPEAKING
-from graphkit_core.talk.timing import moments, read_words, seconds_of
+from graphkit_core.talk.timing import Stretch, by_word, moments, read_words, seconds_of, stretches
 
 SAID = "This is Part. Two others build on it, and Design uses Part the most."
 MORE = "It rests on Gui, Base and App."
@@ -244,3 +244,24 @@ def test_a_scripts_step_has_them():
     assert step.cues == (Cue("Two others", ("node:a",), True),)
     with pytest.raises(ScriptError, match="step part: cues: 'Three others'"):
         read_script(SCRIPT.replace("SAY", "Three others"))
+
+
+def test_a_text_is_cut_into_its_words_with_their_times():
+    text = "Look at the presenter's, well-lit window. It has 8 files."
+    said = "Look at the presenter's , well lit window . It has eight files .".split()
+    words = tuple((w, n / 2, n / 2 + 0.4) for n, w in enumerate(said))
+    got = stretches(text, words)
+    assert [text[s.start : s.end] for s in got] == [
+        "Look", "at", "the", "presenter's", "well-lit", "window", "It", "has", "8", "files",
+    ]  # fmt: skip
+    assert got[0] == Stretch(0, 4, 0.0, 0.4) and (got[4].begins, got[4].ends) == (2.5, 3.5)
+    assert got[7].ends <= got[8].begins < got[9].begins  # what was said otherwise is in between
+    assert stretches(text, words, pace=2.0)[3].begins == 0.75
+
+
+def test_without_times_it_is_cut_into_sentences():
+    text = 'One is here. "Is it?" The last'
+    got = stretches(text, length=6.0)
+    assert [text[s.start : s.end] for s in got] == ["One is here.", '"Is it?"', "The last"]
+    assert got[0].begins == 0 and got[-1].ends == 6.0
+    assert not by_word(text, ()) and stretches("") == ()
