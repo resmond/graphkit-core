@@ -75,9 +75,9 @@ class HearingConfig:
         return next((c for c in found if c and shutil.which(c[0])), [])
 
 
-def transcribe(address: tuple[str, int], sound: bytes) -> str:
-    """The words in ``sound``."""
-    form = {"rate": RATE, "width": WIDTH, "channels": 1}
+def transcribe(address: tuple[str, int], sound: bytes, rate: int = RATE) -> str:
+    """The words in ``sound`` (mono, 16 bit)."""
+    form = {"rate": rate, "width": WIDTH, "channels": 1}
     with socket.create_connection(address, timeout=CONNECT) as link, link.makefile("rwb") as f:
         link.settimeout(ANSWER)
 

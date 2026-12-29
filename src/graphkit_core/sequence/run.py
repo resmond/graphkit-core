@@ -516,6 +516,7 @@ class ScriptRun(Track):
                 d.say,
                 d.at if d.at and self._there_now(d.at) else "",
                 choices=(*((mend,) if mend else ()), BACK, LEAVE),
+                spoken=d.spoken,
                 wait=MAX_WAIT_SECONDS,
             ),
             chosen,
@@ -959,10 +960,12 @@ class ScriptRun(Track):
 
     @staticmethod
     def words_of(s: Script) -> list[tuple[str, str, str, str]]:
-        """Everything it will say: what is shown, its two tiers for the ear, and the question."""
+        """Everything it will say: what is shown, its two tiers for the ear, and the question.
+        What is said on a detour too: it may not wait for its voice either."""
         return [
             (offer_text(BY, s.title, s.about), s.spoken, "", ""),
             *((x.text, x.spoken, x.spoken_more, x.question) for x in s.steps),
+            *((d.say, d.spoken, "", "") for x in s.steps for d in x.detour),
         ]
 
     def report(self) -> list[str]:

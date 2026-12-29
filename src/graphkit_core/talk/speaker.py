@@ -190,6 +190,22 @@ class Speaker:
             failed.add(key)
         return OWN
 
+    def why_not(self, line: Line) -> str:
+        """Why the voice that is asked first has no recording of ``line`` ("": it has one)."""
+        if (name := self.first) == COMPUTER:
+            return "no voice of the settings is asked"
+        voice = self.voices[name]
+        if self._recorded(voice, line) is not None:
+            return ""
+        doing = self._making.get((name, line.text))
+        why = doing.why if doing is not None else ""
+        return f"{voice.title} {why or self._refusal(voice, line) or 'has not made it'}"
+
+    def recording(self, line: Line) -> Recording | None:
+        """The one the voice that is asked first has made of ``line``."""
+        voice = self.voices.get(self.first)
+        return self._recorded(voice, line) if voice is not None else None
+
     def costs(self, line: Line) -> bool:
         """Whether a voice that costs money would be asked for the line first."""
         for name in self.chain():

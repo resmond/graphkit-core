@@ -43,6 +43,7 @@
     when = "hidden"                      # or "greyed", "closed" (its card is at rest), "editor"
     of = "card:view-card/clear-links"    # of which target (left out: the step's own)
     say = "You hid this row."            # the sentence, in Markdown
+    spoken = "..."                       # the same, for the ear
     at = "bar:view"                      # what it points at then
     test_press = "perspective:middle"    # what a test presses to bring it about, where it must
 
@@ -106,6 +107,7 @@ class Detour:
     say: str
     at: str = ""
     test_press: str = ""  # only a test reads it
+    spoken: str = ""
 
 
 @dataclass(frozen=True)
@@ -229,7 +231,7 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
             raise ScriptError(f"{where}: a detour needs a target: the step has none")
         say = _text(d, "say", where, MAX_TEXT, needed=True)
         at, press = (_text(d, k, where, 300) for k in ("at", "test_press"))
-        out.append(Detour(when, of, say, at, press))
+        out.append(Detour(when, of, say, at, press, _text(d, "spoken", where, MAX_TEXT)))
     if len({(d.when, d.of) for d in out}) < len(out):
         raise ScriptError(f"{where}: two detours are for the same thing")
     return tuple(out)
