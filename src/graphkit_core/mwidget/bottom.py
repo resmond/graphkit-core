@@ -9,9 +9,12 @@ zone lists its pieces as they are read, left to right. A control not listed plac
 
 - **resting** pieces stand on the line: the left zone from the left edge, the right zone from the
   right edge, the centre zone in the middle. Where a row is full, the next stands above it;
-- **open** pieces stand above what rests under them, over their own label, as a menu does: its left
-  edge on the label's in the left zone, its right edge on the label's in the right zone. One that
-  would cover another is set beside it, else above it;
+- **open** pieces stand above what rests under them. In the left and the centre zone one stands over
+  its own label, as a menu does (the left zone: left edges in line). In the right zone it stands at
+  the room's right edge, wherever its label is, to cover as little of the work as it can (D95). One
+  that would cover another is set beside it, else above it;
+- open pieces keep clear of what the host names (``keep``: buttons that stand over the work), where
+  there is room for that;
 - a piece may have a **room** of its own (the message bubble: the graph's view). The line is as
   high as the rooms that end near the window's bottom need, also while their piece is not shown,
   so nothing moves up and down as messages come and go. A room that ends far above the bottom (a
@@ -139,9 +142,11 @@ def line(room: Box, pieces: Iterable[Piece]) -> int:
     return min([_bottom(room), *(e for e in ends if 0 <= _bottom(room) - e <= NEAR)])
 
 
-def arrange(order: Order, room: Box, pieces: Iterable[Piece]) -> dict[tuple[str, bool], Box]:
+def arrange(
+    order: Order, room: Box, pieces: Iterable[Piece], keep: Sequence[Box] = ()
+) -> dict[tuple[str, bool], Box]:
     """Where each listed piece that is shown stands, by ``(id, open)``. ``room``: where controls
-    may stand in the window, its margins taken off."""
+    may stand in the window, its margins taken off. ``keep``: what open pieces keep clear of."""
     pieces = [p for p in pieces if order.zone(p.id)]
     ground = line(room, pieces)
     out: dict[tuple[str, bool], Box] = {}
@@ -191,13 +196,17 @@ def arrange(order: Order, room: Box, pieces: Iterable[Piece]) -> dict[tuple[str,
         elif zone == LEFT:
             x = at[0] if at else r[0]
         else:
-            x = at[0] + at[1] - p.width if at else r[0] + r[2] - p.width
+            x = r[0] + r[2] - p.width
         home = _inside((x, _bottom(r) - p.height, p.width, p.height), r)
         for t in rest:  # above what rests under it
             if _clash(home, t):
                 home = (home[0], t[1] - GAP - p.height, p.width, p.height)
         taken = list(out.values())
-        out[p.key] = found = _down(_free(home, taken, r), taken, r)
+        for blocks in ([*taken, *keep], taken):  # no room clear of what is kept: over it
+            found = _down(_free(home, blocks, r), blocks, r)
+            if not any(_clash(found, b) for b in blocks):
+                break
+        out[p.key] = found
         return not any(_clash(found, t) for t in taken)
 
     first, clear = stand(opened)

@@ -79,9 +79,9 @@ def test_an_open_body_stands_above_the_labels_under_it():
     assert at["view", True] == (10, 590 - GAP - 200, 300, 200)
 
 
-def test_a_body_lines_up_with_a_label_that_stands_elsewhere_on_its_zones_side():
+def test_a_body_stands_over_its_label_and_in_the_right_zone_at_the_right_edge():
     at = arrange(ORDER, ROOM, [body("talk", label=(400, 100))])
-    assert at["talk", True] == (200, 430, 300, 200)  # the right zone: right edges
+    assert at["talk", True] == (710, 430, 300, 200)  # the right zone: wherever its label is
     at = arrange(ORDER, ROOM, [body("view", label=(400, 100))])
     assert at["view", True] == (400, 430, 300, 200)  # the left zone: left edges
     at = arrange(ORDER, ROOM, [body("view", label=(900, 100))])
@@ -89,10 +89,11 @@ def test_a_body_lines_up_with_a_label_that_stands_elsewhere_on_its_zones_side():
 
 
 def test_open_bodies_do_not_cover_each_other():
-    parts = [label("view"), body("view", 400), body("talk", 500, label=(300, 80))]
+    parts = [body("notes", 400, label=(300, 80)), body("talk", 500, label=(400, 80))]
     at = arrange(ORDER, ROOM, parts)
     apart(at.values())
-    assert at["talk", True][0] == 10 + 400 + GAP and at["talk", True][1] == 430  # set beside it
+    assert at["talk", True][0] == 510  # the last of the zone has the edge
+    assert at["notes", True][:2] == (510 - GAP - 400, 430)  # set beside it
     parts = [body("view", 600), body("talk", 600)]
     at = arrange(ORDER, ROOM, parts)
     apart(at.values())
@@ -129,8 +130,8 @@ def test_what_is_kept_free_under_a_piece_moves_only_that_piece():
 
 
 def test_with_no_room_beside_what_is_open_that_gives_way():
-    """A question's card at the right edge, a view card in the middle of a narrow window."""
-    order = Order(right=("question", "view"))
+    """A card over a label in the middle of a narrow window, and one at the right edge."""
+    order = Order(left=("view",), right=("question",))
     pieces = [
         Piece("question", 476, 125, open=True),
         Piece("view", 485, 675, open=True, label=(286, 485)),
@@ -140,3 +141,12 @@ def test_with_no_room_beside_what_is_open_that_gives_way():
     assert question[0] + question[2] == 990 and view[0] + view[2] < question[0]
     wide = arrange(order, (10, 37, 1580, 675), pieces)
     assert wide["view", True][0] == 286  # room enough: it stays where it is
+
+
+def test_an_open_body_keeps_clear_of_what_the_host_names_where_it_can():
+    buttons = (960, 40, 50, 200)  # at the right, high up
+    low, tall = body("talk", 300, 200), body("talk", 300, 500)
+    assert arrange(ORDER, ROOM, [low], [buttons])["talk", True][0] == 710  # under them
+    assert arrange(ORDER, ROOM, [tall], [buttons])["talk", True] == (654, 130, 300, 500)
+    wide = body("talk", 980, 500)  # no room beside them: over them, inside the window
+    assert arrange(ORDER, ROOM, [wide], [buttons])["talk", True] == (30, 130, 980, 500)
