@@ -82,8 +82,9 @@ class ScreenMap:
 
     def taken(self) -> list[Rect]:
         """Where no zone is quiet. The ground of a large focus, and of a panel that holds the focus,
-        is not taken: what stands on it is. With a large panel in focus the others' empty ground is
-        free too: what is said of it had better stand beside it."""
+        is not taken: what stands on it is. Nor is that of the panel that several equal targets lie
+        in. With a large panel in focus the others' empty ground is free too: what is said of it
+        had better stand beside it."""
         focus = self.focus
         beside = self.large and not self.around
         return [
@@ -92,6 +93,7 @@ class ScreenMap:
             if not (p.role == FOCUS and area(p.at) >= LARGE * area(self.room))
             and not (p.kind == PANEL and p.role == REST and focus and holds(p.at, focus))
             and not (p.kind == PANEL and p.role == REST and beside)
+            and not (p.kind == PANEL and self.toward and holds(p.at, self.toward))
         ]
 
     def quiet(self, least: tuple[int, int] = (160, 90), last: Rect | None = None) -> list[Zone]:

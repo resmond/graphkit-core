@@ -252,13 +252,14 @@ def stand(
     pointed = focus if focus is not None and not screen.large else None
     zones = screen.quiet(size, last)
     middle = Rect(room.x + room.width // 2, room.y + room.height // 2, 0, 0)
-    to = pointed or screen.toward or last or middle
+    aim = pointed or screen.toward  # near several equal ones as near one, but with no line
+    to = aim or last or middle
     tries = [(_nearest(size, z.at, to), z.worth) for z in zones]
     for x in (room.x, room.x + room.width - size[0]):  # its corners, if nothing is free
         for y in (room.y, room.y + room.height - size[1]):
             tries.append((Rect(x, y, *size), 0.0))
-    if pointed is not None:
-        tries += [(at, 0.0) for at in _around(size, screen, pointed)]
+    if aim is not None:
+        tries += [(at, 0.0) for at in _around(size, screen, aim)]
     now = None
     if last is not None:
         now = Rect(last.x, last.y, *size)
@@ -267,7 +268,7 @@ def stand(
 
     def plain(at: Rect, worth: float) -> float:
         """What is known without a look at the parts: it costs at least this."""
-        total = _pointing(at, screen, pointed) if pointed is not None else ZONE * (1.0 - worth)
+        total = _pointing(at, screen, aim) if aim is not None else ZONE * (1.0 - worth)
         if now is not None:
             total += MOVES * math.dist((at.x, at.y), (now.x, now.y)) / screen.inch
         return total - (stays if at == now else 0.0)

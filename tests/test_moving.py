@@ -4,7 +4,7 @@ import pytest
 
 from graphkit_core import moving as W
 from graphkit_core import see_through as T
-from graphkit_core.avatar import fold, snuggle
+from graphkit_core.avatar import fold, snuggle, stand
 from graphkit_core.options import Choices
 from graphkit_core.screen_map import (
     AREA,
@@ -13,6 +13,8 @@ from graphkit_core.screen_map import (
     PANEL,
     Part,
     ScreenMap,
+    apart,
+    around_all,
     holds,
     picture,
     shared,
@@ -116,3 +118,13 @@ def test_with_no_focus_the_box_goes_toward_what_is_meant():
     near = Rect(1900, 1000, 300, 200)
     zones = [z.at for z in ScreenMap(ROOM, (), toward=near).quiet((200, 100))]
     assert holds(zones[0], near)  # the nearest first
+
+
+def test_equal_targets_have_the_box_near_them_in_the_panel_they_are_in():
+    graph, side = Rect(300, 0, 1700, 1000), Rect(0, 0, 300, 1000)
+    nodes = [Rect(800, 400, 80, 40), Rect(1100, 500, 80, 40)]
+    parts = [Part(graph, PANEL), Part(side, PANEL), *(Part(n, NODE) for n in nodes)]
+    screen = picture(Rect(0, 0, 2000, 1000), parts, None, nodes, toward=around_all(nodes))
+    at = stand(screen, (300, 200)).at
+    assert holds(graph, at) and not any(shared(at, n) for n in nodes)
+    assert apart(at, around_all(nodes)) < 2.5 * screen.inch
