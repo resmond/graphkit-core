@@ -19,6 +19,7 @@ from graphkit_core.screen_map import (
     area,
     holds,
     inch_of,
+    picture,
     shared,
 )
 from graphkit_core.space import Rect
@@ -162,3 +163,41 @@ def test_a_long_way_takes_longer():
     short, long = (avatar.glide_seconds(way, 3000, 0.45) for way in (100, 3000))
     assert 0.45 < short < 0.5 and long == pytest.approx(0.45 * avatar.SLOWEST)
     assert area(Rect(0, 0, -1, 5)) == 0
+
+
+def test_the_panel_that_holds_the_focus_is_in_scope_but_not_a_large_one():
+    room, row = SCREENS[0], Part(Rect(2300, 500, 200, 30), BUTTON, name="row")
+    card, dock = Part(Rect(2060, 100, 480, 900), PANEL), Part(Rect(1000, 60, 1560, 1300), PANEL)
+    other = Rect(100, 100, 50, 50)
+    screen = picture(room, (row, card, dock), row, (other,), 109.0)
+    assert screen.focus == row.at and screen.scope == (card.at, other) and screen.inch == 109.0
+    assert len(screen.parts) == 4  # the focus is there once
+    assert picture(room, (card,)).scope == ()
+
+
+def test_while_the_person_reads_it_does_not_go_for_a_better_place():
+    room, target = SCREENS[0], Rect(1230, 680, 100, 40)
+    screen = ScreenMap(room, (Part(target, BUTTON, FOCUS),))
+    far = Rect(300, 480, *BOX)
+    assert stand(screen, BOX, far).at != far and stand(screen, BOX, far, reads=True).at == far
+    on_it = Rect(1200, 600, *BOX)
+    assert stand(screen, BOX, on_it, reads=True).at != on_it
+
+
+def test_with_another_size_the_line_goes_on_from_the_same_corner():
+    box = Rect(100, 100, 400, 200)
+    small = avatar.kept_at(box, (120, 60), (500, 300))
+    assert small == Rect(380, 240, 120, 60) and (500, 300) in avatar.corners(small)
+    assert avatar.kept_at(box, (120, 60), None) == Rect(100, 100, 120, 60)
+
+
+def test_the_line_comes_to_a_row_by_the_shortest_way_over_its_card():
+    room, card = SCREENS[0], Rect(2060, 600, 480, 720)
+    row = Part(Rect(2300, 830, 200, 30), BUTTON, name="row")
+    rows = [Part(Rect(2100, y, 400, 30), BUTTON) for y in range(640, 1280, 50) if y != 840]
+    nodes = [Part(Rect(x, 640, 110, 150), NODE) for x in range(900, 2000, 220)]
+    screen = picture(room, [row, Part(card, PANEL), *rows, *nodes], row)
+    there = stand(screen, BOX)
+    grown = Rect(card.x - 9, card.y - 9, card.width + 18, card.height + 18)
+    assert not shared(there.at, grown)  # with room between
+    assert inches(screen, there) < 1.25 * (row.at.x - card.x) / 96 + 0.3

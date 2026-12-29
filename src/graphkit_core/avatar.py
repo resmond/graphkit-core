@@ -42,7 +42,7 @@ Point = tuple[int, int]
 
 AWAY = 1.0  # inch: from the box to what it points at
 LENGTHS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # what is tried, against that
-ANGLES = (25, 45, 65)  # degrees, on each side
+ANGLES = (8, 25, 45, 65, 82)  # degrees, on each side
 TOO_NEAR = 0.8  # of it: the arrow would have no room
 INSET = 40  # px along a wide target's edge: where the arrow meets it
 # what an inch² of something covered costs, against an inch of line; and covering it at all
@@ -51,10 +51,13 @@ IN_SCOPE, AT_ALL = 200.0, 20.0
 GROUND = 0.2  # an inch² of a large target itself
 WRONG_SIDE = 3.0  # it stands toward an edge the target is near to
 MIDDLE = 1 / 6  # of the window, to each side of its middle: no edge is near
-CROSSES, CROSSES_SCOPE = 0.3, 3.0  # an inch of the line over words, or over what is in scope
+# an inch of the line over words, over the panel that the target is in, or over what is in scope
+CROSSES, CROSSES_PANEL, CROSSES_SCOPE = 1.0, 1.5, 3.0
+CLEAR = 0.1  # inch: it keeps so far from what is in scope
 MOVES = 0.04  # an inch from where it was
 ZONE = 4.0  # the best quiet zone against none, for a large target
 STAYS = 1.0  # so much better another place must be
+STEADY = 10.0  # the same while the person reads: it goes only if it stands on something in scope
 SLOWEST = 2.5  # times the time of a short way, across the whole window
 
 FULL, SHRUNK = FORMS = ("full", "shrunk")
@@ -120,7 +123,8 @@ def _nearest(size: tuple[int, int], zone: Rect, to: Rect) -> Rect:
 def _covering(at: Rect, screen: ScreenMap) -> float:
     inch2, total = screen.inch**2, 0.0
     for p in screen.parts:
-        over = shared(at, p.at)
+        firm = p.role != REST and not (p.role == FOCUS and screen.large)
+        over = shared(_wider(at, round(CLEAR * screen.inch)) if firm else at, p.at)
         if not over:
             continue
         if p.role == FOCUS and screen.large:
@@ -132,20 +136,32 @@ def _covering(at: Rect, screen: ScreenMap) -> float:
     return total
 
 
+def _wider(r: Rect, by: int) -> Rect:
+    return Rect(r.x - by, r.y - by, r.width + 2 * by, r.height + 2 * by)
+
+
 def _crossing(start: Point, tip: Point, screen: ScreenMap, focus: Rect) -> float:
-    """What the line runs over, but for the panel that the target itself is in."""
+    """What the line runs over. It comes to a row of a card by the shortest way over the card."""
     long, step = math.dist(start, tip), screen.inch / 8
     n, total = max(int(long / step), 1), 0.0
-    around = [p for p in screen.parts if p.kind != PANEL and p.role != FOCUS]
-    around = [p for p in around if not holds(p.at, focus)]
+    panels, others = [], []
+    for p in screen.parts:
+        if p.role == FOCUS:
+            continue
+        if holds(p.at, focus):
+            if p.kind == PANEL and p.role == SCOPE:
+                panels.append((p.at, CROSSES_PANEL))
+        elif p.kind != PANEL or p.role == SCOPE:
+            others.append((p.at, CROSSES_SCOPE if p.role == SCOPE else CROSSES))
+    others.sort(key=lambda t: -t[1])  # where some lie on each other the costliest counts
     for i in range(1, n):
         x = start[0] + (tip[0] - start[0]) * i / n
         y = start[1] + (tip[1] - start[1]) * i / n
-        for p in around:
-            r = p.at
-            if r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height:
-                total += CROSSES_SCOPE if p.role == SCOPE else CROSSES
-                break
+        for some in (panels, others):
+            for r, much in some:
+                if r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height:
+                    total += much
+                    break
     return total / 8
 
 
@@ -177,8 +193,12 @@ def _around(size: tuple[int, int], screen: ScreenMap, focus: Rect) -> list[Rect]
     return out
 
 
-def stand(screen: ScreenMap, size: tuple[int, int], last: Rect | None = None) -> Stand:
-    """Where the box of ``size`` stands for the map's focus. ``last``: where it is now."""
+def stand(
+    screen: ScreenMap, size: tuple[int, int], last: Rect | None = None, reads: bool = False
+) -> Stand:
+    """Where the box of ``size`` stands for the map's focus. ``last``: where it is now; ``reads``:
+    the person is reading in it."""
+    stays = STEADY if reads else STAYS
     room, focus = screen.room, screen.focus
     size = min(size[0], room.width), min(size[1], room.height)
     pointed = focus if focus is not None and not screen.large else None
@@ -202,7 +222,7 @@ def stand(screen: ScreenMap, size: tuple[int, int], last: Rect | None = None) ->
         total = _pointing(at, screen, pointed) if pointed is not None else ZONE * (1.0 - worth)
         if now is not None:
             total += MOVES * math.dist((at.x, at.y), (now.x, now.y)) / screen.inch
-        return total - (STAYS if at == now else 0.0)
+        return total - (stays if at == now else 0.0)
 
     fits = {(at, worth) for at, worth in tries if holds(room, at)}
     order = sorted((plain(*t), t[0].x, t[0].y) for t in fits)
@@ -217,6 +237,14 @@ def stand(screen: ScreenMap, size: tuple[int, int], last: Rect | None = None) ->
         if cost < least:
             best, least = at, cost
     return Stand(best, *line(best, pointed)) if pointed is not None else Stand(best)
+
+
+def kept_at(box: Rect, size: tuple[int, int], start: Point | None) -> Rect:
+    """The box with another size, whose line goes on from the same corner (None: its top left)."""
+    w, h = size
+    x = box.x + box.width - w if start and start[0] != box.x else box.x
+    y = box.y + box.height - h if start and start[1] != box.y else box.y
+    return Rect(x, y, w, h)
 
 
 def glide_seconds(way: float, across: float, short: float) -> float:
@@ -257,6 +285,7 @@ __all__ = [
     "Bars",
     "Stand",
     "glide_seconds",
+    "kept_at",
     "line",
     "may_shrink",
     "stand",

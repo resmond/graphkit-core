@@ -105,6 +105,26 @@ class ScreenMap:
         return kept
 
 
+def picture(
+    room: Rect,
+    parts: Sequence[Part],
+    focus: Part | None = None,
+    scope: Sequence[Rect] = (),
+    inch: float = INCH,
+) -> ScreenMap:
+    """The map of what a host measured. ``focus``: what is spoken of now; ``scope``: what belongs to
+    it. The panel that holds the focus does too, unless it is large itself."""
+    out = [] if focus is None else [Part(focus.at, focus.kind, FOCUS, focus.name)]
+    for p in parts:
+        if focus is not None and p.at == focus.at:
+            continue
+        around = p.kind == PANEL and focus is not None and holds(p.at, focus.at)
+        small = area(p.at) < LARGE * area(room)
+        out.append(Part(p.at, p.kind, SCOPE, p.name) if around and small else p)
+    out += [Part(at, WORDS, SCOPE) for at in scope if focus is None or at != focus.at]
+    return ScreenMap(room, tuple(out), inch)
+
+
 def inch_of(said: float) -> float:
     """``said``: the px in an inch as the screen says it, which may be nonsense."""
     return said if INCHES[0] <= said <= INCHES[1] else INCH
@@ -189,5 +209,6 @@ __all__ = [
     "area",
     "holds",
     "inch_of",
+    "picture",
     "shared",
 ]

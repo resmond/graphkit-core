@@ -162,7 +162,7 @@ PATH_LOOKS = {
     "stronger": PathLook(1.0, 1.0, 0.2, 0.5, 1.0, box=0.16, pointing=1.0, thick=4.0),
 }
 # those a person can choose from, with their names, and the one to begin with
-PATH_CHOICES = (("calmer", "A step calmer"), ("rich", "Rich"), ("stronger", "A step stronger"))
+PATH_CHOICES = (("calmer", "Calmer"), ("rich", "Rich"), ("stronger", "Stronger"))
 PATH_LOOK = "rich"
 # who acts at a step, by lane, and what is done: swatches of the palette
 PATH_SWATCH = {"guide": "teal", "person": "violet", "done": "green"}
