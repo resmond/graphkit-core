@@ -218,3 +218,22 @@ def test_what_is_wrong_is_said(old, new, says):
 def test_notes_say_what_one_should_see(window, guide):
     said = {p.head: p.text for p in led(window, guide).notes().words}
     assert said["What you should see"] == "The lines move."
+
+
+def test_where_the_person_presses_that_press_is_the_change(window, guide):
+    """The script goes to another view, and the person back: as before the step, and yet a
+    change."""
+    text = SCRIPT.replace('question = "Tick it."', 'press = ["perspective:middle"]\ntext = "Back."')
+    press = window.press
+
+    def pressed(name, by="hand"):
+        press(name, by)
+        window.lines = "in a ring"
+
+    window.press = pressed
+    window.tick = lambda: (window.set(ROW, checked=True), setattr(window, "lines", "behind"))
+    window.tick = lambda go=window.tick: (go(), window.watched[ROW]())
+    run = ScriptRun(read_script(text), guide, Strays(window, guide))
+    run.next()
+    window.wait(200)
+    assert run.results["tick"].state == PASSED, run.results["tick"].why

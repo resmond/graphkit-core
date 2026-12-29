@@ -358,7 +358,7 @@ class ScriptRun(Track):
         if name != START:
             step, turn = self.script.step(name), self._turn
             self._waits = True
-            if self.person is not None and step.expect.changes:
+            if self.person is not None and step.wait != PRESS:
                 self._looks(step, lambda: self._press(step, step.press))
             else:
                 self._press(step, step.press)
@@ -374,7 +374,11 @@ class ScriptRun(Track):
                 break
             left = left[1:]
         if not left:
-            self._when_there(step.target, lambda: self._ask(step))
+            ask = lambda: self._ask(step)  # noqa: E731
+            if self.person is not None and step.wait == PRESS:  # what they press is the change
+                self._when_there(step.target, lambda: self._looks(step, ask))
+            else:
+                self._when_there(step.target, ask)
             return
 
         def rest() -> None:
@@ -445,8 +449,12 @@ class ScriptRun(Track):
         last: dict[str, object] | None = None,
         tries: int = TRIES,
     ) -> None:
-        """In a test: how what the step changes looks before it, once it stands still. What still
-        moves from the step before would else count as the change."""
+        """In a test: how what the step changes looks before it, once it stands still: before the
+        script's own press, or, where it waits for the person's, before that. What still moves from
+        the step before would else count as the change."""
+        if not step.expect.changes:
+            then()
+            return
         display = self.guide.display
         now = {name: display.look(name) for name in step.expect.changes}
         moves = last is None or any(display.differ(last[n], now[n]) for n in now)
