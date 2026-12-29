@@ -91,6 +91,11 @@ guide is paused, the person is using the window: wait with guide_answer. If it s
 stop, and talk to them in the chat. End with guide_stop."""
 
 
+# what stands in the way of a target: the person hid it, it is greyed, what holds it is at rest, or
+# the editor of what holds it is open and may be taken for it
+HIDDEN, GREYED, CLOSED, EDITOR = STANDS = ("hidden", "greyed", "closed", "editor")
+
+
 class GuideError(RuntimeError):
     """Why a step cannot be taken now, in words for the agent."""
 
@@ -108,6 +113,14 @@ class Target:
     checked: bool | None = None  # a button that stays down, a check box: its state
     note: str = ""
     away: bool = False  # on a page that shows another part now (the person scrolled on)
+    # what stands in the way of using it, one of ``STANDS`` ("": nothing); ``stands_so`` counts
+    # greyed too
+    stands: str = ""
+    mend: str = ""  # what the person can choose to put that right, in words ("": nothing here)
+
+    @property
+    def stands_so(self) -> str:
+        return self.stands or ("" if self.enabled else GREYED)
 
     def describe(self) -> dict[str, Any]:
         out: dict[str, Any] = {"target": self.name, "title": self.title, "kind": self.kind}
@@ -119,6 +132,8 @@ class Target:
             out["enabled"] = False
         if self.checked is not None:
             out["checked"] = self.checked
+        if self.stands:
+            out["stands"] = self.stands
         if self.note:
             out["note"] = self.note
         return out
@@ -152,6 +167,11 @@ class Display(Protocol):
     def picture(self, max_side: int) -> bytes: ...  # the whole window, as PNG
     def about(self, name: str) -> dict[str, Any]: ...  # what a marked thing is, in detail
     def clear(self) -> None: ...  # the pointer, the light, the callout and the marker: gone
+    def mend(self, name: str) -> None: ...  # the person chose the target's ``mend``: do it
+    # how a target is drawn now, without the guide's own parts (None: it is not on the screen),
+    # and whether two such looks differ to the eye; only a test asks
+    def look(self, name: str) -> object: ...
+    def differ(self, before: object, after: object) -> bool: ...
 
 
 class Guide:

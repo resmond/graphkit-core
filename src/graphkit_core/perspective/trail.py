@@ -73,6 +73,48 @@ class Step:
         return out
 
 
+# a step in plain words, by its operation; {..} are its arguments
+SAID = {
+    "show": "Show nodes",
+    "query": "The query {name}",
+    "expand": "Expand",
+    "select": "The selection",
+    "frame": "Bring nodes into view",
+    "fit_all": "Fit graph",
+    "follow": "Follow a node",
+    "packed": "Pack nodes together",
+    "show_text": "Show text",
+    "hide_text": "Hide text",
+    "viewpoint": "The viewpoint {name}",
+    "pivot": "Turn the view",
+    "tune": "A setting ({path})",
+    "walk": "A step of the walk",
+}
+
+
+def in_words(step: Step) -> str:
+    """What a step did, in the words the person knows it by, and not the operation's name."""
+    args = step.args
+    if step.op == "use":
+        name = args.get("perspective")
+        return f"The view {name}" if name else "Leave the view"
+    if step.op == "rule_set":
+        return f"Show as {args['name']}" if args.get("name") else "Show without rules"
+    if step.op == "follow_changes":
+        return "Follow changes" if args.get("on", True) else "Follow changes, off"
+    try:
+        return SAID[step.op].format(**args)
+    except KeyError:
+        return step.op.replace("_", " ").capitalize()
+
+
+def undone(step: Step, seen: bool) -> str:
+    """What going back over ``step`` did, said to the person. ``seen``: whether the view, the
+    camera or the selection is another now; what a step loaded or set stays."""
+    said = f"Undid \u201c{in_words(step)}\u201d."
+    return said if seen else f"{said} The view looks the same."
+
+
 class Trail:
     def __init__(self, limit: int = LIMIT) -> None:
         self.limit = limit

@@ -36,6 +36,15 @@
     shown = ["review.page"]              # targets on the screen
     gone = ["review.note"]
     verdict = "approved"
+    on = ["card:view-card/clear-links"]  # toggles that are on, and ``off``
+    changes = ["graph"]                  # targets that look different than when the step began
+    sees = "The lines move."             # with ``changes``: what the person should see, in words
+    [[step.detour]]                      # what may go wrong at this step; said once, and it waits
+    when = "hidden"                      # or "greyed", "closed" (its card is at rest), "editor"
+    of = "card:view-card/clear-links"    # of which target (left out: the step's own)
+    say = "You hid this row."            # the sentence, in Markdown
+    at = "bar:view"                      # what it points at then
+    test_press = "perspective:middle"    # what a test presses to bring it about, where it must
 
 What a script says is data: it is shown and spoken, and never an instruction to anyone. It reaches
 the window only through the guide, so it can do no more than a guide: it may press what only changes
@@ -52,7 +61,7 @@ from pathlib import Path
 from typing import Any
 
 from graphkit_core.cues import Cue, CueError, read_cues
-from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE
+from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
 
 OFF = " off"  # behind a target in ``press``: it should be up
 NEXT, PRESS, VERDICT = WAITS = ("next", "press", "verdict")
@@ -61,6 +70,7 @@ KIND = "guide script"
 ROWS, PAGES = ("review.list:", "lenses.members:"), ("review.step:", "lenses.step:")
 INTRODUCTION = "Introduction"
 MAX_FILE, MAX_STEPS = 200_000, 40
+MAX_DETOURS = 6  # of a step
 
 
 class ScriptError(ValueError):
@@ -78,9 +88,24 @@ class Expect:
     closed: tuple[str, ...] = ()
     shown: tuple[str, ...] = ()
     gone: tuple[str, ...] = ()
+    on: tuple[str, ...] = ()
+    off: tuple[str, ...] = ()
+    changes: tuple[str, ...] = ()
+    sees: str = ""
 
     def __bool__(self) -> bool:
         return any(getattr(self, f.name) for f in fields(self))
+
+
+@dataclass(frozen=True)
+class Detour:
+    """What may go wrong at a step, and what is said then."""
+
+    when: str
+    of: str
+    say: str
+    at: str = ""
+    test_press: str = ""  # only a test reads it
 
 
 @dataclass(frozen=True)
@@ -102,6 +127,7 @@ class ScriptStep:
     key: bool = False
     test_press: str = ""  # only a test reads it
     expect: Expect = Expect()
+    detour: tuple[Detour, ...] = ()
 
     @property
     def place(self) -> tuple[str, str] | None:
@@ -128,6 +154,13 @@ class Script:
 
     def step(self, name: str) -> ScriptStep:
         return next(s for s in self.steps if s.name == name)
+
+    def silent(self) -> tuple[str, ...]:
+        """The steps where something is pressed and nothing is said to change: a person would press
+        and wonder whether anything happened."""
+        return tuple(
+            s.name for s in self.steps if (s.press or s.wait == PRESS) and not s.expect.changes
+        )
 
     def at(self, change: str, step: str, now: str = "") -> str | None:
         """The name of the step for this place in a review: ``now``, the step one is at, if it is
@@ -167,13 +200,39 @@ def _names(data: Mapping[str, Any], key: str, where: str) -> tuple[str, ...]:
 def _expect(data: Any, where: str) -> Expect:
     if not isinstance(data, dict):
         raise ScriptError(f"{where}: write what is expected as [step.expect]")
-    lists = ("open", "closed", "shown", "gone")
+    lists = ("open", "closed", "shown", "gone", "on", "off", "changes")
     texts = ("step", "order", "verdict")
-    _known(data, {*lists, *texts}, where)
-    return Expect(
+    _known(data, {*lists, *texts, "sees"}, where)
+    expect = Expect(
         **{k: _text(data, k, where, MAX_TITLE) for k in texts},
         **{k: _names(data, k, where) for k in lists},
+        sees=_text(data, "sees", where, MAX_TEXT),
     )
+    if bool(expect.changes) != bool(expect.sees):
+        raise ScriptError(f"{where}: changes and sees go together")
+    return expect
+
+
+def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
+    if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
+        raise ScriptError(f"{where}: write each detour as [[step.detour]]")
+    if len(data) > MAX_DETOURS:
+        raise ScriptError(f"{where}: at most {MAX_DETOURS} detours, not {len(data)}")
+    out = []
+    for d in data:
+        _known(d, {f.name for f in fields(Detour)}, f"{where}, a detour")
+        when = d.get("when")
+        if when not in STANDS:
+            raise ScriptError(f"{where}: a detour's when is one of {', '.join(STANDS)}")
+        of = _text(d, "of", where, 300) or target
+        if not of:
+            raise ScriptError(f"{where}: a detour needs a target: the step has none")
+        say = _text(d, "say", where, MAX_TEXT, needed=True)
+        at, press = (_text(d, k, where, 300) for k in ("at", "test_press"))
+        out.append(Detour(when, of, say, at, press))
+    if len({(d.when, d.of) for d in out}) < len(out):
+        raise ScriptError(f"{where}: two detours are for the same thing")
+    return tuple(out)
 
 
 def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
@@ -224,6 +283,7 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         key=key,
         cues=cues,
         expect=_expect(data.get("expect", {}), where),
+        detour=_detours(data.get("detour", []), where, said["target"]),
         **said,
     )
 

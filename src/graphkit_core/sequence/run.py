@@ -19,9 +19,15 @@ begins at the sentence that was being said. How it goes from step to step is ``a
 not there yet, and the person waits or goes on without it. A step ``only_if`` something is there is
 left out without it. **The approach:** ``approach()`` gives the targets that lead to its start.
 
+**Detours.** A step may name what can go wrong at it (``Detour``): the row it needs is hidden,
+greyed, in a card at rest, or behind that card's editor. While the step waits the run looks for it,
+says it once where the way back is, and goes on with the same step as soon as it is put right.
+
 **As a test** it is given a ``Person``: the test's own stand-in, which answers and presses. An app
 never gives one. Then each step's ``expect`` is checked after it, and the strip says passed, failed
-or not checked. A step that fails does not end the test.
+or not checked. A step that fails does not end the test. Where a step says that something changes,
+the look of that is taken before it is entered and compared after it. Each detour is brought about
+on purpose, has to be noticed, and is put right again, before the step itself is done.
 """
 
 from __future__ import annotations
@@ -62,7 +68,16 @@ from graphkit_core.sequence.model import (
     Mark,
     Strip,
 )
-from graphkit_core.sequence.script import NEXT, OFF, PRESS, VERDICT, Expect, Script, ScriptStep
+from graphkit_core.sequence.script import (
+    NEXT,
+    OFF,
+    PRESS,
+    VERDICT,
+    Detour,
+    Expect,
+    Script,
+    ScriptStep,
+)
 from graphkit_core.sequence.track import START, Cursor, Notes, Piece, Track
 from graphkit_core.talk import SAID, Place
 from graphkit_core.tools import Later
@@ -79,6 +94,7 @@ WAIT_FOR, WITHOUT = "Wait", "Go on without it"
 SENT = "Sent. The answer comes here."
 NOT_SENT = "Nobody is listening now. Ask in the chat instead."
 TRIES = 20  # looks, before what is expected has failed
+STEADY = 5  # looks at which a detour is there, before it is said: a card may be on its way
 
 
 class Person(Protocol):
@@ -86,6 +102,8 @@ class Person(Protocol):
 
     def start(self) -> None: ...  # accept the guide
     def act(self, step: ScriptStep) -> None: ...  # do what the step waits for
+    def stray(self, detour: Detour) -> None: ...  # bring it about, as the person might
+    def mend(self, detour: Detour) -> None: ...  # and put it right
 
 
 @dataclass(frozen=True)
@@ -94,8 +112,14 @@ class Result:
     why: str = ""
 
 
-def problems(expect: Expect, guide: Guide, answer: Mapping[str, Any]) -> list[str]:
-    """What is not as expected, in words (none: all of it is)."""
+def problems(
+    expect: Expect,
+    guide: Guide,
+    answer: Mapping[str, Any],
+    before: Mapping[str, object] | None = None,
+) -> list[str]:
+    """What is not as expected, in words (none: all of it is). ``before``: how what should change
+    looked when the step began."""
     at, out = guide.review() or {}, []
     for what in ("step", "order"):
         want, have = getattr(expect, what), at.get(what)
@@ -115,6 +139,19 @@ def problems(expect: Expect, guide: Guide, answer: Mapping[str, Any]) -> list[st
             t = guide.display.target(name)
             if (t is not None and t.visible) != want:
                 out.append(f"{name} is {'not ' if want else ''}on the screen")
+    for names, want in ((expect.on, True), (expect.off, False)):
+        for name in names:
+            t = guide.display.target(name)
+            if t is None or t.checked is None:
+                out.append(f"{name} is nothing that is on or off now")
+            elif t.checked != want:
+                out.append(f"{name} is {'off' if want else 'on'}")
+    for name in expect.changes:
+        now = guide.display.look(name)
+        if now is None:
+            out.append(f"{name} is not on the screen, so nothing is seen to change there")
+        elif not guide.display.differ((before or {}).get(name), now):
+            out.append(f"nothing changed in {name}; the person should see: {expect.sees}")
     return out
 
 
@@ -139,6 +176,11 @@ class ScriptRun(Track):
         self._held = False  # paused, and the ways on are there
         self._there = False  # the pointer was at its target then
         self._place: Place | None = None  # where the voice was then
+        self._before_step: dict[str, object] = {}  # a test's: how what should change looked
+        self._strayed: Detour | None = None  # the detour whose callout is open
+        self._heard: set[Detour] = set()  # said already, and still so
+        self._waits = False  # the present step is still to be done
+        self._tried: set[Detour] = set()  # a test's: brought about at the present step
         guide.talk.watch(self._talk_changed)
         guide.askers.append(self._asked)
         guide.on_aside = self._chosen
@@ -261,6 +303,7 @@ class ScriptRun(Track):
         self._turn += 1
         self._playing = self._held = False
         self._before = -1
+        self._strayed = None
         self._unplan()
 
     def _fresh(self) -> None:
@@ -308,11 +351,19 @@ class ScriptRun(Track):
         if self.guide.state == PAUSED:  # only a person's move comes here while it is paused
             self.guide.carry_on()
         self.guide.take_back()
+        if name != self.cursor.at:
+            self._heard, self._tried = set(), set()
         if not self.cursor.go(name):
             self.cursor.tell("step")
         if name != START:
-            step = self.script.step(name)
-            self._press(step, step.press)
+            step, turn = self.script.step(name), self._turn
+            self._waits = True
+            if self.person is not None and step.expect.changes:
+                self._looks(step, lambda: self._press(step, step.press))
+            else:
+                self._press(step, step.press)
+            if step.detour and turn == self._turn:
+                self._soon(lambda: self._mind(step))
 
     def _press(self, step: ScriptStep, left: tuple[str, ...]) -> None:
         """Get to where the step points: what the guide may press, and is not on already."""
@@ -387,6 +438,108 @@ class ScriptRun(Track):
         if step.until:
             self._look_out(step)
 
+    def _looks(
+        self,
+        step: ScriptStep,
+        then: Callable[[], None],
+        last: dict[str, object] | None = None,
+        tries: int = TRIES,
+    ) -> None:
+        """In a test: how what the step changes looks before it, once it stands still. What still
+        moves from the step before would else count as the change."""
+        display = self.guide.display
+        now = {name: display.look(name) for name in step.expect.changes}
+        moves = last is None or any(display.differ(last[n], now[n]) for n in now)
+        if moves and tries:
+            self._soon(lambda: self._looks(step, then, now, tries - 1))
+        else:
+            self._before_step = now
+            then()
+
+    # ---- detours -------------------------------------------------------------------------------
+    def _is_so(self, d: Detour) -> bool:
+        t = self.guide.display.target(d.of)
+        return t is not None and t.stands_so == d.when
+
+    def _mind(self, step: ScriptStep, last: Detour | None = None, looks: int = 1) -> None:
+        """While the step waits: whether the person is on one of its detours, or back from it."""
+        if not self._waits:
+            return
+        if self._strayed is not None:
+            if not self._is_so(self._strayed):
+                self._enter(step.name)
+                return
+            if self.person is not None and looks > 2 * TRIES:
+                self._result(Result(FAILED, f"it was not put right: {self._strayed.say}"))
+                return
+            self._soon(lambda: self._mind(step, None, looks + 1))
+            return
+        self._heard = {d for d in self._heard if self._is_so(d)}
+        now = next((d for d in step.detour if d not in self._heard and self._is_so(d)), None)
+        looks = looks + 1 if now is not None and now is last else 1
+        if now is not None and looks >= STEADY and self.guide.state == DRIVING:
+            self._say_detour(step, now)
+        else:
+            self._soon(lambda: self._mind(step, now, looks))
+
+    def _say_detour(self, step: ScriptStep, d: Detour) -> None:
+        """Said once, where the way back is; what puts it right is the person's to choose."""
+        self._rest()
+        self.guide.take_back()
+        self._heard.add(d)
+        self._strayed = d
+        t = self.guide.display.target(d.of)
+        mend = t.mend if t is not None else ""
+
+        def chosen(answer: Mapping[str, Any]) -> None:
+            said = answer.get("answer")
+            if said == LEAVE:
+                self.leave()
+            elif mend and said == mend:
+                self.guide.display.mend(d.of)
+            else:
+                self._enter(step.name)
+
+        turn = self._turn
+        self._call(
+            lambda: self.guide.ask(
+                d.say,
+                d.at if d.at and self._there_now(d.at) else "",
+                choices=(*((mend,) if mend else ()), BACK, LEAVE),
+                wait=MAX_WAIT_SECONDS,
+            ),
+            chosen,
+        )
+        if turn != self._turn:
+            return
+        self.cursor.tell("step")
+        if self.person is not None:
+            self._soon(lambda: self._by_person(lambda: self.person.mend(d)))
+        self._soon(lambda: self._mind(step))
+
+    def _stray(self, step: ScriptStep, d: Detour) -> None:
+        """In a test: the person goes astray on purpose, and the run has to notice."""
+        self._tried.add(d)
+
+        def missed() -> None:
+            self._by_person(lambda: self.person.mend(d))
+            self._result(Result(FAILED, f"a detour was not noticed ({d.when}: {d.of})"))
+
+        def wait(looks: int) -> None:  # ends when it is noticed: that is another turn
+            self._soon(lambda: wait(looks - 1)) if looks else missed()
+
+        if self._by_person(lambda: self.person.stray(d)):
+            wait(2 * TRIES)
+
+    def _by_person(self, does: Callable[[], None]) -> bool:
+        """What a test's person does; a failure is the step's result."""
+        try:
+            does()
+        except Exception as exc:  # noqa: BLE001 - the test's result says it
+            self._stuck(str(exc) or type(exc).__name__)
+            return False
+        return True
+
     def _look_out(self, step: ScriptStep) -> None:
         """On, as with Next, once what the step waits for is on the screen."""
         t = self.guide.display.target(step.until)
@@ -432,10 +585,11 @@ class ScriptRun(Track):
         if not self.guide.asking:
             self._soon(lambda: self._act(step))
             return
-        try:
-            self.person.act(step)
-        except Exception as exc:  # noqa: BLE001 - the test's result says it
-            self._stuck(str(exc) or type(exc).__name__)
+        astray = next((d for d in step.detour if d not in self._tried), None)
+        if astray is not None:
+            self._stray(step, astray)
+        else:
+            self._by_person(lambda: self.person.act(step))
 
     def _answered(self, step: ScriptStep, answer: Mapping[str, Any]) -> None:
         if self.person is None and "moved" in answer:  # it waited for a press in the review
@@ -445,6 +599,7 @@ class ScriptRun(Track):
             self._missing(step)
             return
         self.done.add(step.name)
+        self._waits = False
         if self.person is None:
             self._on()
         else:
@@ -454,7 +609,7 @@ class ScriptRun(Track):
         if not step.expect:
             self._result(Result(NOT_CHECKED))
             return
-        wrong = problems(step.expect, self.guide, answer)
+        wrong = problems(step.expect, self.guide, answer, self._before_step)
         if wrong and tries:
             self._soon(lambda: self._check(step, answer, tries - 1))
         else:
@@ -743,7 +898,15 @@ class ScriptRun(Track):
         after = self.script.step(self.cursor.next) if self.cursor.next else None
         return Notes(
             step.title,
-            tuple(p for p in (Piece(step.text), Piece(step.question, "The question")) if p.text),
+            tuple(
+                p
+                for p in (
+                    Piece(step.text),
+                    Piece(step.expect.sees, "What you should see"),
+                    Piece(step.question, "The question"),
+                )
+                if p.text
+            ),
             after.title if after else "",
             (after.spoken or after.text) if after else "",
             waits,
