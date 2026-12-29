@@ -15,11 +15,14 @@ Two things about the box vary apart from each other. Its **form** is the person'
 shrunk to a few bars that move with the voice. Its **content** follows from the script. It is shrunk
 only while a voice reads and there is nothing in it to choose but to go on (``may_shrink``).
 
-**Secondary targets** (D104). Each has a label with a check box close against the box (``snuggle``),
-where its own line begins. A tick means "got it": ``Around.also`` says what there is, and the
-drawing takes away what was ticked. A label is of one of three kinds (D105): it adds to the main
-target, it stands instead of one, or it has nothing to do with the step (``KINDS``). **What is not
-referred to is dimmed** by ``Around.dim``.
+**Secondary targets** (D104). Each has a label close against the box (``snuggle``), where its own
+line begins. It may have a check box (``Also.ticks``); a tick means "got it". ``Around.also`` says
+what there is, and the drawing takes away what was ticked. A label is of one of three kinds (D105):
+it adds to the main target, it stands instead of one, or it has nothing to do with the step
+(``KINDS``). **What is not referred to is dimmed** by ``Around.dim``.
+
+**Where a line ends** follows from what is there (``end_for``, D106): an arrow at one thing, a ball
+on the edge of a frame, a bracket at a row.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from graphkit_core.options import Spread
 from graphkit_core.screen_map import (
     BUTTON,
     FOCUS,
@@ -81,6 +85,22 @@ APART = 28  # px: a label that has nothing to do with the step stands so far fro
 # target; or it is there whatever the step is about, until the person ticks it
 TOGETHER, INSTEAD, STANDING = KINDS = ("together", "instead", "standing")
 MOST_STANDING = 2
+ARROW, BALL, BRACKET = ENDS = ("arrow", "ball", "bracket")  # where a line ends (D106)
+FITS = "fits"
+END = Spread(
+    "end",
+    "Where the line ends",
+    ((FITS, "As it fits"), (ARROW, "Arrow"), (BALL, "Ball"), (BRACKET, "Bracket")),
+    FITS,
+)
+LOW, FLAT = 90, 5  # px: a row is no higher, and so many times as wide
+OFF = Spread(
+    "off",
+    "How far from a frame",
+    tuple((f"{n:g}", f"{n:g} inch") for n in (0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3)),
+    "1.5",
+    ladder=True,
+)
 SECOND = 0.6  # their lines and rings, against the main one's
 
 
@@ -91,6 +111,13 @@ class Also:
     target: str
     says: str
     kind: str = TOGETHER
+    tick: bool | None = None  # as the script says it, else as it fits
+
+    @property
+    def ticks(self) -> bool:
+        """Whether its label has a check box. One that goes with its step needs none: it is there
+        to be read. One that stays beyond it has to be told when it may go."""
+        return self.kind == STANDING if self.tick is None else self.tick
 
 
 @dataclass(frozen=True)
@@ -121,6 +148,16 @@ class Stand:
     at: Rect
     start: Point | None = None
     tip: Point | None = None
+
+
+def end_for(at: Rect, around: bool, wants: str = FITS) -> str:
+    """How the line ends at this target: an arrow at one thing; a ball on the edge of what is
+    framed (``around``); a bracket at a row or a line of text, which an arrow would run into."""
+    if wants != FITS:
+        return wants
+    if around:
+        return BALL
+    return BRACKET if at.height <= LOW and at.width >= FLAT * at.height else ARROW
 
 
 def corners(r: Rect) -> tuple[Point, ...]:
@@ -213,11 +250,11 @@ def _crossing(start: Point, tip: Point, screen: ScreenMap, focus: Rect) -> float
     return total / 8
 
 
-def _pointing(at: Rect, screen: ScreenMap, focus: Rect) -> float:
-    """What it costs to point from here."""
+def _pointing(at: Rect, screen: ScreenMap, focus: Rect, away: float) -> float:
+    """What it costs to point from here. ``away``: how long the line should be, in inches."""
     start, tip = line(at, focus)
     long = math.dist(start, tip) / screen.inch
-    cost = abs(long - AWAY) + (AT_ALL if long < TOO_NEAR * AWAY else 0.0)
+    cost = abs(long - away) + (AT_ALL if long < TOO_NEAR * away else 0.0)
     across, down = edges_near(screen.room, focus)
     off_x = at.x + at.width / 2 - focus.x - focus.width / 2
     off_y = at.y + at.height / 2 - focus.y - focus.height / 2
@@ -226,13 +263,13 @@ def _pointing(at: Rect, screen: ScreenMap, focus: Rect) -> float:
     return cost
 
 
-def _around(size: tuple[int, int], screen: ScreenMap, focus: Rect) -> list[Rect]:
+def _around(size: tuple[int, int], screen: ScreenMap, focus: Rect, away: float) -> list[Rect]:
     """The box at each length and angle, to each side of the target."""
     (w, h), out = size, []
     for much in LENGTHS:
         for angle in ANGLES:
-            dx = round(much * AWAY * screen.inch * math.cos(math.radians(angle)))
-            dy = round(much * AWAY * screen.inch * math.sin(math.radians(angle)))
+            dx = round(much * away * screen.inch * math.cos(math.radians(angle)))
+            dy = round(much * away * screen.inch * math.sin(math.radians(angle)))
             for x, y in tips(focus):
                 for left, up in ((True, True), (True, False), (False, True), (False, False)):
                     out.append(
@@ -242,10 +279,15 @@ def _around(size: tuple[int, int], screen: ScreenMap, focus: Rect) -> list[Rect]
 
 
 def stand(
-    screen: ScreenMap, size: tuple[int, int], last: Rect | None = None, reads: bool = False
+    screen: ScreenMap,
+    size: tuple[int, int],
+    last: Rect | None = None,
+    reads: bool = False,
+    off: float = AWAY,
 ) -> Stand:
     """Where the box of ``size`` stands for the map's focus. ``last``: where it is now; ``reads``:
-    the person is reading in it."""
+    the person is reading in it; ``off``: how far from a frame, in inches."""
+    away = off if screen.around else AWAY
     stays = STEADY if reads else STAYS
     room, focus = screen.room, screen.focus
     size = min(size[0], room.width), min(size[1], room.height)
@@ -259,7 +301,7 @@ def stand(
         for y in (room.y, room.y + room.height - size[1]):
             tries.append((Rect(x, y, *size), 0.0))
     if aim is not None:
-        tries += [(at, 0.0) for at in _around(size, screen, aim)]
+        tries += [(at, 0.0) for at in _around(size, screen, aim, away)]
     now = None
     if last is not None:
         now = Rect(last.x, last.y, *size)
@@ -268,7 +310,7 @@ def stand(
 
     def plain(at: Rect, worth: float) -> float:
         """What is known without a look at the parts: it costs at least this."""
-        total = _pointing(at, screen, aim) if aim is not None else ZONE * (1.0 - worth)
+        total = _pointing(at, screen, aim, away) if aim is not None else ZONE * (1.0 - worth)
         if now is not None:
             total += MOVES * math.dist((at.x, at.y), (now.x, now.y)) / screen.inch
         return total - (stays if at == now else 0.0)
@@ -396,6 +438,12 @@ class Bars:
 
 __all__ = [
     "ALONE",
+    "ARROW",
+    "BALL",
+    "BRACKET",
+    "END",
+    "OFF",
+    "end_for",
     "DIM",
     "DIMMEST",
     "MOST_ALSO",

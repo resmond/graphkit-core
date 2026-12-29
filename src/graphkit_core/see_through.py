@@ -5,6 +5,9 @@ It is see-through while it is in the way, that is while it covers something one 
 person moves the mouse onto it to have it back: once the mouse has rested there a moment
 (``RESTS``), so that a mouse that only passes by changes nothing. It goes back a moment after the
 mouse has left (``LEAVES``). This is only for such panels: any other opens when it is asked to.
+
+``DEPTH`` has the other ways to try (D106): it stays in front of everything, or lies behind the
+boxes of the graph, which are drawn over it, until the mouse rests on it.
 """
 
 from __future__ import annotations
@@ -18,13 +21,18 @@ from graphkit_core.space import Rect
 RESTS, LEAVES = 0.35, 0.8  # s
 STILL = 6  # px: a hand that rests moves so much
 LEAST = 0.01  # of the panel: what it covers of a thing and may be left unsaid
-THROUGH = {"light": 0.35, "medium": 0.55, "strong": 0.75}  # how much shows through
-SEEN = Spread(
-    "through",
-    "How much shows through",
-    (("light", "Light"), ("medium", "Medium"), ("strong", "Strong")),
-    "medium",
+FRONT, GIVES, BEHIND = "front", "gives", "behind"
+DEPTH = Spread(
+    "depth",
+    "In front or behind",
+    (
+        (FRONT, "Always in front"),
+        (GIVES, "See-through when in the way"),
+        (BEHIND, "Behind the boxes of the graph"),
+    ),
+    GIVES,
 )
+THROUGH = {FRONT: 0.0, GIVES: 0.55, BEHIND: 0.0}  # how much shows through, to begin with
 BLURRED, SHARP = "blurred", "sharp"
 BLUR = Spread("blur", "What lies behind it", ((BLURRED, "Blurred"), (SHARP, "As it is")), BLURRED)
 
@@ -68,4 +76,15 @@ class SeeThrough:
         return self.on
 
 
-__all__ = ["BLUR", "BLURRED", "SEEN", "SHARP", "THROUGH", "SeeThrough", "in_the_way"]
+__all__ = [
+    "BEHIND",
+    "BLUR",
+    "BLURRED",
+    "DEPTH",
+    "FRONT",
+    "GIVES",
+    "SHARP",
+    "THROUGH",
+    "SeeThrough",
+    "in_the_way",
+]

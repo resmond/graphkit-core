@@ -1,10 +1,24 @@
 """How the box moves, what a person chooses, and a panel that lets things show through (D105)."""
 
+import math
+
 import pytest
 
 from graphkit_core import moving as W
 from graphkit_core import see_through as T
-from graphkit_core.avatar import fold, snuggle, stand
+from graphkit_core.avatar import (
+    ARROW,
+    BALL,
+    BRACKET,
+    END,
+    KINDS,
+    OFF,
+    Also,
+    end_for,
+    fold,
+    snuggle,
+    stand,
+)
 from graphkit_core.options import Choices
 from graphkit_core.screen_map import (
     AREA,
@@ -58,9 +72,9 @@ def test_each_way_begins_here_and_ends_there():
 
 def test_choices_keep_what_was_picked_and_tell_it():
     told = []
-    choices = Choices((W.PACE, W.WAY), {"pace": "calm", "way": "by train"})
+    choices = Choices((W.PACE, W.WAY), {"pace": "2", "way": "by train"})
     choices.watch(told.append)
-    assert choices.all() == {"pace": "calm", "way": W.WAY.first}
+    assert choices.all() == {"pace": "2", "way": W.WAY.first}
     choices.pick("way", W.FADE)
     choices.pick("way", W.FADE)
     assert choices.now("way") == W.FADE and told == ["way"]
@@ -128,3 +142,72 @@ def test_equal_targets_have_the_box_near_them_in_the_panel_they_are_in():
     at = stand(screen, (300, 200)).at
     assert holds(graph, at) and not any(shared(at, n) for n in nodes)
     assert apart(at, around_all(nodes)) < 2.5 * screen.inch
+
+
+# ---- in rounds, on the spot (D106) ----
+def said(choices, name="pace"):
+    return [k for k, _ in choices.offered(name)]
+
+
+def test_the_pick_becomes_the_middle_and_then_the_others_come_nearer():
+    choices = Choices((W.PACE, W.WAY))
+    assert said(choices) == ["1", "1.5", "2"]
+    choices.pick("pace", "2")
+    assert said(choices) == ["1", "1.5", "2"]  # nothing moves under the hand
+    assert choices.next_round("pace") and said(choices) == ["1.5", "2", "3"]
+    assert choices.next_round("pace") and said(choices) == ["1.75", "2", "2.5"]
+    assert not choices.next_round("pace")
+    choices.pick("pace", "4")  # from elsewhere
+    assert said(choices) == ["1.75", "2", "2.5", "4"]
+    assert choices.next_round("pace") and said(choices) == ["3", "4"]  # there is no more above
+    assert not choices.next_round("way") and len(said(choices, "way")) == 4
+
+
+def test_two_picks_are_shown_one_after_the_other_and_nothing_is_picked_by_that():
+    told, choices = [], Choices((W.PACE,))
+    choices.watch(told.append)
+    assert choices.before("pace") is None
+    choices.pick("pace", "1")
+    assert choices.before("pace") == "1.5"
+    choices.show("pace", "1.5")
+    assert choices.now("pace") == "1.5" and choices.all() == {"pace": "1"}
+    choices.show("pace", None)
+    assert choices.now("pace") == "1" and told == ["pace"] * 3
+
+
+def test_a_settled_one_makes_room_for_the_next_and_that_is_kept():
+    names = ["pace", "off", "end"]
+    choices = Choices((W.PACE, OFF, END))
+    assert choices.open(names) == ("pace", "off")
+    choices.settle("pace")
+    assert choices.open(names) == ("off", "end")
+    later = Choices((W.PACE, OFF, END), choices.kept())
+    assert later.open(names) == ("off", "end")
+    for name in names[1:]:
+        later.settle(name)
+    assert later.open(names) == ()
+    later.again(names)
+    assert later.open(names) == ("pace", "off")
+
+
+def test_a_line_ends_as_its_target_needs():
+    box, row, wall = Rect(0, 0, 120, 60), Rect(0, 0, 400, 30), Rect(0, 0, 900, 600)
+    assert [end_for(box, False), end_for(row, False), end_for(wall, True)] == [
+        ARROW,
+        BRACKET,
+        BALL,
+    ]
+    assert end_for(row, False, ARROW) == ARROW
+
+
+@pytest.mark.parametrize("off", [1.0, 1.5, 2.5])
+def test_from_a_frame_it_stands_as_far_as_one_wants(off):
+    screen = picture(ROOM, [], Part(Rect(900, 500, 700, 300), AREA))
+    there = stand(screen, (400, 200), off=off)
+    assert math.dist(there.start, there.tip) / screen.inch == pytest.approx(off, abs=0.15)
+
+
+def test_a_label_has_a_check_box_only_where_it_is_needed():
+    kinds = [Also("x", "x", k).ticks for k in KINDS]
+    assert kinds == [False, False, True]
+    assert Also("x", "x", tick=True).ticks and not Also("x", "x", KINDS[2], False).ticks

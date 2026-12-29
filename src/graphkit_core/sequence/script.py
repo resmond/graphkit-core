@@ -23,7 +23,7 @@
     spoken_question = "..."              # the same for the ear, said after the rest (D103)
     scope = ["card:view-card"]           # targets that belong to what is explained: the box covers
                                          # none of them (the target's own panel is always in scope)
-    also = [                             # up to three more targets, each with a label to tick
+    also = [                             # up to three more targets, each with a label
         { target = "node:a", says = "where it comes from" },     # when it is understood (D104)
         # kind = "instead": several equal ones, numbered, at a step without a target; "standing": it
         # has nothing to do with the step, and stays at each later step until it is ticked (D105)
@@ -287,12 +287,15 @@ def _also(data: Any, where: str, target: str) -> tuple[Also, ...]:
         raise ScriptError(f'{where}: also is a list, as [{{ target = "...", says = "..." }}]')
     out = []
     for d in data:
-        _known(d, {"target", "says", "kind"}, f"{where}, also")
+        _known(d, {"target", "says", "kind", "tick"}, f"{where}, also")
         kind = d.get("kind", TOGETHER)
         if kind not in KINDS:
             raise ScriptError(f"{where}: a label's kind is one of {', '.join(KINDS)}, not {kind!r}")
         says = _text(d, "says", where, MAX_LABEL, True)
-        out.append(Also(_text(d, "target", where, 300, True), says, kind))
+        tick = d.get("tick")
+        if tick is not None and not isinstance(tick, bool):
+            raise ScriptError(f"{where}: a label's tick is true or false")
+        out.append(Also(_text(d, "target", where, 300, True), says, kind, tick))
     own = [a.kind for a in out if a.kind != STANDING]
     if len(own) > MOST_ALSO:
         raise ScriptError(f"{where}: also names at most {MOST_ALSO} targets, not {len(own)}")

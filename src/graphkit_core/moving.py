@@ -28,13 +28,16 @@ class Pace:
     fastest: float  # inches a second
 
 
-PACES = {"calm": Pace(1.5, 5.0), "slow": Pace(2.5, 3.0), "slowest": Pace(4.0, 2.0)}
+TIMES = (0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0)
+AT_ONCE = 7.5  # inches a second at 1; twice as long is half as fast
+PACES = {f"{t:g}": Pace(t, AT_ONCE / t) for t in TIMES}
 GLIDE, SMALL, AHEAD, FADE = "glide", "small", "ahead", "fade"
 PACE = Spread(
     "pace",
     "How long it takes",
-    (("calm", "1.5 times"), ("slow", "2.5 times"), ("slowest", "4 times")),
-    "slow",
+    tuple((key, "As long" if key == "1" else f"{key} times as long") for key in PACES),
+    "1.5",
+    ladder=True,
 )
 WAY = Spread(
     "way",
@@ -45,7 +48,7 @@ WAY = Spread(
         (AHEAD, "Line first"),
         (FADE, "Fades out and in"),
     ),
-    GLIDE,
+    AHEAD,
 )
 
 
