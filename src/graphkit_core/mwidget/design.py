@@ -158,7 +158,7 @@ PATH_LOOKS = {
 }
 # those a person can choose from, with their names, and the one to begin with
 PATH_CHOICES = (("restrained", "Restrained"), ("middle", "Middle"), ("rich", "Rich"))
-PATH_LOOK = "middle"
+PATH_LOOK = "rich"
 # who acts at a step, by lane, and what is done: swatches of the palette
 PATH_SWATCH = {"guide": "teal", "person": "violet", "done": "green"}
 

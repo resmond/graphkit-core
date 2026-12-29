@@ -5,6 +5,10 @@ call is told what time it is. Nothing of it is kept or logged.
 **Where the eye belongs** (qt-graphkit D96): one thing in the window is amber, and ``attention``
 says which. The words while they are read aloud; then what the person is to do: click in the main
 window, answer the question, or go on.
+
+**The button that goes on** (D100) is amber with half the strength (``GO_ON_LEVEL``). It rises
+quickly when the person is done (``RISES``: Enter), and slowly when they only stopped typing: that
+takes ``TYPING`` seconds without a key. While something typed is not saved, the button saves it.
 """
 
 from __future__ import annotations
@@ -28,6 +32,11 @@ NOTHING_SAID = "The voice has nothing to say now"
 # window, the button that goes on, or nothing (it is over)
 WORDS, ANSWER, DO, GO_ON, NOWHERE = "words", "answer", "do", "go on", ""
 GOES_ON = "Continue… (space bar)"
+SAVE = "Save comment? (press Enter or click here)"
+CLEAR = "Clear comment"
+GO_ON_LEVEL = 0.5  # how strongly it is amber
+TYPING = 20.0  # s without a key: until then they are thinking, not done
+RISES, RISES_SLOWLY = 0.5, 4.0  # s until it has that strength
 
 
 def is_question(text: str) -> bool:
@@ -68,9 +77,12 @@ def read_along(notes: Notes, aloud: Aloud | None, voiced: bool) -> str:
     return aloud.text if aloud is not None else notes.spoken
 
 
-def go_on_says(strip: Strip, notes: Notes) -> tuple[str, bool]:
+def go_on_says(strip: Strip, notes: Notes, unsaved: bool = False) -> tuple[str, bool]:
     """The words of the large button that goes on, and whether it can be pressed now ("": there is
-    nothing to go on to). While something is to be done in the main window it says what."""
+    nothing to go on to). While something typed is ``unsaved`` it saves that, and does not go on.
+    While something is to be done in the main window it says what."""
+    if unsaved:
+        return SAVE, True
     if notes.do:
         return notes.do, False
     if not strip.can_next:

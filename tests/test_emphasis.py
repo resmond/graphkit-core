@@ -3,8 +3,10 @@
 import pytest
 
 from graphkit_core.mwidget import design
-from graphkit_core.talk.emphasis import BEFORE, FULL, LAST, NEXT, emphasis
+from graphkit_core.talk.emphasis import FULL, NEXT, TRAIL, emphasis
 from graphkit_core.talk.timing import Stretch
+
+LAST, BEFORE, FIRST = TRAIL
 
 # six words of 0.4 s, one after the other
 WORDS = tuple(Stretch(6 * n, 6 * n + 5, 0.4 * n, 0.4 * n + 0.4) for n in range(6))
@@ -14,23 +16,24 @@ def levels(now, words=WORDS, **more):
     return {start // 6: level for start, _, level in emphasis(words, now, **more)}
 
 
-def test_it_begins_with_the_first_word_alone_and_grows_to_four():
+def test_it_begins_with_the_first_word_alone_and_grows_to_five():
+    assert (LAST, BEFORE, FIRST) == pytest.approx((0.64, 0.425, 0.21), abs=0.005)
     assert levels(-0.2) == {0: NEXT}
     assert levels(0.2) == {0: FULL, 1: NEXT}
     assert levels(0.6) == {0: LAST, 1: FULL, 2: NEXT}
     assert levels(1.0) == {0: BEFORE, 1: LAST, 2: FULL, 3: NEXT}
-    assert levels(1.4) == {1: BEFORE, 2: LAST, 3: FULL, 4: NEXT}
+    assert levels(1.4) == {0: FIRST, 1: BEFORE, 2: LAST, 3: FULL, 4: NEXT}
 
 
 def test_it_closes_word_by_word():
-    assert levels(2.2) == {3: BEFORE, 4: LAST, 5: FULL}
-    after = [set(levels(t)) for t in (2.5, 2.7, 3.2)]
+    assert levels(2.2) == {2: FIRST, 3: BEFORE, 4: LAST, 5: FULL}
+    after = [set(levels(t)) for t in (2.5, 2.7, 3.4)]
     assert after[0] >= after[1] >= after[2] == set() and 5 in after[1]
 
 
 def test_a_change_is_half_done_when_its_word_is_heard():
     assert levels(0.4)[1] == pytest.approx((NEXT + FULL) / 2)
-    assert levels(0.4)[0] == pytest.approx((FULL + LAST) / 2)
+    assert levels(0.4)[0] == pytest.approx((FULL + LAST) / 2, abs=0.001)
 
 
 def test_nothing_jumps_even_over_the_shortest_words():
@@ -44,7 +47,7 @@ def test_nothing_jumps_even_over_the_shortest_words():
             assert abs(now.get(n, 0) - was.get(n, 0)) < 0.12
             highest[n] = max(highest.get(n, 0), now.get(n, 0))
         was = now
-    assert min(highest.values()) > 0.6 and highest[0] == highest[4] == highest[5] == 1
+    assert min(highest.values()) > 0.5 and highest[0] == highest[4] == highest[5] == FULL
 
 
 def test_a_pause_lets_the_last_word_sink_and_the_next_rise_just_before_it():
@@ -60,5 +63,5 @@ def test_no_words_no_light():
 
 def test_the_colours_one_can_choose_are_all_there():
     assert {name for name, _ in design.PATH_CHOICES} < set(design.PATH_LOOKS)
-    assert design.path_look("rich") == "rich"
+    assert design.path_look("middle") == "middle"
     assert design.path_look("plain") == design.path_look(None) == design.PATH_LOOK

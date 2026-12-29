@@ -2,7 +2,7 @@
 
 A step may ask a question (``ScriptStep.question``). The person answers it in the presenter's
 window, in their own words; each answer is one line appended to a file, so nothing is lost when a
-step is answered again (the last answer to a step counts):
+step is answered again (the last answer to a step counts; an empty one takes back those before):
 
     {"script": "Anchor, cell by cell", "file": "anchor.toml", "step": "panel-corner",
      "title": "A shrunk panel", "question": "...", "answer": "...", "at": "2026-12-19T12:00:00"}
@@ -45,6 +45,14 @@ class AnswerLog:
         text = answer.strip()
         if not text:
             raise ValueError("an empty answer is not kept")
+        return self._write(step, text, at)
+
+    def withdraw(self, step: ScriptStep, at: datetime | None = None) -> Answer | None:
+        """The answer to ``step`` no longer counts: an empty one follows it, nothing is deleted.
+        None: there was none."""
+        return self._write(step, "", at) if self.last(step.name) else None
+
+    def _write(self, step: ScriptStep, text: str, at: datetime | None) -> Answer:
         made = Answer(
             script=self.script.title,
             file=self.file,

@@ -55,3 +55,14 @@ def test_an_empty_answer_is_not_kept_and_a_bad_line_is_skipped(tmp_path):
     (tmp_path / "a.jsonl").write_text("not json\n")
     log.add(script.step("corner"), "fine")
     assert [a.answer for a in log.read()] == ["fine"]
+
+
+def test_a_withdrawn_answer_no_longer_counts_and_stays_in_the_file(tmp_path):
+    script = read_script(SCRIPT)
+    log, step = AnswerLog(tmp_path / "a.jsonl", script), script.step("corner")
+    assert log.withdraw(step) is None and log.read() == []
+    log.add(step, "yes")
+    log.withdraw(step)
+    assert log.last("corner") == "" and [a.answer for a in log.read()] == ["yes", ""]
+    log.add(step, "no")
+    assert log.last("corner") == "no"

@@ -1,8 +1,8 @@
 """How strongly each word stands out while a text is read (no Qt; qt-graphkit D99).
 
-A window of up to four words glides along with the voice: the next word rises, the one that is heard
-is at full strength, and the last two sink. It begins with the first word alone, a moment before
-that is heard.
+A window of up to five words glides along with the voice: the next word rises, the one that is heard
+is the strongest, and the last three sink by a quarter of that each. It begins with the first word
+alone, a moment before that is heard.
 
 Each word has a level for each stretch of time (``_levels``), and what is shown is their mean over a
 short time around now (``EASE``), weighted towards its middle. So every change is smooth, begins a
@@ -16,7 +16,8 @@ from collections.abc import Sequence
 
 from graphkit_core.talk.timing import Stretch
 
-NEXT, FULL, LAST, BEFORE = 0.4, 1.0, 0.5, 0.25  # the next word, this one, the last, the one before
+NEXT, FULL = 0.4, 0.85  # the next word, and the one that is heard
+TRAIL = tuple(round(FULL * left / 4, 3) for left in (3, 2, 1))  # those just heard, the last first
 EASE = 0.18  # s that a change takes
 AHEAD = 0.35  # s: after a pause the next word begins to rise this long before it is heard
 SINKS = 0.2  # s between the steps down when no word follows
@@ -46,13 +47,11 @@ def _levels(words: Sequence[Stretch], n: int, first: float) -> list[tuple[float,
         """When the word ``k`` after this one is heard, or would be."""
         return words[n + k].begins if n + k < end else last + (n + k - end) * SINKS
 
-    sinks, gone = max(step(2), over), max(step(3), over)
-    return [
-        (min(rises, word.begins), word.begins, NEXT),
-        (word.begins, over, FULL),
-        (over, sinks, LAST),
-        (sinks, gone, BEFORE),
-    ]
+    out = [(min(rises, word.begins), word.begins, NEXT), (word.begins, over, FULL)]
+    for k, level in enumerate(TRAIL, 2):
+        since = out[-1][1]
+        out.append((since, max(step(k), since), level))
+    return out
 
 
 def emphasis(words: Sequence[Stretch], now: float, first: float = -AHEAD) -> tuple[Lit, ...]:
@@ -76,4 +75,4 @@ def alone(parts: Sequence[Stretch], now: float) -> tuple[Lit, ...]:
     return ((here.start, here.end, FULL),) if here is not None else ()
 
 
-__all__ = ["BEFORE", "FULL", "LAST", "NEXT", "Lit", "alone", "emphasis"]
+__all__ = ["FULL", "NEXT", "TRAIL", "Lit", "alone", "emphasis"]

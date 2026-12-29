@@ -68,6 +68,7 @@ from graphkit_core.sequence.model import (
     Mark,
     Strip,
 )
+from graphkit_core.sequence.presenting import is_question
 from graphkit_core.sequence.script import (
     NEXT,
     OFF,
@@ -869,7 +870,7 @@ class ScriptRun(Track):
                 else DONE
                 if s.name in self.done
                 else AHEAD,
-                GUIDE if s.wait not in (PRESS, VERDICT) else PERSON,
+                PERSON if s.wait in (PRESS, VERDICT) or is_question(s.question) else GUIDE,
                 s.key,
                 self.results[s.name].state if s.name in self.results else "",
                 self.results[s.name].why if s.name in self.results else "",

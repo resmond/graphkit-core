@@ -28,6 +28,7 @@ from graphkit_core.talk import (
     Talk,
     speakable,
 )
+from graphkit_core.talk.emphasis import FULL
 
 linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="sockets and /proc")
 
@@ -502,11 +503,11 @@ def test_what_is_heard_now_follows_the_clock_and_the_loudspeaker(voice):
     talk.speaker.clock = lambda: now[0]
     talk.choose(SPEAKING, ON)
     talk.callout("Shown", "Here it begins. And here it ends.")
-    assert talk.aloud().lit == ((0, 15, 1.0),)
+    assert talk.aloud().lit == ((0, 15, FULL),)
     now[0] += 1.3
-    assert talk.aloud().lit == ((16, 33, 1.0),)
+    assert talk.aloud().lit == ((16, 33, FULL),)
     talk.speaker.delay = 0.5  # a wireless loudspeaker: it is heard later
-    assert talk.aloud().lit == ((0, 15, 1.0),)
+    assert talk.aloud().lit == ((0, 15, FULL),)
     voice.done("")
     assert not talk.aloud().lit and not talk.speaker.lit()
 
