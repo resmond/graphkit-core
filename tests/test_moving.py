@@ -1,21 +1,22 @@
 """How the box moves, what a person chooses, and a panel that lets things show through (D105)."""
 
-import math
-
 import pytest
 
 from graphkit_core import moving as W
 from graphkit_core import see_through as T
 from graphkit_core.avatar import (
+    ACROSS,
     ARROW,
     BALL,
     BRACKET,
+    DOWN,
     END,
     KINDS,
-    OFF,
+    SIZE,
     Also,
     end_for,
     fold,
+    gaps,
     snuggle,
     stand,
 )
@@ -25,6 +26,7 @@ from graphkit_core.screen_map import (
     BUTTON,
     NODE,
     PANEL,
+    WORDS,
     Part,
     ScreenMap,
     apart,
@@ -151,6 +153,9 @@ def said(choices, name="pace"):
 
 def test_the_pick_becomes_the_middle_and_then_the_others_come_nearer():
     choices = Choices((W.PACE, W.WAY))
+    assert said(choices) == ["0.5", "0.75", "1"]
+    choices.pick("pace", "1.5")
+    choices.next_round("pace")
     assert said(choices) == ["1", "1.5", "2"]
     choices.pick("pace", "2")
     assert said(choices) == ["1", "1.5", "2"]  # nothing moves under the hand
@@ -168,26 +173,26 @@ def test_two_picks_are_shown_one_after_the_other_and_nothing_is_picked_by_that()
     choices.watch(told.append)
     assert choices.before("pace") is None
     choices.pick("pace", "1")
-    assert choices.before("pace") == "1.5"
-    choices.show("pace", "1.5")
-    assert choices.now("pace") == "1.5" and choices.all() == {"pace": "1"}
+    assert choices.before("pace") == "0.75"
+    choices.show("pace", "0.75")
+    assert choices.now("pace") == "0.75" and choices.all() == {"pace": "1"}
     choices.show("pace", None)
     assert choices.now("pace") == "1" and told == ["pace"] * 3
 
 
 def test_a_settled_one_makes_room_for_the_next_and_that_is_kept():
-    names = ["pace", "off", "end"]
-    choices = Choices((W.PACE, OFF, END))
-    assert choices.open(names) == ("pace", "off")
+    names = ["pace", "down", "end"]
+    choices = Choices((W.PACE, DOWN, END))
+    assert choices.open(names) == ("pace", "down")
     choices.settle("pace")
-    assert choices.open(names) == ("off", "end")
-    later = Choices((W.PACE, OFF, END), choices.kept())
-    assert later.open(names) == ("off", "end")
+    assert choices.open(names) == ("down", "end")
+    later = Choices((W.PACE, DOWN, END), choices.kept())
+    assert later.open(names) == ("down", "end")
     for name in names[1:]:
         later.settle(name)
     assert later.open(names) == ()
     later.again(names)
-    assert later.open(names) == ("pace", "off")
+    assert later.open(names) == ("pace", "down")
 
 
 def test_a_line_ends_as_its_target_needs():
@@ -200,11 +205,31 @@ def test_a_line_ends_as_its_target_needs():
     assert end_for(row, False, ARROW) == ARROW
 
 
-@pytest.mark.parametrize("off", [1.0, 1.5, 2.5])
-def test_from_a_frame_it_stands_as_far_as_one_wants(off):
-    screen = picture(ROOM, [], Part(Rect(900, 500, 700, 300), AREA))
+@pytest.mark.parametrize("off", [(1.0, 0.5), (1.5, 1.0), (2.0, 1.5)])
+@pytest.mark.parametrize("target", [Rect(900, 500, 700, 300), Rect(300, 200, 90, 40)])
+def test_to_the_side_and_up_or_down_it_stands_as_far_as_one_wants(off, target):
+    kind = AREA if target.width > 100 else BUTTON
+    screen = picture(ROOM, [], Part(target, kind))
     there = stand(screen, (400, 200), off=off)
-    assert math.dist(there.start, there.tip) / screen.inch == pytest.approx(off, abs=0.15)
+    assert [n / screen.inch for n in gaps(there.at, target)] == pytest.approx(off, abs=0.02)
+
+
+def test_where_a_corner_is_taken_the_next_one_is_and_else_it_stands_straight_beside():
+    target = Rect(300, 200, 90, 40)
+    first = stand(picture(ROOM, [], Part(target, BUTTON)), (400, 200)).at
+    assert first.x > target.x and first.y > target.y  # toward the middle
+    note = Part(Rect(first.x, first.y, 2000, 1000), WORDS)
+    other = stand(picture(ROOM, [note], Part(target, BUTTON)), (400, 200)).at
+    assert not shared(other, note.at)
+    low = Rect(0, 0, 2560, 260)  # no room above it, and none below
+    beside = stand(picture(low, [], Part(Rect(300, 100, 90, 40), BUTTON)), (400, 200)).at
+    assert gaps(beside, Rect(300, 100, 90, 40)) == (144, 0)
+
+
+def test_the_small_form_begins_as_it_was_with_one_to_each_side():
+    assert [k for k, _ in Choices((SIZE,)).offered(SIZE.name)] == ["0.8", "1", "1.3"]
+    assert [k for k, _ in Choices((ACROSS,)).offered("across")] == ["1", "1.5", "2"]
+    assert [k for k, _ in Choices((DOWN,)).offered("down")] == ["0.5", "1", "1.5"]
 
 
 def test_a_label_has_a_check_box_only_where_it_is_needed():

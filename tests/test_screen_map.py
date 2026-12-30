@@ -76,7 +76,8 @@ def test_near_a_corner_the_box_stands_toward_the_middle(room, right, low):
     there = stand(screen, BOX)
     assert (there.at.x + BOX[0] <= target.x + 45) == right
     assert (there.at.y + BOX[1] <= target.y) == low
-    assert 0.8 <= inches(screen, there) <= 1.6
+    gaps = avatar.gaps(there.at, target)
+    assert gaps[0] == 144 and (gaps[1] == 96 or not holds(room, target))
     assert there.start in avatar.corners(there.at)
 
 

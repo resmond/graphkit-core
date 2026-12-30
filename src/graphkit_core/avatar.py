@@ -2,8 +2,11 @@
 
 It asks the map of the window (``screen_map``) and measures nothing itself:
 
-- **About an inch from what it speaks of,** with a line from its nearest corner to an arrow there.
-- **From the side that faces away from the window's edges:** for a button at the bottom right the
+- **At one of the four corners around what it speaks of,** so far to the side and so far above or
+  below it: two distances (``ACROSS``, ``DOWN``, D107), and not one along the slanted line. A line
+  runs from its nearest corner to the target. Straight beside or above it stands only where no
+  corner has room.
+- **At the corner that faces away from the window's edges:** for a button at the bottom right the
   box stands up and to the left of it. Near the middle no side is asked for: the free room decides.
 - **It covers nothing in scope.** Where it is crowded the line gets longer.
 - **A large target is framed.** The box then stands in the best quiet zone.
@@ -21,8 +24,12 @@ what there is, and the drawing takes away what was ticked. A label is of one of 
 it adds to the main target, it stands instead of one, or it has nothing to do with the step
 (``KINDS``). **What is not referred to is dimmed** by ``Around.dim``.
 
-**Where a line ends** follows from what is there (``end_for``, D106): an arrow at one thing, a ball
-on the edge of a frame, a bracket at a row.
+**Where a line ends** is a bracket, unless the person picks another end (``END``, D107). ``FITS``
+follows from what is there (``end_for``): an arrow at one thing, a ball on the edge of a frame, a
+bracket at a row.
+
+**The small form** has a size and shows a face, bars that move with the voice, or both (``SIZE``,
+``SHOWS``).
 """
 
 from __future__ import annotations
@@ -50,10 +57,9 @@ from graphkit_core.space import Rect
 
 Point = tuple[int, int]
 
-AWAY = 1.0  # inch: from the box to what it points at
-LENGTHS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # what is tried, against that
-ANGLES = (8, 25, 45, 65, 82)  # degrees, on each side
-TOO_NEAR = 0.8  # of it: the arrow would have no room
+FARTHER = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # times each distance: what is tried
+NO_CORNER = 1.5  # inches: what it costs to stand straight beside or above the target
+TOO_NEAR = 0.8  # of both distances: the line would have no room
 INSET = 40  # px along a wide target's edge: where the arrow meets it
 # what an inch² of something covered costs, against an inch of line; and covering it at all
 COVERS = {BUTTON: 3.0, WORDS: 2.0, NODE: 1.5, PANEL: 0.15, IN_USE: 200.0}
@@ -79,6 +85,7 @@ BAR_FALLS = 0.35  # s from the loudest to nothing once the voice has ended
 DIM = 0.3  # of the window's ground, over what is not referred to
 DIMMEST = 0.6
 MOST_ALSO = 3  # secondary targets
+TOO_CLOSE = 4.0  # inches: what it costs a label to stand closer to its target than it should
 GAP = 4  # px between the box and a label, and between two labels
 APART = 28  # px: a label that has nothing to do with the step stands so far from the box
 # a label's kind: it goes with the main target; it is one of several equal ones, with no main
@@ -90,16 +97,36 @@ FITS = "fits"
 END = Spread(
     "end",
     "Where the line ends",
-    ((FITS, "As it fits"), (ARROW, "Arrow"), (BALL, "Ball"), (BRACKET, "Bracket")),
-    FITS,
+    ((BRACKET, "Bracket"), (ARROW, "Arrow"), (BALL, "Ball"), (FITS, "As it fits")),
+    BRACKET,
 )
 LOW, FLAT = 90, 5  # px: a row is no higher, and so many times as wide
-OFF = Spread(
-    "off",
-    "How far from a frame",
-    tuple((f"{n:g}", f"{n:g} inch") for n in (0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3)),
-    "1.5",
+
+
+def _inches(name: str, title: str, first: str, some: Sequence[float]) -> Spread:
+    return Spread(name, title, tuple((f"{n:g}", f"{n:g} inch") for n in some), first, ladder=True)
+
+
+ACROSS = _inches("across", "How far to the side", "1.5", (0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3))
+DOWN = _inches("down", "How far above or below", "1", (0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5))
+OFF = (1.5, 1.0)  # inches: what the two begin with
+LABEL_OFF = 0.3  # of both distances: a label keeps so far from its target
+SIZE = Spread(
+    "small-size",
+    "The small form's size",
+    tuple(
+        (f"{n:g}", "As it was" if n == 1 else f"{n:g} ×")
+        for n in (0.6, 0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75)
+    ),
+    "1",
     ladder=True,
+)
+BOTH, ONLY_FACE, ONLY_BARS = "both", "face", "bars"
+SHOWS = Spread(
+    "small-shows",
+    "What the small form shows",
+    ((BOTH, "Face and bars"), (ONLY_FACE, "Face only"), (ONLY_BARS, "Bars only")),
+    BOTH,
 )
 SECOND = 0.6  # their lines and rings, against the main one's
 
@@ -250,11 +277,26 @@ def _crossing(start: Point, tip: Point, screen: ScreenMap, focus: Rect) -> float
     return total / 8
 
 
-def _pointing(at: Rect, screen: ScreenMap, focus: Rect, away: float) -> float:
-    """What it costs to point from here. ``away``: how long the line should be, in inches."""
-    start, tip = line(at, focus)
-    long = math.dist(start, tip) / screen.inch
-    cost = abs(long - away) + (AT_ALL if long < TOO_NEAR * away else 0.0)
+def gaps(at: Rect, target: Rect) -> tuple[int, int]:
+    """How far apart the two are, to the side and up or down (0: they are level there)."""
+    return (
+        max(target.x - at.x - at.width, at.x - target.x - target.width, 0),
+        max(target.y - at.y - at.height, at.y - target.y - target.height, 0),
+    )
+
+
+def _too_near(at: Rect, target: Rect, off: tuple[float, float], inch: float) -> bool:
+    x, y = gaps(at, target)
+    return x < TOO_NEAR * off[0] * inch and y < TOO_NEAR * off[1] * inch
+
+
+def _pointing(at: Rect, screen: ScreenMap, focus: Rect, off: tuple[float, float]) -> float:
+    """What it costs to point from here. ``off``: how far it should be, to the side and up or down,
+    in inches."""
+    x, y = (gap / screen.inch for gap in gaps(at, focus))
+    cost = AT_ALL if _too_near(at, focus, off, screen.inch) else 0.0
+    cost += abs(x - off[0]) if x else NO_CORNER
+    cost += abs(y - off[1]) if y else NO_CORNER
     across, down = edges_near(screen.room, focus)
     off_x = at.x + at.width / 2 - focus.x - focus.width / 2
     off_y = at.y + at.height / 2 - focus.y - focus.height / 2
@@ -263,19 +305,22 @@ def _pointing(at: Rect, screen: ScreenMap, focus: Rect, away: float) -> float:
     return cost
 
 
-def _around(size: tuple[int, int], screen: ScreenMap, focus: Rect, away: float) -> list[Rect]:
-    """The box at each length and angle, to each side of the target."""
-    (w, h), out = size, []
-    for much in LENGTHS:
-        for angle in ANGLES:
-            dx = round(much * away * screen.inch * math.cos(math.radians(angle)))
-            dy = round(much * away * screen.inch * math.sin(math.radians(angle)))
-            for x, y in tips(focus):
-                for left, up in ((True, True), (True, False), (False, True), (False, False)):
-                    out.append(
-                        Rect(x - dx - w if left else x + dx, y - dy - h if up else y + dy, w, h)
-                    )
-    return out
+def _around(
+    size: tuple[int, int], screen: ScreenMap, focus: Rect, off: tuple[float, float]
+) -> list[Rect]:
+    """The box at each corner of the target, at each distance to the side and up or down; and
+    straight beside and above it, level with one of its edges or its middle."""
+    (w, h), right, bottom = size, focus.x + focus.width, focus.y + focus.height
+
+    def places(begins: int, ends: int, long: int, off: float) -> tuple[list[int], list[int]]:
+        far = [round(much * off * screen.inch) for much in FARTHER]
+        level = [begins, (begins + ends - long) // 2, ends - long]
+        return [p for n in far for p in (begins - n - long, ends + n)], level
+
+    xs, level_x = places(focus.x, right, w, off[0])
+    ys, level_y = places(focus.y, bottom, h, off[1])
+    some = [(x, y) for x in xs for y in (*ys, *level_y)] + [(x, y) for x in level_x for y in ys]
+    return [Rect(x, y, w, h) for x, y in some]
 
 
 def stand(
@@ -283,11 +328,11 @@ def stand(
     size: tuple[int, int],
     last: Rect | None = None,
     reads: bool = False,
-    off: float = AWAY,
+    off: tuple[float, float] = OFF,
 ) -> Stand:
     """Where the box of ``size`` stands for the map's focus. ``last``: where it is now; ``reads``:
-    the person is reading in it; ``off``: how far from a frame, in inches."""
-    away = off if screen.around else AWAY
+    the person is reading in it; ``off``: how far from the target, to the side and up or down, in
+    inches."""
     stays = STEADY if reads else STAYS
     room, focus = screen.room, screen.focus
     size = min(size[0], room.width), min(size[1], room.height)
@@ -301,7 +346,7 @@ def stand(
         for y in (room.y, room.y + room.height - size[1]):
             tries.append((Rect(x, y, *size), 0.0))
     if aim is not None:
-        tries += [(at, 0.0) for at in _around(size, screen, aim, away)]
+        tries += [(at, 0.0) for at in _around(size, screen, aim, off)]
     now = None
     if last is not None:
         now = Rect(last.x, last.y, *size)
@@ -310,7 +355,7 @@ def stand(
 
     def plain(at: Rect, worth: float) -> float:
         """What is known without a look at the parts: it costs at least this."""
-        total = _pointing(at, screen, aim, away) if aim is not None else ZONE * (1.0 - worth)
+        total = _pointing(at, screen, aim, off) if aim is not None else ZONE * (1.0 - worth)
         if now is not None:
             total += MOVES * math.dist((at.x, at.y), (now.x, now.y)) / screen.inch
         return total - (stays if at == now else 0.0)
@@ -337,11 +382,14 @@ def snuggle(
     start: Point | None,
     gaps: Sequence[int] = (),
     taken: Sequence[Rect] = (),
+    off: tuple[float, float] = OFF,
 ) -> list[Rect]:
     """Where each label stands, close against the box: ``labels`` are their sizes and targets. On
     the side where its line is short, off the other labels and off the corner where the main line
     begins (``start``). ``gaps``: how far each stands off (else ``GAP``); ``taken``: what else is
-    at the box."""
+    at the box; ``off``: how far the box stands from what it points at. A label keeps a share of
+    that from its own target."""
+    near = off[0] * LABEL_OFF, off[1] * LABEL_OFF
     out: list[Rect] = []
     for n, ((w, h), target) in enumerate(labels):
         gap = gaps[n] if gaps else GAP
@@ -366,6 +414,8 @@ def snuggle(
                 total += 1000.0
             if shared(at, target):  # which the map may not have: a standing one's is not in scope
                 total += 100.0
+            elif _too_near(at, target, near, screen.inch):
+                total += TOO_CLOSE
             if start and shared(Rect(start[0] - GAP, start[1] - GAP, 2 * GAP, 2 * GAP), at):
                 total += AT_ALL
             if _passes(a, b, box):
@@ -445,6 +495,11 @@ __all__ = [
     "BRACKET",
     "END",
     "OFF",
+    "ACROSS",
+    "DOWN",
+    "SIZE",
+    "SHOWS",
+    "gaps",
     "end_for",
     "DIM",
     "DIMMEST",

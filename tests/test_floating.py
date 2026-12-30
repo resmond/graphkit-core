@@ -1,6 +1,7 @@
 """One set of mouse moves for what floats (D106)."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -38,9 +39,39 @@ def test_it_is_scaled_and_made_clearer_within_bounds():
 
 def test_what_is_kept_comes_back_and_nonsense_does_not():
     one = F.Floating().moved(ROOM, Rect(300, 200, 100, 100)).scaled(3).clearer("front", 0, -4)
+    one = replace(one, pinned=True)
     assert F.Floating.from_json(json.loads(json.dumps(one.to_json()))) == one
 
 
 @pytest.mark.parametrize("bad", [None, 3, {"share": [2, 0], "scale": True, "clear": {"a": 7}}])
 def test_nonsense_is_as_at_the_beginning(bad):
     assert F.Floating.from_json(bad) == F.Floating()
+
+
+# ---- one that folds (D107) ----
+def test_the_mouse_resting_on_the_bar_opens_it_and_it_folds_when_that_has_left():
+    folds, on = F.Folds(), (5, 5)
+    assert not folds.follow(on, 0) and not folds.follow((60, 5), 0.3)  # it passes by
+    assert not folds.follow((60, 5), 0.3 + F.RESTS - 0.01) and folds.follow((60, 5), 1)
+    assert folds.follow(None, 2) and folds.follow(None, 2 + F.LEAVES - 0.01)
+    assert not folds.follow(None, 2.01 + F.LEAVES)
+
+
+def test_a_pin_keeps_it_open_and_the_icon_folds_it_under_the_mouse():
+    folds, on = F.Folds(), (5, 5)
+    assert folds.follow(None, 0, pinned=True) and folds.follow(None, 99, pinned=True)
+    folds.fold()
+    assert not folds.follow(on, 100) and not folds.follow(on, 110)  # the mouse is still there
+    folds.follow(None, 111)
+    assert not folds.follow(on, 112) and folds.follow(on, 113)
+    assert folds.follow(None, 114, held=True) and folds.follow(None, 120, held=True)
+
+
+@pytest.mark.parametrize("share", [(0, 0), (0, 1), (1, 1), (0.4, 0.7)])
+def test_the_open_one_lies_around_the_bar(share):
+    wide, bar = (600, 100), (60, 200)
+    opened = F.Floating(share).at(ROOM, wide, (0, 1))
+    at = F.folded_in(opened, bar, share, ROOM)
+    assert opened.x <= at.x and at.x + at.width <= opened.x + opened.width
+    straight = F.Floating(share).at(ROOM, bar, (0, 1))
+    assert abs(at.x - straight.x) <= 1 and abs(at.y - straight.y) <= 1
