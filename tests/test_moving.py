@@ -24,6 +24,8 @@ from graphkit_core.options import Choices
 from graphkit_core.screen_map import (
     AREA,
     BUTTON,
+    IN_USE,
+    KEPT,
     NODE,
     PANEL,
     WORDS,
@@ -242,3 +244,19 @@ def test_a_label_does_not_lie_on_its_own_target():
     row, box = Rect(21, 1205, 470, 32), Rect(98, 962, 360, 256)
     (at,) = snuggle(box, [((207, 34), row)], ScreenMap(ROOM), None, gaps=(28,))
     assert not shared(at, row) and not shared(at, box)
+
+
+def test_where_a_panel_opens_is_left_free_but_not_at_any_price():
+    target = Rect(300, 200, 90, 40)
+    first = stand(picture(ROOM, [], Part(target, BUTTON)), (400, 200)).at
+    kept = Part(first, KEPT)
+    assert not shared(stand(picture(ROOM, [kept], Part(target, BUTTON)), (400, 200)).at, first)
+    everywhere = [Part(ROOM, KEPT), Part(Rect(900, 0, 1660, 1400), IN_USE)]
+    there = stand(picture(ROOM, everywhere, Part(target, BUTTON)), (400, 200)).at
+    assert not shared(there, everywhere[1].at)
+
+
+def test_the_bubble_slides_along_the_box_where_no_corner_is_free():
+    box, panel = Rect(9, 165, 194, 72), Part(Rect(168, 412, 82, 175), IN_USE)
+    at = fold(box, (320, 343), picture(ROOM, [panel]), None)
+    assert holds(ROOM, at) and not shared(at, panel.at) and not shared(at, box)

@@ -24,8 +24,9 @@ from graphkit_core.space import Rect
 
 # what a part is
 PANEL, BUTTON, WORDS, NODE, IN_USE = ("panel", "button", "words", "node", "in use")
+KEPT = "kept"  # free now, and wanted soon: where a panel opens (D107)
 AREA = "area"  # around several things, as all the nodes of a graph: pointed at while it can be
-KINDS = (PANEL, BUTTON, WORDS, NODE, IN_USE, AREA)
+KINDS = (PANEL, BUTTON, WORDS, NODE, IN_USE, KEPT, AREA)
 FOCUS, SCOPE, REST = ROLES = ("focus", "scope", "")
 CELL = 16  # px: how finely free room is looked for
 FILLS = 0.5  # the same for an ``AREA``: beside a larger one there is no room
@@ -242,6 +243,7 @@ __all__ = [
     "FOCUS",
     "INCH",
     "IN_USE",
+    "KEPT",
     "NODE",
     "PANEL",
     "REST",

@@ -44,6 +44,7 @@ from graphkit_core.screen_map import (
     BUTTON,
     FOCUS,
     IN_USE,
+    KEPT,
     NODE,
     PANEL,
     REST,
@@ -62,7 +63,7 @@ NO_CORNER = 1.5  # inches: what it costs to stand straight beside or above the t
 TOO_NEAR = 0.8  # of both distances: the line would have no room
 INSET = 40  # px along a wide target's edge: where the arrow meets it
 # what an inch² of something covered costs, against an inch of line; and covering it at all
-COVERS = {BUTTON: 3.0, WORDS: 2.0, NODE: 1.5, PANEL: 0.15, IN_USE: 200.0}
+COVERS = {BUTTON: 3.0, WORDS: 2.0, NODE: 1.5, PANEL: 0.15, IN_USE: 200.0, KEPT: 20.0}
 IN_SCOPE, AT_ALL = 200.0, 20.0
 GROUND = 1.0  # an inch² of a large target itself
 WRONG_SIDE = 3.0  # it stands toward an edge the target is near to
@@ -86,6 +87,7 @@ DIM = 0.3  # of the window's ground, over what is not referred to
 DIMMEST = 0.6
 MOST_ALSO = 3  # secondary targets
 TOO_CLOSE = 4.0  # inches: what it costs a label to stand closer to its target than it should
+SLIDES = 12  # places along each side of the box that a bubble tries
 GAP = 4  # px between the box and a label, and between two labels
 APART = 28  # px: a label that has nothing to do with the step stands so far from the box
 # a label's kind: it goes with the main target; it is one of several equal ones, with no main
@@ -243,6 +245,8 @@ def _covering(at: Rect, screen: ScreenMap) -> float:
             total += GROUND * over / inch2
         elif p.role != REST or p.kind == IN_USE:
             total += AT_ALL + IN_SCOPE * over / inch2
+        elif p.kind == KEPT:
+            total += AT_ALL / 2 + COVERS[KEPT] * over / inch2
         else:
             total += COVERS[p.kind] * over / inch2
     return total
@@ -428,14 +432,22 @@ def snuggle(
 
 def fold(box: Rect, size: tuple[int, int], screen: ScreenMap, start: Point | None) -> Rect:
     """Where a bubble of this size folds out of the box: at the side where it covers the least, in
-    line with one of the box's edges, and off the line to the target."""
+    line with one of the box's edges, and off the line to the target. Where none of these is free it
+    slides along the box."""
     (w, h), right, bottom = size, box.x + box.width, box.y + box.height
     spots = [Rect(x, y, w, h) for y in (box.y, bottom - h) for x in (right + GAP, box.x - GAP - w)]
     spots += [Rect(x, y, w, h) for x in (box.x, right - w) for y in (bottom + GAP, box.y - GAP - h)]
+    level = set(spots)
+    for i in range(1, SLIDES):
+        x = box.x - w + round((box.width + w) * i / SLIDES)
+        y = box.y - h + round((box.height + h) * i / SLIDES)
+        spots += [Rect(right + GAP, y, w, h), Rect(box.x - GAP - w, y, w, h)]
+        spots += [Rect(x, bottom + GAP, w, h), Rect(x, box.y - GAP - h, w, h)]
     ends = line(box, screen.focus) if start and screen.focus is not None else None
 
     def cost(at: Rect) -> float:
         out = 0.0 if holds(screen.room, at) else 1000.0
+        out += 0.0 if at in level else TOO_CLOSE
         return out + _covering(at, screen) + (AT_ALL if ends and _passes(*ends, at) else 0.0)
 
     return min(spots, key=cost)  # of equal ones the first: at its right
