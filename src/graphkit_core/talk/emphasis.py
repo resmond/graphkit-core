@@ -1,4 +1,5 @@
-"""How strongly each word stands out while a text is read (no Qt; qt-graphkit D99).
+"""How strongly each word stands out while a text is read (no Qt; unit 3 of the live reviews,
+qt-graphkit D99, D100).
 
 A window of up to five words glides along with the voice: the next word rises, the one that is heard
 is the strongest, and the last three sink by a quarter of that each. It begins with the first word

@@ -1,4 +1,5 @@
-"""One set of mouse moves for the windows and panels that float (no Qt; qt-graphkit D106).
+"""One set of mouse moves for the windows and panels that float (no Qt; unit 4 of the live reviews,
+the scriptpath; qt-graphkit D106).
 
 ============================  =====================================================
 Drag with the left button     moves it, from free ground or its title

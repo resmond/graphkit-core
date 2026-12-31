@@ -1,4 +1,4 @@
-"""What is drawn of a sequence (no Qt; qt-graphkit D49, proposed).
+"""What is drawn of a sequence (no Qt; unit 1 of the live reviews, qt-graphkit D49).
 
 A ``Strip`` is a picture in words: a start, steps, an end, and which step is the present one. It is
 made anew each time something changed, and holds no rule.

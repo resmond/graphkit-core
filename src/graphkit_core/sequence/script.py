@@ -1,4 +1,5 @@
-"""A guide script from its file: ``<name>.toml`` (no Qt; qt-graphkit D49, proposed).
+"""A guide script from its file: ``<name>.toml`` (no Qt; unit 1 of the live reviews, qt-graphkit
+D49, D93).
 
     kind = "guide script"
     title = "Judging a proposed change"

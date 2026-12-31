@@ -1,5 +1,5 @@
 """When a panel that is only there for a while lets what lies under it show through (no Qt;
-qt-graphkit D105).
+unit 4 of the live reviews, the scriptpath; qt-graphkit D105).
 
 It is see-through while it is in the way, that is while it covers something one may want to see. The
 person moves the mouse onto it to have it back: once the mouse has rested there a moment

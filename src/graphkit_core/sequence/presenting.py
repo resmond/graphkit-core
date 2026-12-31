@@ -1,6 +1,6 @@
-"""What a presenter's window says beside the strip (no Qt; qt-graphkit D49, proposed): the time
-since the start, what the person last pressed, and the words of the voice. It asks no clock: each
-call is told what time it is. Nothing of it is kept or logged.
+"""What a presenter's window says beside the strip (no Qt; unit 2 of the live reviews, qt-graphkit
+D49, D96, D100): the time since the start, what the person last pressed, and the words of the voice.
+It asks no clock: each call is told what time it is. Nothing of it is kept or logged.
 
 **Where the eye belongs** (qt-graphkit D96): one thing in the window is amber, and ``attention``
 says which. The words while they are read aloud; then what the person is to do: click in the main

@@ -1,5 +1,5 @@
 """How loud a recording is from moment to moment, for a mark that moves with the voice (no Qt;
-qt-graphkit D102).
+unit 3 of the live reviews, qt-graphkit D102).
 
 A sound file with plain 16 bit samples (WAV) is cut into steps of ``STEP`` seconds. The level of
 each is measured against the loud parts of the same recording, so a quiet voice moves the mark as

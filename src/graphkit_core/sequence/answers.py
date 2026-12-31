@@ -1,4 +1,5 @@
-"""Answers to a guide script's questions, kept as lines of JSON (no Qt; 2026-12-19).
+"""Answers to a guide script's questions, kept as lines of JSON (no Qt; unit 1 of the live reviews,
+qt-graphkit D93; 2026-12-19).
 
 A step may ask a question (``ScriptStep.question``). The person answers it in the presenter's
 window, in their own words; each answer is one line appended to a file, so nothing is lost when a

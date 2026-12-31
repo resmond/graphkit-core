@@ -1,4 +1,4 @@
-"""How a walkthrough moves from step to step (no Qt; qt-graphkit D59, provisional).
+"""How a walkthrough moves from step to step (no Qt; unit 1 of the live reviews, qt-graphkit D59).
 
 The **advance** is the person's choice, not the script's, and can be changed partway:
 

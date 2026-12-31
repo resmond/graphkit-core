@@ -1,4 +1,5 @@
-"""What is where in a window right now, as one picture (no Qt; qt-graphkit D103).
+"""What is where in a window right now, as one picture (no Qt; unit 5 of the live reviews,
+qt-graphkit D103).
 
 A host measures its window and says what it found: **parts** (panels, buttons, words, nodes), each
 with its place and with its **role** in what is being explained: the ``focus`` (what is spoken of),

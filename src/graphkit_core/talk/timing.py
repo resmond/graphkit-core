@@ -1,4 +1,5 @@
-"""When a voice comes to a place in its text (qt-graphkit D53, provisional).
+"""When a voice comes to a place in its text (unit 3 of the live reviews, the words that follow the
+voice; qt-graphkit D53, D98).
 
 Some speech servers say when each word begins; those times are kept with the recording. For the
 others the moment is estimated from the share of characters before it, of the recording's length

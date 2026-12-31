@@ -1,5 +1,5 @@
 """The one cursor of a sequence, and what a window needs to show it and to move it (no Qt;
-qt-graphkit D49, proposed).
+unit 1 of the live reviews, qt-graphkit D49).
 
 ``Cursor`` says where one is. However many windows show it, there is one, and it lives here: a
 window moves it (``go``) and every window is told (``watch``). Going to where one is already tells

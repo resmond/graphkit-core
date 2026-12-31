@@ -1,4 +1,5 @@
-"""Something that goes step by step, and where one is in it (no Qt; qt-graphkit D49, proposed).
+"""Something that goes step by step, and where one is in it (no Qt; unit 1 of the live reviews,
+guide scripts and their run; qt-graphkit D49).
 
 - ``model``: what is drawn of it: a start, steps in order, lanes, an end (``Strip``), and where the
   steps stand on the line (``positions``).

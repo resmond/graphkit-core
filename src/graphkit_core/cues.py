@@ -1,5 +1,5 @@
-"""Cues: words of what is said aloud, tied to something on the screen (qt-graphkit D53,
-provisional).
+"""Cues: words of what is said aloud, tied to something on the screen (unit 3 of the
+live reviews, qt-graphkit D53).
 
     { say = "Thirteen other modules", show = ["node:..."], links = true }
 

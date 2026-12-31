@@ -1,4 +1,5 @@
-"""A guide that follows a script, for a person or as a test (no Qt; qt-graphkit D49, proposed).
+"""A guide that follows a script, for a person or as a test (no Qt; unit 1 of the live reviews,
+qt-graphkit D49, D93).
 
 ``ScriptRun`` drives a ``Guide`` by the same calls an agent has (start, press, ask), so every rule
 of the guide holds: the person accepts the start in their window, Stop ends it, what saves is theirs

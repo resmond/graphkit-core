@@ -1,4 +1,5 @@
-"""Whether a voice really says every line of a script (qt-graphkit D94).
+"""Whether a voice really says every line of a script (unit 9 of the live reviews, the rehearsal;
+qt-graphkit D94).
 
 When a voice fails, the next one speaks, and this computer's own at the last. That is right while
 a person listens and wrong in a rehearsal, where nobody would notice. Here the lines are made ahead
