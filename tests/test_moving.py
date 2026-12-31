@@ -155,7 +155,7 @@ def said(choices, name="pace"):
 
 def test_the_pick_becomes_the_middle_and_then_the_others_come_nearer():
     choices = Choices((W.PACE, W.WAY))
-    assert said(choices) == ["0.2", "0.3", "0.45"]
+    assert said(choices) == ["0.3", "0.45", "0.75"]
     choices.pick("pace", "1.5")
     choices.next_round("pace")
     assert said(choices) == ["1", "1.5", "2"]
@@ -175,9 +175,9 @@ def test_two_picks_are_shown_one_after_the_other_and_nothing_is_picked_by_that()
     choices.watch(told.append)
     assert choices.before("pace") is None
     choices.pick("pace", "1")
-    assert choices.before("pace") == "0.3"
-    choices.show("pace", "0.3")
-    assert choices.now("pace") == "0.3" and choices.all() == {"pace": "1"}
+    assert choices.before("pace") == "0.45"
+    choices.show("pace", "0.45")
+    assert choices.now("pace") == "0.45" and choices.all() == {"pace": "1"}
     choices.show("pace", None)
     assert choices.now("pace") == "1" and told == ["pace"] * 3
 

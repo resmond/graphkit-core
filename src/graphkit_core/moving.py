@@ -55,7 +55,7 @@ PACE = Spread(
     "pace",
     "How long it takes (less is quicker)",
     tuple((key, f"{key} × the time") for key in PACES),
-    "0.3",
+    "0.45",
     ladder=True,
 )
 WAY = Spread(

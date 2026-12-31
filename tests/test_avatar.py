@@ -186,8 +186,8 @@ def test_the_box_stands_as_it_did_and_its_line_is_the_one_that_is_drawn():
         assert [g / screen.inch for g in gaps] == pytest.approx(OFF, abs=0.02)
 
 
-def test_the_pace_that_was_the_quickest_is_the_middle_now():
+def test_the_pace_begins_where_the_person_left_it():
     offered = [k for k, _ in Choices((PACE,)).offered("pace")]
-    assert offered == ["0.2", "0.3", "0.45"]
-    assert PACES["0.2"].fastest > PACES["0.3"].fastest > PACES["0.45"].fastest
+    assert offered == ["0.3", "0.45", "0.75"]
+    assert PACES["0.3"].fastest > PACES["0.45"].fastest > PACES["0.75"].fastest
     assert OFF == (1.5, 0.75)
