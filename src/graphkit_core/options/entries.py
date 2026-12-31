@@ -3,8 +3,8 @@ offered answers are built; of "more" and a jump **only the data shape is defined
 
 ============  =====================================================================================
 ``setting``   a spread of the host's, by its name: the person picks one of its options
-``answer``    an offered answer to the step's question: one click keeps what it says; with
-              ``comment`` it has room for a comment, typed in the answer box
+``answer``    an offered answer to the step's question: one click keeps what it says. Whether
+              a comment goes with it is the person's to say, where it is offered
 ``more``      "more about this": first the rest of the step's explanation, later a side branch
 ``jump``      a jump to a document, a view or another script
 ============  =====================================================================================
@@ -34,13 +34,12 @@ class EntryError(ValueError):
 @dataclass(frozen=True)
 class Entry:
     """``name``: of a setting, the spread. ``says``: what an answer offers, or what "more" and a
-    jump are called. ``to``: where a jump goes. ``comment``: an answer has room for a comment."""
+    jump are called. ``to``: where a jump goes."""
 
     kind: str
     name: str = ""
     says: str = ""
     to: str = ""
-    comment: bool = False
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -73,15 +72,12 @@ def read(raw: object) -> Entry:
     texts = {k: raw.get(k, "") for k in ("kind", "name", "says", "to")}
     if not all(isinstance(v, str) for v in texts.values()):
         raise EntryError("an entry's kind, name, says and to are texts")
-    if not isinstance(raw.get("comment", False), bool):
-        raise EntryError("an entry's comment is true or false")
-    entry = Entry(
-        texts["kind"] or SETTING,
-        texts["name"],
-        texts["says"],
-        texts["to"],
-        bool(raw.get("comment", False)),
-    )
+    if "comment" in raw:  # it was the script's to say until the live review of 2026-12-31
+        raise EntryError(
+            "an entry has no 'comment' any more: the person says that a comment goes with "
+            "their answer, with the pencil beside the answers"
+        )
+    entry = Entry(texts["kind"] or SETTING, texts["name"], texts["says"], texts["to"])
     if not entry.built:
         raise EntryError(f"an entry of the kind {entry.kind!r} is not built yet")
     return entry

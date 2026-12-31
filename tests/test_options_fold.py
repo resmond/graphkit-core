@@ -1,6 +1,6 @@
 """Where a fold-out stands beside what it belongs to (D105 to D108)."""
 
-from graphkit_core.options.fold import fold
+from graphkit_core.options.fold import GAP, fold
 from graphkit_core.screen_map import BUTTON, IN_USE, Part, holds, picture, shared
 from graphkit_core.space import Rect
 from graphkit_core.speaking_box.lines import line
@@ -30,3 +30,25 @@ def test_the_bubble_slides_along_the_box_where_no_corner_is_free():
     screen = picture(ROOM, [panel])
     at = fold(box, (320, 343), ROOM, lambda r: covering(r, screen))
     assert holds(ROOM, at) and not shared(at, panel.at) and not shared(at, box)
+
+
+def test_it_stands_below_the_box_then_beside_it_and_above_it_only_at_the_last():
+    """The owner, in the live review of 2026-12-31: not above the box."""
+    free = picture(ROOM, [])
+
+    def at(box, taken=(), parts=()):
+        screen = picture(ROOM, list(parts)) if parts else free
+        return fold(box, (240, 120), ROOM, lambda r: covering(r, screen), taken)
+
+    box = Rect(900, 500, 300, 200)
+    assert at(box) == Rect(900, 700 + GAP, 240, 120)  # below, at its left end
+    left = Rect(880, 700 + GAP, 60, 60)  # a label has that place: at its right end
+    assert at(box, [left]) == Rect(960, 700 + GAP, 240, 120)
+    low = Rect(900, 1150, 300, 200)  # no room below in the window: beside, level with its bottom
+    assert at(low) == Rect(1200 + GAP, 1230, 240, 120)
+    meant = Part(Rect(850, 705, 400, 200), IN_USE)  # below lies what is in use: beside as well
+    beside = at(box, parts=[meant])
+    assert beside.x >= 1200 + GAP or beside.x + 240 <= 900 - GAP
+    assert beside.y >= box.y  # and not higher than the box
+    wide = Rect(0, 1150, 2560, 200)  # as wide as the window, at its bottom: only above is left
+    assert at(wide).y + 120 <= wide.y

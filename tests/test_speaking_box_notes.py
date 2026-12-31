@@ -38,16 +38,16 @@ def test_the_button_that_goes_on_reads_save_while_something_typed_is_not_kept():
     assert not N.saves("", "It is clear.")  # emptied: it goes on again
 
 
-def test_offered_answers_stand_where_the_box_takes_the_answer_and_a_plain_one_goes_on():
-    yes, no = Entry(ANSWER, says="Yes"), Entry(ANSWER, says="No", comment=True)
+def test_offered_answers_stand_where_the_box_takes_the_answer_and_a_click_goes_on():
+    yes, no = Entry(ANSWER, says="Yes"), Entry(ANSWER, says="No")
     assert O.offered((yes, no), takes_notes=True, elsewhere=False) == (yes, no)
     assert O.offered((yes, no), takes_notes=True, elsewhere=True) == ()  # another window asks
     assert O.offered((yes, no), takes_notes=False, elsewhere=False) == ()  # nothing is kept
-    assert O.words(yes) == "Yes" and O.words(no) == f"No {O.PENCIL}"
-    assert O.goes_on(yes, ("Next",)) and not O.goes_on(no, ("Next",))
-    assert not O.goes_on(yes, ())  # the step waits for something else: the click only keeps
-    assert O.tip(yes, ("Next",)) == O.TIP_GOES_ON and O.tip(yes, ()) == O.TIP
-    assert O.tip(no, ("Next",)) == O.TIP_COMMENT
+    assert O.goes_on(False, ("Next",))  # one click for every yes
+    assert not O.goes_on(True, ("Next",))  # the pencil is on: a comment goes with it
+    assert not O.goes_on(False, ())  # the step waits for something else: the click only keeps
+    assert O.tip(False, ("Next",)) == O.TIP_GOES_ON and O.tip(False, ()) == O.TIP
+    assert O.tip(True, ("Next",)) == O.TIP_COMMENT == O.tip(True, ())
 
 
 def test_an_option_says_what_it_does():

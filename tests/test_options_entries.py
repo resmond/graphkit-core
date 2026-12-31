@@ -22,7 +22,7 @@ from graphkit_core.options.entries import (
 def test_there_are_four_kinds_and_two_are_built():
     assert KINDS == ("setting", "answer", "more", "jump") and BUILT == ("setting", "answer")
     assert setting("pace") == Entry(SETTING, "pace") and setting("pace").built
-    answer = Entry(ANSWER, says="Yes, it is clear", comment=True)
+    answer = Entry(ANSWER, says="Yes, it is clear")
     more = Entry(MORE, says="Why two distances?")
     jump = Entry(JUMP, says="The decision", to="doc:decisions.md#D107")
     assert answer.built and not any(e.built for e in (more, jump))
@@ -30,9 +30,8 @@ def test_there_are_four_kinds_and_two_are_built():
 
 
 def test_offered_answers_are_read_and_come_before_the_settings():
-    yes = read({"kind": "answer", "says": "Yes"})
-    no = read({"kind": "answer", "says": "No", "comment": True})
-    assert yes == Entry(ANSWER, says="Yes") and not yes.comment and no.comment
+    yes, no = read({"kind": "answer", "says": "Yes"}), read({"kind": "answer", "says": "No"})
+    assert yes == Entry(ANSWER, says="Yes")
     some = [setting("pace"), yes, setting("down"), no]
     assert answers(some) == (yes, no) and settings(some) == ("pace", "down")
     assert in_order(some) == (yes, no, setting("pace"), setting("down"))
@@ -76,7 +75,8 @@ def test_a_kind_that_is_only_defined_is_refused_as_not_built_yet(raw):
         (3, "a name"),
         ({"kind": "setting", "name": "pace", "colour": "red"}, "has no 'colour'"),
         ({"kind": "setting", "name": 3}, "are texts"),
-        ({"kind": "answer", "says": "Yes", "comment": "maybe"}, "true or false"),
+        # whether a comment goes with an answer is the person's to say, with the pencil
+        ({"kind": "answer", "says": "No", "comment": True}, "no 'comment' any more: the person"),
     ],
 )
 def test_what_cannot_be_read_says_why(raw, says):

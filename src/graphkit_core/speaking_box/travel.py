@@ -24,7 +24,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 RAMP = 0.2  # of the time: to start, and again to stop
-COMES_OUT = 0.25  # of the time, at its end: the box stands, and its line comes out to the target
+# of the time, at its end: the box stands, and its line comes out to the target. It was a quarter
+# (a third of the time the box travels); after the live review of 2026-12-31 the line comes out
+# one and a half times as fast, in two ninths of that time, and the box travels as long as it did
+COMES_OUT = 2 / 11
 FADES = 1.2  # times a short way: out and in, however far it is
 SLOWEST = 2.5  # times the time of a short way, across the whole window
 LEISURE = 3.2  # times a pointer's glide over a short way: what the paces are measured against

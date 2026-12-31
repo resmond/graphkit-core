@@ -37,9 +37,8 @@ D49, D93).
     options = ["pace"]                   # what the person may choose here: spreads of the host's
                                          # (entries of the kind setting)
                                          # that are still open (not fixed, nor a person's setting)
-    # and answers that it offers to its question, each kept with one click; ``comment = true``
-    # gives one room for a comment: options = [{ kind = "answer", says = "Yes" },
-    #                                          { kind = "answer", says = "No", comment = true }]
+    # and answers that it offers to its question, each kept with one click:
+    # options = [{ kind = "answer", says = "Yes" }, { kind = "answer", says = "No" }]
     dim = 0.15                           # how much all else is dimmed, 0 to 0.6 (left out: 0.3)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,

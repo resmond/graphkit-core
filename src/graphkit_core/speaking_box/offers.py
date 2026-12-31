@@ -7,14 +7,17 @@ menu is more work than typing it. Settings stay behind the menu of the box.
 
 - **Only where the box takes the answer itself** (``offered``): a host keeps answers, and no other
   window has the question.
-- **A plain one:** one click keeps what it says, as if it had been typed and kept with Enter, and
-  the script goes on where the box offers that (``goes_on``): one click for every "yes".
-- **One with room for a comment** shows a pencil after its words (``words``). The click keeps it
-  and puts the answer box in use, empty. What is typed and kept then is kept with it
-  (``sequence.answers.together``); going on without typing leaves the choice alone.
+- **One click keeps an answer,** as if it had been typed and kept with Enter, and the script goes
+  on where the box offers that (``goes_on``): one click for every "yes".
+- **A pencil stands beside the answers,** and the person turns it on to say more (after the live
+  review of the first cut, where the script said which answer takes a comment). While it is on,
+  the answer that is clicked is kept, the answer box is put in use, empty, and the step stays.
+  What is typed and kept then is kept with the answer (``sequence.answers.together``); going on
+  without typing leaves the answer alone. **It is off again at each question.**
 - **The one that was chosen is marked**, also when the person comes back to the step.
 
-The answer box stays under the question, for an answer that fits none of them.
+The answer box stays under the question: what is typed there without an answer being clicked is
+the whole answer.
 """
 
 from __future__ import annotations
@@ -24,16 +27,12 @@ from collections.abc import Sequence
 from graphkit_core.options.entries import Entry
 from graphkit_core.speaking_box.forms import NEXT
 
-PENCIL = "\u270e"  # after the words of one that takes a comment
+PENCIL = "\u270e"  # the button beside the answers: a comment goes with the one that is clicked
+PENCIL_TIP = "Say more: the answer you click is kept, and you add a comment to it"
 TITLE = "Your answer"  # above them, in what folds out
 TIP = "Keep this answer"
 TIP_GOES_ON = "Keep this answer and go on"
 TIP_COMMENT = "Keep this answer, and say more in the answer box"
-
-
-def words(entry: Entry) -> str:
-    """What stands on it."""
-    return f"{entry.says} {PENCIL}" if entry.comment else entry.says
 
 
 def offered(answers: Sequence[Entry], takes_notes: bool, elsewhere: bool) -> tuple[Entry, ...]:
@@ -41,20 +40,22 @@ def offered(answers: Sequence[Entry], takes_notes: bool, elsewhere: bool) -> tup
     return tuple(answers) if takes_notes and not elsewhere else ()
 
 
-def goes_on(entry: Entry, choices: Sequence[str]) -> bool:
-    """Whether a click on it goes on to the next step as well: it is a plain one, and the box
-    offers the way to go on."""
-    return not entry.comment and NEXT in choices
+def goes_on(comment: bool, choices: Sequence[str]) -> bool:
+    """Whether a click on an answer goes on to the next step as well: no comment goes with it
+    (the pencil is off), and the box offers the way to go on."""
+    return not comment and NEXT in choices
 
 
-def tip(entry: Entry, choices: Sequence[str]) -> str:
-    if entry.comment:
+def tip(comment: bool, choices: Sequence[str]) -> str:
+    """What a click on an answer does now."""
+    if comment:
         return TIP_COMMENT
-    return TIP_GOES_ON if goes_on(entry, choices) else TIP
+    return TIP_GOES_ON if goes_on(comment, choices) else TIP
 
 
 __all__ = [
     "PENCIL",
+    "PENCIL_TIP",
     "TIP",
     "TIP_COMMENT",
     "TIP_GOES_ON",
@@ -62,5 +63,4 @@ __all__ = [
     "goes_on",
     "offered",
     "tip",
-    "words",
 ]

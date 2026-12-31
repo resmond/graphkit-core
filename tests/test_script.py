@@ -752,12 +752,11 @@ def test_an_entry_of_a_kind_that_is_not_built_is_refused_when_the_script_is_read
 
 def test_a_step_offers_answers_to_its_question_among_its_options():
     offers = (
-        'options = [{ kind = "answer", says = "Yes" }, "pace", '
-        '{ kind = "answer", says = "No", comment = true }]'
+        'options = [{ kind = "answer", says = "Yes" }, "pace", { kind = "answer", says = "No" }]'
     )
     step = read_script(SCRIPT.replace('title = "Try it"', f'title = "Try it"\n{offers}')).steps[1]
     assert step.options == ("pace",)  # the settings, as before
-    assert [(a.says, a.comment) for a in step.answers] == [("Yes", False), ("No", True)]
+    assert [a.says for a in step.answers] == ["Yes", "No"]
     assert step.around.answers == step.answers and step.around.options == ("pace",)
     assert read_script(SCRIPT).steps[1].answers == ()
     with pytest.raises(ScriptError, match="step try: 'answers'|step try.*answers"):
