@@ -1,5 +1,5 @@
-"""Things that a person can choose while something is found out in rounds (no Qt; qt-graphkit D105,
-D106).
+"""Things that a person can choose while something is found out in rounds (no Qt; unit 8,
+qt-graphkit D105, D106).
 
 A ``Spread`` is one such thing with its options, one of which it begins with. ``Choices`` holds the
 spreads that a host has now and what is chosen of each. A guide script offers them by name at a

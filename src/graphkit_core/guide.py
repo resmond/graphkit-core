@@ -47,11 +47,11 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Protocol
 
-from graphkit_core.avatar import ALONE, Around
 from graphkit_core.components import words as W
 from graphkit_core.cues import CUES_SCHEMA, Cue, CueError, CueRun, read_cues
 from graphkit_core.heard import KEPT, Heard, sentence
 from graphkit_core.marks import AGENT, PERSON, Marks
+from graphkit_core.speaking_box.referred import ALONE, Around
 from graphkit_core.talk import Talk
 from graphkit_core.tools import Later, Picture, ToolSpec, grouped
 
@@ -162,7 +162,8 @@ class Display(Protocol):
     ) -> None: ...
     # a display may also have ``prepare(text, choices, question, keep, around)``, called before
     # ``move_to``, or ``callout`` at no target: what the callout will hold when it arrives, for one
-    # that goes along (qt-graphkit D103), and what else the step refers to (``avatar.Around``)
+    # that goes along (qt-graphkit D103), and what else the step refers to
+    # (``speaking_box.referred.Around``)
     def show_cues(self, begun: Sequence[Cue]) -> None: ...  # the last strong; none: as before
     def settle(self, said: str) -> None: ...  # the question has its answer ("": close it)
     def watch(self, name: str, pressed: Callable[[], None]) -> Callable[[], None]: ...

@@ -462,6 +462,30 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "What a person chooses knows nothing of the speaking box: options fold out of anything"
+type = "forbidden"
+source_modules = ["graphkit_core.options"]
+forbidden_modules = ["graphkit_core.speaking_box"]
+
+[[tool.importlinter.contracts]]
+name = "The speaking box's rules know no store, no tool and no sequence"
+type = "forbidden"
+source_modules = ["graphkit_core.speaking_box"]
+forbidden_modules = [
+    "graphkit_core.sequence",
+    "graphkit_core.work_items",
+    "graphkit_core.job_builder",
+    "graphkit_core.viewer",
+    "graphkit_core.versioned",
+    "graphkit_core.settings",
+    "graphkit_core.perspective.store",
+    "graphkit_core.tools",
+    "graphkit_core.graph_tools",
+    "graphkit_core.tool_profiles",
+    "graphkit_core.rpc",
+]
+
+[[tool.importlinter.contracts]]
 name = "The Explorer reads git itself: it knows no source, no store and no transport"
 type = "forbidden"
 source_modules = ["graphkit_core.explorer"]

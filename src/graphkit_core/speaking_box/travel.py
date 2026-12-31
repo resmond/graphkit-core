@@ -1,5 +1,6 @@
-"""How the speaking box goes from one place to the next (no Qt; qt-graphkit D105): how long it takes
-and in which way. Both are the person's choice (``options``).
+"""How the speaking box goes from one place to the next (no Qt; unit 6, qt-graphkit D105): how long
+it takes and in which way. The pace and the way are given: the pace is still asked in rounds, the
+way is a person's setting (``settings``).
 
 **A limited top speed.** What starts and stops gently peaks at three times its average, and that is
 what the eye loses. Here it runs at one steady speed between a short start and a short stop
@@ -14,12 +15,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from graphkit_core.avatar import glide_seconds
-from graphkit_core.options import Spread
-
 RAMP = 0.2  # of the time: to start, and again to stop
 REACHES = 0.35  # of the time: the line goes ahead
 FADES = 1.2  # times a short way: out and in, however far it is
+SLOWEST = 2.5  # times the time of a short way, across the whole window
 
 
 @dataclass(frozen=True)
@@ -50,25 +49,7 @@ TIMES = (
 )
 AT_ONCE = 7.5  # inches a second at 1; twice as long is half as fast
 PACES = {f"{t:g}": Pace(t, AT_ONCE / t) for t in TIMES}
-GLIDE, SMALL, AHEAD, FADE = "glide", "small", "ahead", "fade"
-PACE = Spread(
-    "pace",
-    "How long it takes (less is quicker)",
-    tuple((key, f"{key} × the time") for key in PACES),
-    "0.45",
-    ladder=True,
-)
-WAY = Spread(
-    "way",
-    "How it moves",
-    (
-        (GLIDE, "Glides"),
-        (SMALL, "Small on its way"),
-        (AHEAD, "Line first"),
-        (FADE, "Fades out and in"),
-    ),
-    AHEAD,
-)
+GLIDE, SMALL, AHEAD, FADE = WAYS = ("glide", "small", "ahead", "fade")
 
 
 @dataclass(frozen=True)
@@ -101,6 +82,12 @@ def course(way: str, share: float) -> Course:
     return Course(steady(share))
 
 
+def glide_seconds(way: float, across: float, short: float) -> float:
+    """How long it moves: ``short`` seconds for a short way, more for a long one, so that the eye
+    can follow. ``across``: from corner to corner of the window."""
+    return short * (1 + (SLOWEST - 1) * min(way / max(across, 1.0), 1.0))
+
+
 def seconds(far: float, across: float, short: float, inch: float, pace: Pace, way: str) -> float:
     """``far``: the way in px; ``across``: from corner to corner of the window; ``short``: what a
     short way took before, in seconds; ``inch``: in px."""
@@ -111,4 +98,17 @@ def seconds(far: float, across: float, short: float, inch: float, pace: Pace, wa
     return long / (1 - REACHES) if way == AHEAD else long
 
 
-__all__ = ["PACE", "PACES", "WAY", "Course", "Pace", "course", "seconds", "steady"]
+__all__ = [
+    "AHEAD",
+    "FADE",
+    "GLIDE",
+    "PACES",
+    "SMALL",
+    "WAYS",
+    "Course",
+    "Pace",
+    "course",
+    "glide_seconds",
+    "seconds",
+    "steady",
+]

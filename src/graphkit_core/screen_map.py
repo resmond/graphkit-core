@@ -11,8 +11,9 @@ only the better one is kept. A zone is worth more the larger it is, the nearer t
 nearer to where the eye was last.
 
 Anything that is put over a window should ask this map and not measure again: the speaking box
-(``avatar``) and the layer that shows the zones do. A map is of one window. A program is not always
-told where its windows stand on the screens, so nothing here goes from one window to another.
+(``speaking_box``) and the layer that shows the zones do. A map is of one window. A program is not
+always told where its windows stand on the screens, so nothing here goes from one window to
+another.
 """
 
 from __future__ import annotations
@@ -185,6 +186,15 @@ def shared(a: Rect, b: Rect) -> int:
     return wide * high if wide > 0 and high > 0 else 0
 
 
+def passes(a: tuple[int, int], b: tuple[int, int], r: Rect) -> bool:
+    """Whether the line from ``a`` to ``b`` runs over ``r``."""
+    return any(
+        r.x < a[0] + (b[0] - a[0]) * i / 40 < r.x + r.width
+        and r.y < a[1] + (b[1] - a[1]) * i / 40 < r.y + r.height
+        for i in range(1, 40)
+    )
+
+
 def holds(a: Rect, b: Rect) -> bool:
     return (
         a.x <= b.x
@@ -258,6 +268,7 @@ __all__ = [
     "framed",
     "holds",
     "inch_of",
+    "passes",
     "picture",
     "shared",
 ]

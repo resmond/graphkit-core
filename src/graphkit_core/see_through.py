@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 
-from graphkit_core.options import Spread
+from graphkit_core.options.rounds import Spread
 from graphkit_core.screen_map import BUTTON, FOCUS, NODE, WORDS, ScreenMap, area, shared
 from graphkit_core.space import Rect
 

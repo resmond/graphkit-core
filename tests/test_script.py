@@ -5,13 +5,13 @@ import json
 import pytest
 from test_guide import FakeDisplay, call
 
-from graphkit_core.avatar import Also, Around
 from graphkit_core.guide import DRIVING, IDLE, NEXT, PAUSED, STOPPED, Guide, Target, guide_tools
 from graphkit_core.rpc.protocol import Dispatcher, Session
 from graphkit_core.sequence import AHEAD, DONE, FAILED, NOT_CHECKED, NOW, PASSED
 from graphkit_core.sequence.advance import CONTINUOUS
 from graphkit_core.sequence.run import BACK, LEAVE, SETTLE, TRIES, ScriptRun
 from graphkit_core.sequence.script import ScriptError, load_script, read_script, script_files
+from graphkit_core.speaking_box.referred import Also, Around
 from graphkit_core.tools import ToolSpec
 
 ALSO = '{ target = "a", says = "b" }'

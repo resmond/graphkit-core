@@ -71,7 +71,9 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.avatar import (
+from graphkit_core.cues import Cue, CueError, read_cues
+from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
+from graphkit_core.speaking_box.referred import (
     DIMMEST,
     INSTEAD,
     KINDS,
@@ -82,8 +84,6 @@ from graphkit_core.avatar import (
     Also,
     Around,
 )
-from graphkit_core.cues import Cue, CueError, read_cues
-from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
 
 OFF = " off"  # behind a target in ``press``: it should be up
 NEXT, PRESS, VERDICT = WAITS = ("next", "press", "verdict")
