@@ -203,6 +203,11 @@ class StripLook:
 # blue was picked of five (D105)
 STRIP = StripLook("azure", band=0.16, box=0.3, line=0.8, button=0.45)
 
+# an emblem (``graphkit_core.emblems``): a letter in a circle on a thing a note is about. A modest
+# pastel ground, the same in every scheme, so that it reads on a dark and on a light window
+EMBLEM = {"ground": "#d6ead9", "ink": "#1f2d25", "edge": "#8fb89e"}
+EMBLEM_EM = 1.5  # the circle, against the height of the text
+
 
 def path_look(name: object) -> str:
     """``name`` if it can be chosen, else the one to begin with."""

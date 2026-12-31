@@ -22,10 +22,13 @@ import subprocess
 import time
 import uuid
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from graphkit_core.emblems import NODE
 
 TAGS = ("idea", "bug", "confusing", "like")
 SUPER = "super"  # the tag of a statement sent from super-notes
@@ -79,6 +82,9 @@ class Note:
     spoken: bool = False
     status: str = "new"  # new, taken (into the design loop)
     targets: list[str] = field(default_factory=list)  # parts of the window picked
+    # the letter each thing had on the screen, for the words that refer to it (``emblems``):
+    # letter to thing, a node as "node:<id>"
+    letters: dict[str, str] = field(default_factory=dict)
     heard: str = ""  # the words as heard, before any cleaning (to judge the cleaner)
     edited: str = ""  # when it was last changed from its bubble, if ever
     picture: str = ""  # the window as it was, a file on this computer
@@ -104,6 +110,7 @@ def make_note(
     now: datetime | None = None,
     targets=(),
     heard: str = "",
+    letters: Mapping[str, str] | None = None,
 ) -> Note:
     now = now or datetime.now().astimezone()
     return Note(
@@ -121,17 +128,24 @@ def make_note(
         spoken=spoken,
         targets=list(targets),
         heard=heard,
+        letters=dict(letters or {}),
     )
 
 
 def amend(old: Note, new: Note) -> Note:
     """A note changed from its bubble: the new words, picks and tags under the old note's id and
-    time; the old nodes stay when nothing is selected now; spoken if either was."""
+    time; the old nodes stay when nothing is selected now, with their letters; spoken if either
+    was."""
+    letters = dict(new.letters)
+    if not new.nodes:
+        stay = {at: thing for at, thing in old.letters.items() if thing.startswith(NODE)}
+        letters = {**stay, **letters}
     return replace(
         new,
         id=old.id,
         when=old.when,
         nodes=new.nodes or old.nodes,
+        letters=letters,
         spoken=old.spoken or new.spoken,
         trigger=old.trigger,
         heard=" / ".join(h for h in (old.heard, new.heard) if h),
@@ -249,6 +263,11 @@ def markdown(notes: list[Note]) -> str:
             + f"\n\n{n.text or '(no words)'}\n\n"
             + f"- nodes: {', '.join(n.nodes) or '-'}\n"
             + f"- picked: {', '.join(n.targets) or '-'}\n"
+            + (
+                f"- letters: {', '.join(f'{k} = {v}' for k, v in n.letters.items())}\n"
+                if n.letters
+                else ""
+            )
             + f"- where: {n.where or '-'}\n"
             + f"- doing: {' → '.join(n.doing) or '-'}\n"
             + "".join(f"- {k}: {n.state[k]}\n" for k in AROUND if n.state.get(k))
