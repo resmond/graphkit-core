@@ -1,4 +1,4 @@
-"""The Explorer's sections under the repositories: Perspectives, Work items, Journey, Frontiers.
+"""The Explorer's sections under the repositories: Perspectives, Work items, Journey, Workshop.
 
 The first two are the same projections VS Code draws (``PerspectivesPanel``,
 ``WorkItemsPanel``), as the Explorer's rows (``explorer.view.Row``).
@@ -10,7 +10,7 @@ is kept here; ``do`` answers for what only folds, and leaves the rest to the hos
     new-item          open-job <id>                    edit-file <path>
 
 They follow the open source, not the repository that is active above them, so their lines say
-whose they are (``owner``). Journey and Frontiers are the app's own, whatever is open: the host
+whose they are (``owner``). Journey and Workshop are the app's own, whatever is open: the host
 says what there is (``app_sections``), and they are left out until it does.
 
 A section that **leads** is what one should look at now: it comes first, and the host draws it above
@@ -24,26 +24,36 @@ from dataclasses import dataclass
 
 from graphkit_core.explorer.view import Act, Row, Text
 from graphkit_core.projection.app_sections import (
-    FRONTIERS,
     JOURNEY,
-    Frontier,
+    WORKSHOP,
     JourneyNow,
-    frontier_rows,
+    WorkshopPiece,
     head_row,
     journey_rows,
     leads,
+    workshop_rows,
 )
 from graphkit_core.projection.perspectives import PerspectivesPanel
 from graphkit_core.projection.tree import Node
 from graphkit_core.projection.work_items import PRIVATE, WorkItemsPanel
 
 PERSPECTIVES, WORK_ITEMS = "perspectives", "work-items"
-SECTIONS = (PERSPECTIVES, WORK_ITEMS, JOURNEY, FRONTIERS)
+SECTIONS = (PERSPECTIVES, WORK_ITEMS, JOURNEY, WORKSHOP)
+SAVED_AS = {"frontiers": WORKSHOP}  # a section someone left unfolded under the name it had then
 PLAIN = "Plain look"
 SAVE = Act("save-view", (), "Save this view...", "Keep this view: its look and the nodes shown")
 OPEN_FILE = Act("open-perspective-file", (), "Open file...", "Show a perspective kept elsewhere")
 NEW = Act("new-item", (), "+", "New work item", key="+", label="New work item...")
 ON, OFF = "branch:on", "branch"  # the round mark of the one in use, as a branch has it
+
+
+def kept_sections(saved: object) -> list[str]:
+    """What a host kept of ``open_sections``, read back for ``unfolded``: only sections, and one
+    kept under a name it had before is found under today's."""
+    names = (
+        [SAVED_AS.get(s, s) for s in saved if isinstance(s, str)] if isinstance(saved, list) else ()
+    )
+    return [s for s in SECTIONS if s in names]
 
 
 @dataclass(frozen=True)
@@ -60,8 +70,12 @@ class SectionView:
 
 class Sections:
     """``in_use``: the name of the perspective the graph shows, or None; ``owner``: whose
-    perspectives and work items these are ("FreeCAD"). ``journey`` and ``frontiers``: what the
-    app has of its own now."""
+    perspectives and work items these are ("FreeCAD"). ``journey`` and ``workshop``: what the
+    app has of its own now.
+
+    ``frontiers`` is ``workshop`` as a host that has not followed the new name passes it, by name
+    or as the seventh argument: its rows keep the acts and keys that host answers to
+    (brief-2026-12-28-frontiers-becomes-workshop; it goes with that brief's last step)."""
 
     def __init__(
         self,
@@ -71,11 +85,14 @@ class Sections:
         owner: Callable[[], str],
         unfolded: Iterable[str] = (),
         journey: Callable[[], JourneyNow] | None = None,
-        frontiers: Callable[[], Iterable[Frontier]] | None = None,
+        frontiers: Callable[[], Iterable[WorkshopPiece]] | None = None,
+        *,
+        workshop: Callable[[], Iterable[WorkshopPiece]] | None = None,
     ) -> None:
         self.perspectives, self.items = perspectives, items
         self.in_use, self.owner = in_use, owner
-        self.journey, self.frontiers = journey, frontiers
+        self.journey, self.workshop = journey, workshop or frontiers
+        self._old_names = workshop is None and frontiers is not None
         self.unfolded = set(unfolded)  # sections by name, and nodes by id
 
     def open_sections(self) -> list[str]:
@@ -93,9 +110,10 @@ class Sections:
         if self.journey is not None:
             now = self.journey()
             some.append(SectionView(JOURNEY, *journey_rows(now, self.unfolded), leads(now)))
-        if self.frontiers is not None:
-            found = tuple(self.frontiers())
-            some.append(SectionView(FRONTIERS, *frontier_rows(found, self.unfolded)))
+        if self.workshop is not None:
+            found = tuple(self.workshop())
+            rows = workshop_rows(found, self.unfolded, self._old_names)
+            some.append(SectionView(WORKSHOP, *rows))
         return tuple(sorted(some, key=lambda s: not s.leads))
 
     def _head(self, name: str, title: str, fact: str, about: str, acts, menu) -> Row:

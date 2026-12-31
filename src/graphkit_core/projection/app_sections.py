@@ -1,24 +1,27 @@
 """Two of the Explorer's sections that are the app's own, whatever source is open.
 
 **Journey** lists the journeys (the open one unfolds to its guesses) and, under a heading, the
-guide scripts. **Frontiers** gathers unfinished work until it has its own place: each line says
+guide scripts. **Workshop** gathers unfinished work until it has its own place: each line says
 what the thing is and where it is heading. The host says what there is now (``JourneyNow``,
-``Frontier``) and answers for a click::
+``WorkshopPiece``) and answers for a click::
 
     open-journey <path>    close-journey    open-journey-file      show-guess <name>
     start-script <path>    open-script-file leave-script           resume-script
     prepare-voice          close-script     script-advance <name>
-    open-frontier <key>    choose-frontier <key, choice>
+    open-workshop <key>    choose-workshop <key, choice>
+
+Until 2026-12-28 the section was called Frontiers. A host that has not followed yet finds the old
+names here, each marked with the brief that takes them away again.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from graphkit_core.explorer.view import Act, Row, Text
 
-JOURNEY, FRONTIERS = "journey", "frontiers"
+JOURNEY, WORKSHOP = "journey", "workshop"
 ON, OFF = "branch:on", "branch"
 OPEN_JOURNEY_FILE = Act("open-journey-file", (), "Open file...", "Open a journey kept elsewhere")
 CLOSE_JOURNEY = Act("close-journey", (), "Close", "Close this journey")
@@ -58,7 +61,7 @@ class JourneyNow:
 
 
 @dataclass(frozen=True)
-class Frontier:
+class WorkshopPiece:
     """A piece of unfinished work. ``heading``: where it is going, in a few words."""
 
     key: str
@@ -208,27 +211,31 @@ def _scripts(now: JourneyNow) -> list[Row]:
     return rows
 
 
-def frontier_rows(
-    some: Iterable[Frontier], unfolded: Collection[str]
+def workshop_rows(
+    some: Iterable[WorkshopPiece], unfolded: Collection[str], old_names: bool = False
 ) -> tuple[Row, tuple[Row, ...]]:
+    """``old_names``: the acts and the rows' keys as a host that still says Frontiers knows them
+    (brief-2026-12-28-frontiers-becomes-workshop; goes with the aliases below)."""
     some = tuple(some)
-    is_open = FRONTIERS in unfolded
+    is_open = WORKSHOP in unfolded
+    keys, noun = (_OLD_KEYS, _OLD_NOUN) if old_names else (WORKSHOP, WORKSHOP)
     head = head_row(
-        FRONTIERS, "Frontiers", str(len(some)),
+        WORKSHOP, "Workshop", str(len(some)),
         "Unfinished work, on its way to its own place in the app", is_open,
     )  # fmt: skip
+    head = replace(head, key=f"{keys}|head")
     if not is_open:
         return head, ()
     rows: list[Row] = []
     for f in some:
-        name = f"frontier:{f.key}"
+        name = f"{WORKSHOP}:{f.key}"
         shown = name in unfolded
-        go = Act("open-frontier", (f.key,), "Open")
+        go = Act(f"open-{noun}", (f.key,), "Open")
         fold = Act("unfold", (name,), "Fold" if shown else "Unfold") if f.choices else None
         key = f" ({f.shortcut})" if f.shortcut else ""
         rows.append(
             Row(
-                f"{FRONTIERS}|{f.key}",
+                f"{keys}|{f.key}",
                 left=(Text(f.name), Text(f.heading, "text-dim")),
                 arrow=shown if f.choices else None,
                 hang=not f.choices,
@@ -240,10 +247,10 @@ def frontier_rows(
             )
         )
         for c in f.choices if shown else ():
-            pick = Act("choose-frontier", (f.key, c.key), "Show")
+            pick = Act(f"choose-{noun}", (f.key, c.key), "Show")
             rows.append(
                 Row(
-                    f"{FRONTIERS}|{f.key}:{c.key}",
+                    f"{keys}|{f.key}:{c.key}",
                     left=(Text(c.label, "accent-text" if c.on else "text"),),
                     icon=ON if c.on else OFF,
                     depth=2,
@@ -255,15 +262,26 @@ def frontier_rows(
     return head, tuple(rows)
 
 
+# The names of before 2026-12-28, for the hosts that have not followed yet. They go with the last
+# step of qt-graphkit-app's brief-2026-12-28-frontiers-becomes-workshop.
+FRONTIERS = WORKSHOP  # brief-2026-12-28-frontiers-becomes-workshop
+Frontier = WorkshopPiece  # brief-2026-12-28-frontiers-becomes-workshop
+frontier_rows = workshop_rows  # brief-2026-12-28-frontiers-becomes-workshop
+_OLD_KEYS, _OLD_NOUN = "frontiers", "frontier"  # brief-2026-12-28-frontiers-becomes-workshop
+
+
 __all__ = [
     "FRONTIERS",
     "JOURNEY",
+    "WORKSHOP",
     "Choice",
     "Frontier",
     "JourneyNow",
     "ScriptNow",
+    "WorkshopPiece",
     "frontier_rows",
     "head_row",
     "journey_rows",
     "leads",
+    "workshop_rows",
 ]
