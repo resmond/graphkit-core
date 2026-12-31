@@ -17,6 +17,8 @@ holds choices, never keys (``settings.keys`` keeps those in the user's keyring):
                                       # has a slider since D42, and remembers it
     speech_delay = 0                  # ms until the loudspeaker is heard: a wireless one is late,
                                       # and what lights up with the voice waits for it; by hand
+    properties_shown = false          # the selected node's properties are shown; false: the
+                                      # panel stays away in both forms, until it is worked on again
     properties_floating = true        # properties as a card over the graph (false: a panel)
     make_room = false                 # panels give way to the one in focus (D43)
     make_room_movement = true         # and are seen moving
@@ -120,6 +122,7 @@ class Settings:
     editor_link: bool = False  # open the editor link (D18) at start
     classic_panels: bool = False  # show the Work items and Chat panels at start (VS Code has them)
     message_size: str = "compact"  # the graph's message box (D27)
+    properties_shown: bool = False  # the selected node's properties are shown at all
     properties_floating: bool = True  # properties over the graph; False: docked beside it
     properties_opacity: float = 1.0  # the floating card's opacity
     make_room: bool = False  # the panels over the graph give way to the one in focus (D43)
@@ -176,6 +179,7 @@ class Settings:
                 "editor_link",
                 "classic_panels",
                 "message_size",
+                "properties_shown",
                 "properties_floating",
                 "properties_opacity",
                 "make_room",
@@ -213,6 +217,9 @@ class Settings:
         message_size = data.get("message_size", "compact")
         if message_size not in MESSAGE_SIZES:
             raise SettingsError(f"message_size is one of {', '.join(MESSAGE_SIZES)}")
+        shown = data.get("properties_shown", False)
+        if not isinstance(shown, bool):
+            raise SettingsError("properties_shown is true or false")
         floating = data.get("properties_floating", True)
         if not isinstance(floating, bool):
             raise SettingsError("properties_floating is true or false")
@@ -274,6 +281,7 @@ class Settings:
             editor_link,
             classic_panels,
             message_size=message_size,
+            properties_shown=shown,
             properties_floating=floating,
             properties_opacity=float(opacity),
             **room,
@@ -299,6 +307,7 @@ class Settings:
             "editor_link": self.editor_link,
             "classic_panels": self.classic_panels,
             "message_size": self.message_size,
+            "properties_shown": self.properties_shown,
             "properties_floating": self.properties_floating,
             "properties_opacity": self.properties_opacity,
             "panel_text": self.panel_text,

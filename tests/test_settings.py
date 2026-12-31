@@ -41,9 +41,17 @@ def test_save_and_load_round_trip(tmp_path):
 
 def test_graph_overlay_settings_round_trip():
     assert (Settings().message_size, Settings().properties_floating) == ("compact", True)
-    s = Settings(message_size="large", properties_floating=False, properties_opacity=0.8)
+    assert Settings().properties_shown is False  # the panel stays away until it is switched on
+    s = Settings(
+        message_size="large",
+        properties_shown=True,
+        properties_floating=False,
+        properties_opacity=0.8,
+    )
     save_settings(s)
     assert load_settings() == s
+    settings_path().write_text("properties_floating = false")  # a file from before the switch
+    assert load_settings().properties_shown is False
     settings_path().write_text("properties_opacity = 1")  # a whole number is a number
     assert load_settings().properties_opacity == 1.0
 
@@ -93,6 +101,7 @@ def test_local_llm_config_to_mapping_round_trips():
         ('[llm.x]\nurl = "http://h/v1"\napi_key = "k"', "no keys"),
         ("not toml [", "settings.toml"),
         ('message_size = "huge"', "message_size"),
+        ('properties_shown = "no"', "properties_shown"),
         ("properties_floating = 1", "properties_floating"),
         ("properties_opacity = 0.1", "properties_opacity"),
         ("properties_opacity = true", "properties_opacity"),
