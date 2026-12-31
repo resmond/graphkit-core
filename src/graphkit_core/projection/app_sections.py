@@ -9,15 +9,12 @@ what the thing is and where it is heading. The host says what there is now (``Jo
     start-script <path>    open-script-file leave-script           resume-script
     prepare-voice          close-script     script-advance <name>
     open-workshop <key>    choose-workshop <key, choice>
-
-Until 2026-12-28 the section was called Frontiers. A host that has not followed yet finds the old
-names here, each marked with the brief that takes them away again.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from graphkit_core.explorer.view import Act, Row, Text
 
@@ -212,30 +209,26 @@ def _scripts(now: JourneyNow) -> list[Row]:
 
 
 def workshop_rows(
-    some: Iterable[WorkshopPiece], unfolded: Collection[str], old_names: bool = False
+    some: Iterable[WorkshopPiece], unfolded: Collection[str]
 ) -> tuple[Row, tuple[Row, ...]]:
-    """``old_names``: the acts and the rows' keys as a host that still says Frontiers knows them
-    (brief-2026-12-28-frontiers-becomes-workshop; goes with the aliases below)."""
     some = tuple(some)
     is_open = WORKSHOP in unfolded
-    keys, noun = (_OLD_KEYS, _OLD_NOUN) if old_names else (WORKSHOP, WORKSHOP)
     head = head_row(
         WORKSHOP, "Workshop", str(len(some)),
         "Unfinished work, on its way to its own place in the app", is_open,
     )  # fmt: skip
-    head = replace(head, key=f"{keys}|head")
     if not is_open:
         return head, ()
     rows: list[Row] = []
     for f in some:
         name = f"{WORKSHOP}:{f.key}"
         shown = name in unfolded
-        go = Act(f"open-{noun}", (f.key,), "Open")
+        go = Act("open-workshop", (f.key,), "Open")
         fold = Act("unfold", (name,), "Fold" if shown else "Unfold") if f.choices else None
         key = f" ({f.shortcut})" if f.shortcut else ""
         rows.append(
             Row(
-                f"{keys}|{f.key}",
+                f"{WORKSHOP}|{f.key}",
                 left=(Text(f.name), Text(f.heading, "text-dim")),
                 arrow=shown if f.choices else None,
                 hang=not f.choices,
@@ -247,10 +240,10 @@ def workshop_rows(
             )
         )
         for c in f.choices if shown else ():
-            pick = Act(f"choose-{noun}", (f.key, c.key), "Show")
+            pick = Act("choose-workshop", (f.key, c.key), "Show")
             rows.append(
                 Row(
-                    f"{keys}|{f.key}:{c.key}",
+                    f"{WORKSHOP}|{f.key}:{c.key}",
                     left=(Text(c.label, "accent-text" if c.on else "text"),),
                     icon=ON if c.on else OFF,
                     depth=2,
@@ -262,24 +255,13 @@ def workshop_rows(
     return head, tuple(rows)
 
 
-# The names of before 2026-12-28, for the hosts that have not followed yet. They go with the last
-# step of qt-graphkit-app's brief-2026-12-28-frontiers-becomes-workshop.
-FRONTIERS = WORKSHOP  # brief-2026-12-28-frontiers-becomes-workshop
-Frontier = WorkshopPiece  # brief-2026-12-28-frontiers-becomes-workshop
-frontier_rows = workshop_rows  # brief-2026-12-28-frontiers-becomes-workshop
-_OLD_KEYS, _OLD_NOUN = "frontiers", "frontier"  # brief-2026-12-28-frontiers-becomes-workshop
-
-
 __all__ = [
-    "FRONTIERS",
     "JOURNEY",
     "WORKSHOP",
     "Choice",
-    "Frontier",
     "JourneyNow",
     "ScriptNow",
     "WorkshopPiece",
-    "frontier_rows",
     "head_row",
     "journey_rows",
     "leads",

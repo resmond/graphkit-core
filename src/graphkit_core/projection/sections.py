@@ -71,11 +71,7 @@ class SectionView:
 class Sections:
     """``in_use``: the name of the perspective the graph shows, or None; ``owner``: whose
     perspectives and work items these are ("FreeCAD"). ``journey`` and ``workshop``: what the
-    app has of its own now.
-
-    ``frontiers`` is ``workshop`` as a host that has not followed the new name passes it, by name
-    or as the seventh argument: its rows keep the acts and keys that host answers to
-    (brief-2026-12-28-frontiers-becomes-workshop; it goes with that brief's last step)."""
+    app has of its own now."""
 
     def __init__(
         self,
@@ -85,14 +81,11 @@ class Sections:
         owner: Callable[[], str],
         unfolded: Iterable[str] = (),
         journey: Callable[[], JourneyNow] | None = None,
-        frontiers: Callable[[], Iterable[WorkshopPiece]] | None = None,
-        *,
         workshop: Callable[[], Iterable[WorkshopPiece]] | None = None,
     ) -> None:
         self.perspectives, self.items = perspectives, items
         self.in_use, self.owner = in_use, owner
-        self.journey, self.workshop = journey, workshop or frontiers
-        self._old_names = workshop is None and frontiers is not None
+        self.journey, self.workshop = journey, workshop
         self.unfolded = set(unfolded)  # sections by name, and nodes by id
 
     def open_sections(self) -> list[str]:
@@ -112,8 +105,7 @@ class Sections:
             some.append(SectionView(JOURNEY, *journey_rows(now, self.unfolded), leads(now)))
         if self.workshop is not None:
             found = tuple(self.workshop())
-            rows = workshop_rows(found, self.unfolded, self._old_names)
-            some.append(SectionView(WORKSHOP, *rows))
+            some.append(SectionView(WORKSHOP, *workshop_rows(found, self.unfolded)))
         return tuple(sorted(some, key=lambda s: not s.leads))
 
     def _head(self, name: str, title: str, fact: str, about: str, acts, menu) -> Row:

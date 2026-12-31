@@ -90,14 +90,6 @@ def test_the_workshop_says_where_each_piece_is_heading_and_one_unfolds_to_its_ch
     assert rows[2].key == "workshop|arr:flat"
 
 
-# ---- the names of before 2026-12-28, until the hosts have followed
-# (brief-2026-12-28-frontiers-becomes-workshop; these tests go with the aliases)
-def test_the_old_names_are_the_new_ones():
-    from graphkit_core.projection.app_sections import FRONTIERS, Frontier, frontier_rows
-
-    assert FRONTIERS == WORKSHOP and Frontier is WorkshopPiece and frontier_rows is workshop_rows
-
-
 def _sections(*args, **kwargs) -> Sections:
     panel = SimpleNamespace(tree=lambda *_a: [])
     return Sections(panel, panel, lambda: None, lambda: "", *args, **kwargs)
@@ -107,23 +99,18 @@ def _workshop(sections: Sections):
     return next(v for v in sections.views() if v.name == WORKSHOP)
 
 
-def test_a_host_that_still_says_frontiers_gets_the_acts_and_keys_it_answers_to():
+def test_the_section_is_there_once_the_host_says_what_it_holds_and_it_folds():
     some = (WorkshopPiece("arr", "Arrangement", "Layers", "x", choices=(Choice("flat", "Flat"),)),)
-    by_name = _sections({WORKSHOP, "workshop:arr"}, frontiers=lambda: some)
-    by_place = _sections({WORKSHOP, "workshop:arr"}, None, lambda: some)
-    for sections in (by_name, by_place):
+    assert WORKSHOP not in [v.name for v in _sections().views()]
+    for sections in (
+        _sections({WORKSHOP, "workshop:arr"}, workshop=lambda: some),
+        _sections({WORKSHOP, "workshop:arr"}, None, lambda: some),
+    ):
         view = _workshop(sections)
-        assert said([view.head]) == ["Workshop 1"] and view.head.key == "frontiers|head"
-        assert [r.key for r in view.rows] == ["frontiers|arr", "frontiers|arr:flat"]
-        assert [r.click.what for r in view.rows] == ["open-frontier", "choose-frontier"]
-        assert sections.do(*_act(view.head.click)) and not _workshop(sections).rows  # it folds
-    new = _workshop(_sections({WORKSHOP, "workshop:arr"}, workshop=lambda: some))
-    assert new.head.key == "workshop|head"
-    assert [r.click.what for r in new.rows] == ["open-workshop", "choose-workshop"]
-
-
-def _act(act):
-    return act.what, act.args
+        assert said([view.head]) == ["Workshop 1"] and view.head.key == "workshop|head"
+        assert [r.click.what for r in view.rows] == ["open-workshop", "choose-workshop"]
+        click = view.head.click
+        assert sections.do(click.what, click.args) and not _workshop(sections).rows
 
 
 def test_a_section_left_unfolded_as_frontiers_is_unfolded_as_workshop():
