@@ -6,7 +6,15 @@ import pytest
 
 from graphkit_core.sequence.answers import AnswerLog
 from graphkit_core.sequence.script import ScriptError, read_script
-from graphkit_core.speaking_box.selecting import FULL, Select, SelectError, Selection, asks, read
+from graphkit_core.speaking_box.selecting import (
+    FULL,
+    Select,
+    SelectError,
+    Selection,
+    asks,
+    label,
+    read,
+)
 
 OF = ("node:shapes", "node:sketch", "node:paths", "node:views")
 SCRIPT = """
@@ -39,6 +47,7 @@ def test_exactly_so_many_are_selected_each_with_a_letter_that_stays():
     assert s.toggle("node:paths") and s.toggle("node:sketch")  # again: it has its letter back
     assert s.kept() == {"b": "node:views", "a": "node:sketch"}
     assert s.said() == "\u24d1 views, \u24d0 sketch"
+    assert label("a", "Sketch") == "a) Sketch"  # on its label at the speaking box
 
 
 @pytest.mark.parametrize(

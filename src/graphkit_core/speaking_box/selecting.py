@@ -15,6 +15,9 @@ A step of a guide script names the nodes that may be selected and how many of th
   then: the step needs the target ``FULL``, and until it is there the script says what is asked
   (``asks``), as with any step that needs something (qt-graphkit D87).
 - **What is kept:** which letter stood for which node (``kept``), with the answer.
+- **Each selected node has a label close against the speaking box,** on the side of its node and
+  with a line to it, as a step's labels have (the owner, in the live review of the first cut):
+  its letter, a bracket and its name (``label``), and a small cross that takes it back.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from dataclasses import dataclass
 from graphkit_core.emblems import NODE, Emblems, sign
 
 FULL = "selection:full"  # the target that is there once as many are selected as are asked for
+REMOVE, REMOVE_TIP = "\u2715", "Take this one back"  # the cross on a selected node's label
 MOST = 26  # nodes to select from: one letter each
 
 
@@ -60,6 +64,11 @@ def read(raw: object) -> Select:
     if not isinstance(count, int) or isinstance(count, bool):
         raise SelectError("select: count is a whole number")
     return Select(tuple(of), count)
+
+
+def label(letter: str, name: str) -> str:
+    """What the label of a selected node says: "a) Shapes"."""
+    return f"{letter}) {name}"
 
 
 def asks(select: Select) -> str:
@@ -106,4 +115,15 @@ class Selection:
         return ", ".join(f"{sign(at)} {node[len(NODE) :]}" for at, node in self.kept().items())
 
 
-__all__ = ["FULL", "MOST", "Select", "SelectError", "Selection", "asks", "read"]
+__all__ = [
+    "FULL",
+    "MOST",
+    "REMOVE",
+    "REMOVE_TIP",
+    "Select",
+    "SelectError",
+    "Selection",
+    "asks",
+    "label",
+    "read",
+]
