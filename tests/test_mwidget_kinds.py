@@ -71,3 +71,22 @@ def test_a_spec_may_name_the_kind_it_differs_from(tmp_path):
     with pytest.raises(DescribeError, match="as: not a word"):
         read({"as": "card"})  # only a spec knows the kinds
     assert W.FULL in described("card").shows
+
+
+def test_what_floats_over_the_work_and_what_folds_out_of_another_are_kinds():
+    """Each "as X, but" (D105 to D107): a panel that floats for a while, and a fold-out beside
+    what it belongs to."""
+    from graphkit_core.see_through import LEAVES, RESTS
+
+    floats, fold = described("floating panel"), described("fold-out")
+    assert line("floating panel") == ("floating panel", "panel")
+    assert line("fold-out") == ("fold-out", "card")
+    assert floats.shows == (W.HIDDEN, W.STRIP, W.OPEN) and floats.starts == W.STRIP
+    assert floats.stands == (W.FLOATING,) and floats.in_the_way == W.SHOWS_BEHIND
+    assert W.ON_POINTER in floats.opens_on and floats.opens_after_resting == RESTS
+    assert floats.not_resting_on == ("buttons",) and floats.goes_back_after == LEAVES
+    assert floats.takes == (W.SHOW, W.PLACE, W.ZOOM_TO, W.SHOW_THROUGH)
+    assert floats.tells == (W.ASKED, W.OPENED, W.CLOSED)
+    assert fold.shows == (W.HIDDEN, W.OPEN) and fold.starts == W.HIDDEN and fold.at == "beside"
+    assert W.ON_POINTER not in fold.opens_on and fold.goes_back_after is None
+    assert fold.takes == described("card").takes == (W.SHOW,)

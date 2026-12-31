@@ -4,7 +4,10 @@ One description for a card and for a panel (they are one kind): its role; whethe
 it and whether it wants room; the levels of showing it can take and the one it starts at; the
 ways it can stand and where; its least and wished size and where its bands end; what it opens on
 and after how long it goes back; whether what is asked for in it lets go when the work moves on;
-what it says more about and what it holds; the verbs it takes and the events it tells of.
+what it says more about and what it holds; the verbs it takes and the events it tells of. One
+that floats over the work also says what it does while it is in the way; one that opens on the
+pointer may say that the pointer has to rest on it first, and on which of its parts that does
+not count.
 
 In a file it is the block ``describes`` of an MWidget spec (``mwidget.spec``)::
 
@@ -19,7 +22,10 @@ In a file it is the block ``describes`` of an MWidget spec (``mwidget.spec``)::
       size: {least: [18, 3], wished: [32, 12]}   # characters wide by lines high
       bands: {amount: {none: 0, few: 4, many: 12}}
       opens_on: [key, press, script]
+      opens_after_resting: 0.35     # seconds the pointer rests on it first; absent: as it comes
+      not_resting_on: [buttons]     # its own parts on which a resting pointer does not open it
       goes_back_after: 1.5          # seconds; absent: it stays
+      in_the_way: lets what is behind show through   # of one that floats; absent: it says nothing
       lets_go: when the work moves on             # absent: until asked again
       details: [graph]              # the components whose current thing it says more about
       owns: [plan/page]             # the components it holds
@@ -60,7 +66,12 @@ class Description:
     wished: Size = NOT_SAID  # what it would like
     bands: Mapping[str, Mapping[str, float]] = field(default_factory=dict, hash=False)
     opens_on: tuple[str, ...] = ()
+    # seconds the pointer has to rest on it before that opens it; None: it opens as it comes
+    opens_after_resting: float | None = None
+    not_resting_on: tuple[str, ...] = ()  # its own parts where a resting pointer does not open it
     goes_back_after: float | None = None  # seconds after it was left; None: it stays
+    # floating over the work, what it does while it covers something one may want to see
+    in_the_way: str = ""
     lets_go: bool = False  # what is asked for in it lets go when the work moves on
     details: tuple[str, ...] = ()  # the components whose current thing it says more about
     owns: tuple[str, ...] = ()  # the components it holds
@@ -86,6 +97,21 @@ class Description:
             raise DescribeError("size: wished is smaller than least")
         if self.goes_back_after is not None and self.goes_back_after < 0:
             raise DescribeError("goes_back_after: seconds, not less than none")
+        if self.opens_after_resting is not None:
+            if self.opens_after_resting < 0:
+                raise DescribeError("opens_after_resting: seconds, not less than none")
+            if W.ON_POINTER not in self.opens_on:
+                raise DescribeError("opens_after_resting: only what opens on the pointer rests")
+        _among("not_resting_on", self.not_resting_on, W.OWN_PARTS)
+        if self.not_resting_on and self.opens_after_resting is None:
+            raise DescribeError("not_resting_on: goes with opens_after_resting")
+        if self.in_the_way:
+            if self.in_the_way not in W.IN_THE_WAY:
+                raise DescribeError(
+                    f"in_the_way: {self.in_the_way!r} is not one of {', '.join(W.IN_THE_WAY)}"
+                )
+            if W.FLOATING not in self.stands:
+                raise DescribeError("in_the_way: only what floats can be in the way")
         for term, edges in self.bands.items():
             if term == W.ROOM:
                 raise DescribeError("bands: room follows from the least and the wished size")
@@ -212,21 +238,30 @@ def read(raw: Any, implied: Description | None = None) -> Description:
     for word, value in raw.items():
         if word in ("holds_work", "wants_room"):
             given[word] = _yes(word, value)
-        elif word in ("shows", "stands", "opens_on", "details", "owns", "takes", "tells"):
+        elif word in (
+            "shows",
+            "stands",
+            "opens_on",
+            "not_resting_on",
+            "details",
+            "owns",
+            "takes",
+            "tells",
+        ):
             given[word] = _names(word, value)
         elif word == "size":
             given.update(_size(value))
         elif word == "bands":
             given[word] = _bands(value)
-        elif word == "goes_back_after":
+        elif word in ("goes_back_after", "opens_after_resting"):
             if isinstance(value, bool) or not isinstance(value, int | float):
-                raise DescribeError("goes_back_after: seconds")
+                raise DescribeError(f"{word}: seconds")
             given[word] = float(value)
         elif word == "lets_go":
             if value != W.LETS_GO:
                 raise DescribeError(f"lets_go: {W.LETS_GO!r}, or leave it out")
             given[word] = True
-        else:  # role, starts, at
+        else:  # role, starts, at, in_the_way
             if not isinstance(value, str):
                 raise DescribeError(f"{word}: a word")
             given[word] = value

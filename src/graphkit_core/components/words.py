@@ -58,6 +58,16 @@ ON_POINTER, ON_KEY, ON_PRESS, ON_SCRIPT, ON_ARRIVAL = OPENS_ON = (
     "arrival",
 )
 
+# ---- of what opens on a resting pointer: its own parts on which resting does not open it
+OWN_PARTS = ("buttons",)
+# ---- what a component that floats over the work does while it is in the way (D105, D106). Never
+# "gives way" here: that is an operation of the engine, which shrinks a component
+STAYS_IN_FRONT, SHOWS_BEHIND, LIES_BEHIND = IN_THE_WAY = (
+    "stays in front",
+    "lets what is behind show through",
+    "lies behind the boxes",
+)
+
 # ---- who set a value, and what lets go of one the person set
 RULE, SCRIPT, AGENT, HAND = SET_BY = ("rule", "script", "agent", "hand")
 ACTIVITY_ENDS, WORK_MOVES_ON, ASKED_AGAIN, LET_GO = UNTIL = (
@@ -79,13 +89,14 @@ BANDS = {
 }
 
 # ---- the terms a verb can set on a component
-SHOWING, ATTENDING, AT, STANDING, SIZE, ZOOM = TERMS = (
+SHOWING, ATTENDING, AT, STANDING, SIZE, ZOOM, SHOWN_THROUGH = TERMS = (
     "showing",
     "attention",
     "at",
     "stands",
     "size",
     "zoom",
+    "shows through",  # how much of what lies behind it shows through, 0 to 1
 )
 
 # ---- verbs: Qt's own as they are, then ours
@@ -100,7 +111,7 @@ QT_VERBS = (
     "previous page",
     "show menu",
 )
-SHOW, ATTEND, RAISE, PLACE, STAND, SIZE_TO, ZOOM_TO, SAY = (
+SHOW, ATTEND, RAISE, PLACE, STAND, SIZE_TO, ZOOM_TO, SHOW_THROUGH, SAY = (
     "show",
     "attend",
     "raise",
@@ -108,6 +119,7 @@ SHOW, ATTEND, RAISE, PLACE, STAND, SIZE_TO, ZOOM_TO, SAY = (
     "stand",
     "size",
     "zoom",
+    "show through",
     "say",
 )
 VERBS = (
@@ -119,6 +131,7 @@ VERBS = (
     STAND,
     SIZE_TO,
     ZOOM_TO,
+    SHOW_THROUGH,
     "order",
     "fit",
     "mark",
@@ -141,7 +154,15 @@ VERBS = (
 CLEAR = "clear"  # of a sign: nothing waits any more
 WORK = "work"  # no verb for a host: an operation gives it, and the engine moves the work there
 WAITING, REFUSED = SIGNS = ("waiting", "refused")  # what is said of a change that was not made
-SETS = {SHOW: SHOWING, ATTEND: ATTENDING, PLACE: AT, STAND: STANDING, SIZE_TO: SIZE, ZOOM_TO: ZOOM}
+SETS = {
+    SHOW: SHOWING,
+    ATTEND: ATTENDING,
+    PLACE: AT,
+    STAND: STANDING,
+    SIZE_TO: SIZE,
+    ZOOM_TO: ZOOM,
+    SHOW_THROUGH: SHOWN_THROUGH,
+}
 
 # ---- events: what happened, in which component, by whom, through what
 PRESS, RELEASE, KEY, WHEEL, DRAG, DROP, PASTE, SAID = ACTS = (

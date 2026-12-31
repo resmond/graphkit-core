@@ -114,6 +114,19 @@ def test_a_block_says_only_where_the_component_differs(tmp_path):
         ("{lets_go: never}", "lets_go: 'when the work moves on'"),
         ("{takes: [open]}", "takes: ['open']"),
         ("{tells: [clicked]}", "tells: ['clicked']"),
+        ("{opens_after_resting: a while}", "opens_after_resting: seconds"),
+        (
+            "{opens_on: [key], opens_after_resting: 0.35}",
+            "opens_after_resting: only what opens on the pointer",
+        ),
+        ("{opens_on: [pointer], opens_after_resting: -1}", "opens_after_resting: seconds, not"),
+        ("{opens_on: [pointer], not_resting_on: [buttons]}", "not_resting_on: goes with"),
+        (
+            "{opens_on: [pointer], opens_after_resting: 0.3, not_resting_on: [title]}",
+            "not_resting_on: ['title']",
+        ),
+        ("{in_the_way: gives way}", "in_the_way: 'gives way' is not one of stays in front"),
+        ("{stands: [docked], in_the_way: stays in front}", "in_the_way: only what floats"),
         ("[region]", "describes: a block of words"),
     ],
 )
@@ -175,3 +188,19 @@ def test_every_spec_file_of_the_app_loads_with_the_block_and_without_it(tmp_path
         d = s.description
         assert d.holds_work and d.least == (18, 3) and d.takes == ("show",)
         assert d.shows == plain.description.shows  # the rest as its shape implies
+
+
+def test_what_floats_says_what_it_does_in_the_way_and_that_the_pointer_has_to_rest(tmp_path):
+    block = (
+        "describes: {stands: [floating], opens_on: [pointer, press], opens_after_resting: 0.35, "
+        "not_resting_on: [buttons], in_the_way: lets what is behind show through, "
+        "takes: [show, place, zoom, show through]}\n"
+    )
+    d = spec(tmp_path, TALK + block).description
+    assert d.in_the_way == W.SHOWS_BEHIND and W.IN_THE_WAY[0] == "stays in front"
+    assert d.opens_after_resting == 0.35 and d.not_resting_on == ("buttons",)
+    assert d.takes == (W.SHOW, W.PLACE, W.ZOOM_TO, W.SHOW_THROUGH)
+    assert W.SETS[W.SHOW_THROUGH] == W.SHOWN_THROUGH == "shows through"  # a term a verb sets
+    plain = spec(tmp_path, TALK).description  # a component that says none of it
+    assert (plain.in_the_way, plain.opens_after_resting, plain.not_resting_on) == ("", None, ())
+    assert "gives way" not in " ".join(W.IN_THE_WAY)  # that is an operation of the engine

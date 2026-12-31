@@ -75,3 +75,68 @@ def test_the_open_one_lies_around_the_bar(share):
     assert opened.x <= at.x and at.x + at.width <= opened.x + opened.width
     straight = F.Floating(share).at(ROOM, bar, (0, 1))
     assert abs(at.x - straight.x) <= 1 and abs(at.y - straight.y) <= 1
+
+
+def test_the_four_mouse_moves_are_four_asks_through_the_door():
+    from graphkit_core.components import words as W
+    from graphkit_core.components.door import Door
+    from graphkit_core.mwidget import LayoutError, asks
+    from graphkit_core.mwidget.kinds import described
+
+    d = described("floating panel")
+    assert F.ASKS == {
+        F.MOVE: W.PLACE,
+        F.SCALE: W.ZOOM_TO,
+        F.CLEARER: W.SHOW_THROUGH,
+        F.OPTIONS: W.SHOW,
+    }
+    assert set(F.ASKS.values()) == set(d.takes) == set(asks.FLOAT_OPS)
+    read = asks.read_float
+    assert read("scriptpath", d, {"op": "show"}).to == W.OPEN
+    assert read("scriptpath", d, {"op": "show", "to": "strip", "by": "script"}).by == W.SCRIPT
+    assert read("scriptpath", d, {"op": "place", "to": [0.25, 2]}).to == (0.25, 1.0)
+    assert read("scriptpath", d, {"op": "zoom", "to": 9}).to == F.SCALES[1]
+    assert read("scriptpath", d, {"op": "show through", "to": 0.4}).to == 0.4
+    assert read("scriptpath", d, {"op": "show through", "to": 7}).to == F.CLEAREST
+    for op, says in (
+        ({"op": "show", "to": "full"}, "show: to is one of hidden, strip, open"),
+        ({"op": "place", "to": "top-left"}, "place: to is two shares"),
+        ({"op": "zoom", "to": "large"}, "zoom: to is a number"),
+        ({"op": "show through", "to": True}, "show through: to is a number"),
+        ({"op": "size", "to": 3}, "does not take 'size' .it takes show, place, zoom, show through"),
+        ({"op": "zoom", "to": 1, "fast": True}, "zoom: does not take fast"),
+        ({"op": "zoom", "to": 1, "by": "nobody"}, "by is one of"),
+    ):
+        with pytest.raises(LayoutError, match=says):
+            read("scriptpath", d, op)
+    with pytest.raises(LayoutError, match="it takes show"):  # a fold-out is only shown
+        read("options", described("fold-out"), {"op": "place", "to": [0, 0]})
+    # what the person set is theirs until they ask again; a script's ask on it is refused
+    door = Door()
+    assert door.ask(read("scriptpath", d, {"op": "place", "to": [0.5, 0.5]}), None) is None
+    said = door.ask(
+        read("scriptpath", d, {"op": "place", "to": [0, 1], "by": "script"}), (0.5, 0.5)
+    )
+    assert said is not None and said.why == W.HAND
+    door.release("scriptpath", W.PLACE, W.ASKED_AGAIN)  # "reset" asks for the default
+    assert (
+        door.ask(read("scriptpath", d, {"op": "place", "to": [0, 1], "by": "script"}), None) is None
+    )
+
+
+def test_the_times_of_resting_and_leaving_can_be_said_by_a_description():
+    quick, usual = F.Folds(rests=0.1, leaves=0.2), F.Folds()
+    for folds in (quick, usual):
+        folds.follow((5, 5), 0.0)
+    assert quick.follow((5, 5), 0.15) and not usual.follow((5, 5), 0.15)
+    assert usual.follow((5, 5), 0.4)
+    quick.follow(None, 1.0)
+    usual.follow(None, 1.0)
+    assert not quick.follow(None, 1.25) and usual.follow(None, 1.25)
+    from graphkit_core.see_through import SeeThrough
+
+    panel = SeeThrough(rests=0.1, leaves=0.2)
+    assert panel.follow(True, None, 0) and panel.follow(True, (5, 5), 1.0)
+    assert not panel.follow(True, (5, 5), 1.15)  # it rested: the person has it back
+    panel.follow(True, None, 2.0)
+    assert panel.follow(True, None, 2.25)

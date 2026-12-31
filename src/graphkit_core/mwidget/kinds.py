@@ -19,6 +19,7 @@ from typing import Any
 from graphkit_core import presence
 from graphkit_core.components import words as W
 from graphkit_core.components.describe import Description
+from graphkit_core.see_through import LEAVES, RESTS
 
 # what wakes a panel (``presence``), in the description's words for what it opens on
 OPENS_ON = {
@@ -113,6 +114,40 @@ COMPONENT_KINDS: dict[str, Kind] = {
             "an unfolding card with one row unfolded at a time, a little wider",
             {"least": (30, 2)},
             of="unfolding card",
+        ),
+        # ---- what floats over the work, and what folds out of another component (D105 to D107)
+        Kind(
+            "floating panel",
+            "over the work for a while: it floats, folds to a strip, opens when the pointer rests "
+            "on it, and is moved, scaled and made clearer by the mouse",
+            {
+                "shows": (W.HIDDEN, W.STRIP, W.OPEN),  # not there, folded to a bar, open
+                "starts": W.STRIP,
+                "stands": (W.FLOATING,),
+                "in_the_way": W.SHOWS_BEHIND,
+                "opens_on": (W.ON_POINTER, W.ON_PRESS, W.ON_SCRIPT),
+                "opens_after_resting": RESTS,  # a pointer that only passes by opens nothing
+                "not_resting_on": ("buttons",),  # a button would go from under the hand
+                "goes_back_after": LEAVES,
+                # the four mouse moves of what floats, and what a script may ask
+                "takes": (W.SHOW, W.PLACE, W.ZOOM_TO, W.SHOW_THROUGH),
+                "tells": (W.ASKED, W.OPENED, W.CLOSED),
+            },
+            of="panel",
+        ),
+        Kind(
+            "fold-out",
+            "belongs to another component and stands beside it: it folds out of that one's edge, "
+            "goes along with it, and stays until it is folded away",
+            {
+                "shows": (W.HIDDEN, W.OPEN),  # it has no label of its own to rest as
+                "starts": W.HIDDEN,
+                "at": "beside",  # what it belongs to, where it covers the least
+                "opens_on": (W.ON_PRESS, W.ON_SCRIPT),
+                "goes_back_after": None,
+                "tells": (W.OPENED, W.CLOSED),
+            },
+            of="card",
         ),
         # ---- what is built around them
         Kind(

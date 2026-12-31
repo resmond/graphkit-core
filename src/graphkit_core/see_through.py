@@ -50,9 +50,12 @@ def in_the_way(at: Rect, screen: ScreenMap) -> bool:
 
 
 class SeeThrough:
-    """One panel's state. ``follow`` is told how it is now, many times a second."""
+    """One panel's state. ``follow`` is told how it is now, many times a second. ``rests``,
+    ``leaves``: the seconds the mouse has to rest on it before it is back, and after which it
+    shows through again once the mouse has left."""
 
-    def __init__(self) -> None:
+    def __init__(self, rests: float = RESTS, leaves: float = LEAVES) -> None:
+        self.rests, self.leaves = rests, leaves
         self.on = False
         self._back = False  # the person has it back
         self._rest: tuple[tuple[int, int], float] | None = None  # where the mouse rests, since when
@@ -64,13 +67,13 @@ class SeeThrough:
         if mouse is None:
             self._rest = None
             self._left = now if self._left is None else self._left
-            if self._back and now - self._left >= LEAVES:
+            if self._back and now - self._left >= self.leaves:
                 self._back = False
         else:
             self._left = None
             if self._rest is None or math.dist(mouse, self._rest[0]) > STILL:
                 self._rest = mouse, now
-            elif now - self._rest[1] >= RESTS:
+            elif now - self._rest[1] >= self.rests:
                 self._back = True
         if not self.on and mouse is not None:  # it does not go from under a hand that works in it
             self._back = True

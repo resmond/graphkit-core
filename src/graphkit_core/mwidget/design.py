@@ -106,6 +106,26 @@ ELEVATION = {0: (0, 0, 0), 1: (18, 4, 90), 2: (30, 8, 140)}  # level: (blur, y o
 # their messages
 TYPE = {"bar": 1.3, "title": 1.15, "body": 1.0, "small": 0.85, "mono": 0.95}
 MOTION_MS = {"on": 220, "reduced": 0}
+# What else moves, and for how long. D89 set the one glide above for the desk. The lengths here
+# were looked at in live reviews (the speaking box's travel, which a pace then stretches) or grew
+# with them (unfolding, fading). They are named here, so that no widget keeps a length of its own;
+# whether they join the desk's one length is open. None of them runs with "reduced motion".
+LENGTHS_MS = {
+    "box travels": 450,  # a short way of the speaking box, and of the pointer; a pace stretches it
+    "options unfold": 260,
+    "scriptpath unfolds": 200,
+    "scriptpath fades": 180,  # to see-through and back
+    "veil fades": 260,  # over what is not referred to, from step to step
+    "tick is seen": 300,  # before its label goes
+    "light flashes": 350,  # around a target that is pressed
+}
+# How often something is looked at again (the arranger's ``every``)
+LOOKS_MS = {
+    "target": 100,  # where what is pointed at is now
+    "scriptpath": 60,  # where the mouse is
+    "scriptpath covers": 400,  # and what lies under it
+    "zones": 1000,  # the window, while the quiet zones are shown
+}
 DENSITY = {"comfortable": 1.0, "compact": 0.6}  # multiplies padding and spacing
 
 # a family accent per kind of panel: a palette swatch's name (a palette file recolours it)

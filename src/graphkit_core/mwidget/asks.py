@@ -5,6 +5,10 @@ with ``op``, the ``mwidget`` it is asked of, and ``by``.
 ``for_a_moment`` when it is to go back by itself), ``place`` (``to`` a corner), ``zoom`` (``to`` a
 number). ``read_ask`` reads one; ``reach`` says which level the card comes to.
 
+**What floats over the work** (kind "floating panel": the scriptpath in the main window) takes
+``show``, ``place`` (``to`` two shares of the room), ``zoom`` and ``show through`` (``to`` a
+number): ``read_float``.
+
 **A bar or a menu** takes ops on its items (``ITEM_OPS``), each a change to a layout layer
 (``change``): the person's own when the person asks, else a layer between the shared rules and the
 person's own (``Defaults.shown``), kept in memory only. So the person's own changes stand; an op on
@@ -17,6 +21,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from graphkit_core import floating as F
 from graphkit_core.components import words as W
 from graphkit_core.components.describe import Description
 from graphkit_core.components.door import Ask
@@ -29,6 +34,9 @@ from graphkit_core.mwidget.layout import HOME, Layout, Placed, move_item
 from graphkit_core.mwidget.set_by import layout as layers
 
 CARD_OPS = (W.SHOW, W.PLACE, W.ZOOM_TO)
+# what a component that floats over the work takes (kind "floating panel"): the four mouse moves
+# of ``graphkit_core.floating`` are these asks by the hand, and a script asks in the same way
+FLOAT_OPS = (W.SHOW, W.PLACE, W.ZOOM_TO, W.SHOW_THROUGH)
 # an op on an item -> what it is called with beside ``item``, and the part of the layout it sets
 ITEM_OPS = {
     "move": ("places", "order"),
@@ -74,6 +82,36 @@ def read_ask(card: str, d: Description, op: Mapping[str, Any]) -> tuple[Ask, boo
     if isinstance(to, bool) or not isinstance(to, int | float) or not math.isfinite(to):
         raise LayoutError("zoom: to is a number")
     return Ask(name, card, max(U.ZOOM_MIN, min(U.ZOOM_MAX, float(to))), by), False
+
+
+def read_float(name: str, d: Description, op: Mapping[str, Any]) -> Ask:
+    """The ask in an op on a component that floats over the work. ``show``: ``to`` a level it has
+    (left out: open). ``place``: ``to`` where it is in the room that is left over, as two shares
+    from 0 to 1, from the left and from the top. ``zoom``: ``to`` a number. ``show through``:
+    ``to`` how much of what lies behind it shows, from 0 to nearly all. ``reset`` is no ask: it
+    lets go of all three (``RESET``)."""
+    verb, by, to = op.get("op"), who(op), op.get("to")
+    if verb not in d.takes or verb not in FLOAT_OPS:
+        can = ", ".join(v for v in FLOAT_OPS if v in d.takes) or "nothing"
+        raise LayoutError(f"{name} does not take {verb!r} (it takes {can})")
+    _only(op, "to")
+    if verb == W.SHOW:
+        to = W.OPEN if to is None else to
+        if to not in d.shows:
+            raise LayoutError(f"show: to is one of {', '.join(d.shows)}")
+        return Ask(verb, name, to, by)
+    if verb == W.PLACE:
+        if not isinstance(to, list | tuple) or len(to) != 2 or not all(_number(v) for v in to):
+            raise LayoutError("place: to is two shares, from the left and from the top")
+        return Ask(verb, name, tuple(min(max(float(v), 0.0), 1.0) for v in to), by)
+    if not _number(to):
+        raise LayoutError(f"{verb}: to is a number")
+    low, high = F.SCALES if verb == W.ZOOM_TO else (0.0, F.CLEAREST)
+    return Ask(verb, name, round(min(max(float(to), low), high), 2), by)
+
+
+def _number(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int | float) and math.isfinite(value)
 
 
 def reach(d: Description, level: str, body: Sequence[int] = ()) -> str:

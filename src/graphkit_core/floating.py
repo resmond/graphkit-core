@@ -24,6 +24,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from graphkit_core.components import words as W
 from graphkit_core.see_through import LEAVES, RESTS, STILL
 from graphkit_core.space import Rect
 
@@ -34,6 +35,9 @@ SCALE_STEP = 0.1
 CLEAREST = 0.9  # so much shows through at the most: one still finds it
 CLEAR_STEP = 0.05
 DRAGS = 4  # px: less is a click
+# what each of the four moves asks, by the hand, through the door of what floats
+# (``mwidget.asks.read_float``): its place, its zoom, how much shows through, and its options shown
+ASKS = {MOVE: W.PLACE, SCALE: W.ZOOM_TO, CLEARER: W.SHOW_THROUGH, OPTIONS: W.SHOW}
 
 
 def press(button: str, ctrl: bool = False, alt: bool = False, shift: bool = False) -> str:
@@ -121,6 +125,7 @@ class Floating:
 
 
 __all__ = [
+    "ASKS",
     "CLEARER",
     "DRAGS",
     "LEFT",
@@ -145,9 +150,12 @@ def folded_in(opened: Rect, size: tuple[int, int], share: tuple[float, float], r
 
 
 class Folds:
-    """Whether one that folds is open. ``follow`` is told how it is now, many times a second."""
+    """Whether one that folds is open. ``follow`` is told how it is now, many times a second.
+    ``rests``, ``leaves``: the seconds the mouse has to rest on it before it opens, and after
+    which it folds once the mouse has left (a component's description says them)."""
 
-    def __init__(self) -> None:
+    def __init__(self, rests: float = RESTS, leaves: float = LEAVES) -> None:
+        self.rests, self.leaves = rests, leaves
         self.open = False
         self._rest: tuple[tuple[int, int], float] | None = None  # where the mouse rests, since when
         self._left: float | None = None
@@ -161,13 +169,13 @@ class Folds:
         if mouse is None:
             self._rest, self._leaves = None, False
             self._left = now if self._left is None else self._left
-            if self.open and now - self._left >= LEAVES:
+            if self.open and now - self._left >= self.leaves:
                 self.open = False
         else:
             self._left = None
             if self._rest is None or math.dist(mouse, self._rest[0]) > STILL:
                 self._rest = mouse, now
-            elif now - self._rest[1] >= RESTS and not self._leaves:
+            elif now - self._rest[1] >= self.rests and not self._leaves:
                 self.open = True
         if pinned or (held and self.open):
             self.open, self._left = True, None
