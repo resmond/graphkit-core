@@ -214,3 +214,39 @@ def test_a_closed_run_takes_its_explaining_with_it(window, guide):
     assert not guide.left_out()
     guide.explain()
     assert run.ended == "Closed"
+
+
+# ---- the script waits while an answer is typed (``speaking_box.notes``) --------------------------
+def test_the_script_waits_while_an_answer_is_typed_and_its_words_go_on_then(
+    window, guide, monkeypatch
+):
+    run, held = begun(window, guide), []
+    hold = guide.talk.hold
+    guide.talk.hold = lambda: (held.append(True), hold())[1]
+    asked = len(window.said)
+    guide.attend(True)  # nobody reads it here: there is nothing to stop, and nothing to go on
+    guide.attend(True)
+    guide.attend(False)
+    assert held == [] and len(window.said) == asked and run.cursor.at == "row"
+    monkeypatch.setattr(type(guide.talk), "over", property(lambda self: ""))  # it is being read
+    guide.attend(True)
+    assert held == [True]  # the voice stops at once
+    guide.attend(False)  # Enter: the step is said on from where it was
+    window.wait()
+    assert run.cursor.at == "row" and len(window.said) == asked + 1
+    assert window.said[-1][0] == window.said[asked - 1][0]
+
+
+def test_an_answer_typed_at_one_step_does_not_bring_back_that_step(window, guide, monkeypatch):
+    run = begun(window, guide)
+    monkeypatch.setattr(type(guide.talk), "over", property(lambda self: ""))
+    guide.attend(True)
+    run.next()  # the person goes on while they type
+    window.wait()
+    said = len(window.said)
+    guide.attend(False)
+    window.wait()
+    assert run.cursor.at == "bye" and len(window.said) == said
+    run.close()
+    guide.attend(True)  # a closed run hears nothing
+    assert run.ended == "Closed"

@@ -220,6 +220,9 @@ class Guide:
         # (``sequence.telling``), and saying that step again in all its words
         self.left_out: Callable[[], bool] = lambda: False
         self.explain: Callable[[], None] = lambda: None
+        # of the script that leads: the person types an answer to its question (True), or is done
+        # with it (False): it waits meanwhile
+        self.attend: Callable[[bool], None] = lambda _on: None
 
     # ---- the person ------------------------------------------------------------------------
     def person_acted(self) -> None:

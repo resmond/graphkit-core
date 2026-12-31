@@ -25,6 +25,7 @@ def test_what_holds_it_is_twice_as_wide_while_an_answer_is_typed_and_a_kept_one_
     assert N.width(360, False) == 360 and N.width(360, True) == 720
     assert N.says("") == N.says("  ") == "Leave a comment"
     assert N.says("It is clear.") == "Saved"
+    assert N.says("It is clear.", open_=True) == N.says("", open_=True) == ""  # taken up: nothing
 
 
 def test_an_option_says_what_it_does():

@@ -11,9 +11,12 @@ box takes the answer itself, so that a walkthrough needs no second window.
   stands: inside the box, where no text ever runs under it.
 - **It folds back** when the person leaves it and nothing is in it (``folds``).
 - **While an answer is typed, what holds it is twice as wide** (``WIDER``), so that a sentence has
-  room.
+  room; and **the script waits**: the voice stops, the box stays where it is, and nothing goes on
+  by itself, until the person is done with it (Enter, or the box is emptied or left).
 - **Enter keeps the answer and puts the box away:** it is emptied, one line again at its own width,
-  and says "Saved" (``SAVED``). A click opens it with the kept answer, to change it.
+  and says "Saved" (``SAVED``). A click takes it up for another note: it is empty, and says
+  nothing (``says``). Each Enter adds a note; the last one is the answer that counts. The Clear
+  button only empties what is typed.
 
 Enter keeps the answer, Shift+Enter begins a new line; an answer that was typed and not kept is
 kept when the question goes. These are the presenter's window's rules too.
@@ -27,7 +30,7 @@ WAITS = "Leave a comment"  # in it, while nothing is
 SAVED = "Saved"  # in it, once an answer is kept
 WIDER = 2  # times as wide: what holds it, while an answer is typed
 CLEAR = "Clear"  # the button in its spare line
-CLEAR_TIP = "Empty the box; an answer that was kept is taken back"
+CLEAR_TIP = "Empty the box"
 
 
 def lines(open_: bool) -> int:
@@ -40,8 +43,11 @@ def typed(open_: bool) -> int:
     return OPEN - SPARE if open_ else FOLDED
 
 
-def says(kept: str) -> str:
-    """What stands in it while it is one line: that an answer is kept, or what it is for."""
+def says(kept: str, open_: bool = False) -> str:
+    """What stands in it while nothing is typed: as one line, that an answer is kept or what it
+    is for; taken up for a note, nothing."""
+    if open_:
+        return ""
     return SAVED if kept.strip() else WAITS
 
 

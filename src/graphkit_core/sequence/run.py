@@ -186,6 +186,10 @@ class ScriptRun(Track):
         self._heard: set[Detour] = set()  # said already, and still so
         self._waits = False  # the present step is still to be done
         self._tried: set[Detour] = set()  # a test's: brought about at the present step
+        # the step at which the person types an answer ("": they do not), and where the voice
+        # was when it stopped for that (False: it was not reading)
+        self._attending = ""
+        self._cut: Place | None | bool = False
         guide.talk.watch(self._talk_changed)
         guide.askers.append(self._asked)
         guide.on_aside = self._chosen
@@ -194,6 +198,7 @@ class ScriptRun(Track):
         guide.script = self.describe
         guide.left_out = lambda: self.can_explain
         guide.explain = self.explain
+        guide.attend = self.attend
 
     # ---- the person's moves --------------------------------------------------------------------
     def go(self, step: str) -> None:
@@ -242,6 +247,25 @@ class ScriptRun(Track):
             at = self.cursor.at
             self.script = self.script.explained(at)
             self._enter(at)
+
+    def attend(self, on: bool) -> None:
+        """The person types an answer to the present step's question, or is done with it (Enter,
+        or the box was emptied or left). Meanwhile the script waits: the voice stops at once, and
+        nothing goes on by itself. Then its words go on where they were."""
+        at = self.cursor.at
+        if on:
+            if self._attending or not at or not self.running or self._held:
+                return
+            self._attending = at
+            reading = self._shown() and not self.guide.talk.over  # they are read, or will be
+            self._cut = self.guide.talk.hold() if reading else False
+            self._unplan()
+            return
+        was, cut = self._attending, self._cut
+        self._attending, self._cut = "", False
+        if was and was == at and cut is not False and self.running and not self._held:
+            if self.guide.state == DRIVING:
+                self._enter(at, cut)
 
     def set_advance(self, name: str) -> None:
         """How it goes on from here: the person's choice. The present step follows it at once, from
@@ -315,6 +339,7 @@ class ScriptRun(Track):
                 self.guide.script = lambda: None
             if self.guide.explain == self.explain:
                 self.guide.left_out, self.guide.explain = (lambda: False), (lambda: None)
+                self.guide.attend = lambda _on: None
 
     # ---- from step to step ---------------------------------------------------------------------
     def _shown(self) -> bool:
