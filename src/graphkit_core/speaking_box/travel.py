@@ -19,6 +19,8 @@ RAMP = 0.2  # of the time: to start, and again to stop
 REACHES = 0.35  # of the time: the line goes ahead
 FADES = 1.2  # times a short way: out and in, however far it is
 SLOWEST = 2.5  # times the time of a short way, across the whole window
+LEISURE = 3.2  # times a pointer's glide over a short way: what the paces are measured against
+JUMPS = 24  # px: a correction of where it stands that is this small is not worth a glide
 
 
 @dataclass(frozen=True)
@@ -102,6 +104,8 @@ __all__ = [
     "AHEAD",
     "FADE",
     "GLIDE",
+    "JUMPS",
+    "LEISURE",
     "PACES",
     "SMALL",
     "WAYS",
