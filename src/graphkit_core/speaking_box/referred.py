@@ -24,6 +24,7 @@ from graphkit_core.options.entries import Entry
 from graphkit_core.screen_map import ScreenMap, holds, passes, shared
 from graphkit_core.space import Rect
 from graphkit_core.speaking_box.lines import Point, cross, line, things
+from graphkit_core.speaking_box.selecting import Select
 from graphkit_core.speaking_box.stand import AT_ALL, OFF, covering, crossing, too_near
 
 DIM = 0.3  # of the window's ground, over what is not referred to
@@ -61,18 +62,21 @@ class Around:
     """What a step refers to beside its target. ``scope``: targets that belong to it. ``dim``: how
     much the rest is dimmed (None: as usual). ``options``: what the person may choose here, by the
     names of its spreads (``options``). ``answers``: the answers it offers to its question
-    (``options.entries``, the kind answer)."""
+    (``options.entries``, the kind answer). ``select``: the nodes it asks the person to select
+    from, and how many (``selecting``)."""
 
     scope: tuple[str, ...] = ()
     also: tuple[Also, ...] = ()
     dim: float | None = None
     options: tuple[str, ...] = ()
     answers: tuple[Entry, ...] = ()
+    select: Select | None = None
 
     @property
     def names(self) -> tuple[str, ...]:
-        """What the step is about."""
-        return (*self.scope, *(a.target for a in self.also if a.kind != STANDING))
+        """What the step is about: also the nodes that may be selected, which are lit so."""
+        chosen_from = self.select.of if self.select is not None else ()
+        return (*self.scope, *(a.target for a in self.also if a.kind != STANDING), *chosen_from)
 
 
 ALONE = Around()

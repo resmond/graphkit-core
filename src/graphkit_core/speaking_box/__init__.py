@@ -11,6 +11,7 @@ along with a guide script, stands near what it speaks of and points at it with a
 | ``settings`` | every spread of these units |
 | ``notes`` | the answer box: how high it is, when it folds, and the button that reads Save |
 | ``offers`` | answers a step offers to its question: where, what a click does, the pencil |
+| ``selecting`` | a question that asks to select nodes: which, how many, their letters |
 
 Nothing here knows a store, a tool or a sequence; the options (``graphkit_core.options``) know
 nothing of the speaking box.

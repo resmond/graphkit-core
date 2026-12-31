@@ -15,12 +15,16 @@ person or an agent (the scriptlets' review of the through-lines grid).
 with the same fields and two more: ``chosen``, what the entry says, and ``comment``, what was typed
 with it (""). Its ``answer`` is both, as a person would write it: ``"No: the letters are too
 small"``. A typed note has neither of the two, so what read the file before still reads it.
+
+**Where the question asked to select nodes** (``speaking_box.selecting``) the line has
+``selected``: which letter stood for which node, so that "a hides b" can be read later.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -46,6 +50,7 @@ class Answer:
     at: str
     chosen: str = ""  # the offered answer that was clicked ("": the answer was typed)
     comment: str = ""  # what was typed with it
+    selected: dict[str, str] = field(default_factory=dict)  # letter to node, where it was asked
 
 
 class AnswerLog:
@@ -54,12 +59,19 @@ class AnswerLog:
     def __init__(self, path: Path, script: Script, file: str = "") -> None:
         self.path, self.script, self.file = Path(path), script, file
 
-    def add(self, step: ScriptStep, answer: str, at: datetime | None = None) -> Answer:
-        """Keep ``answer`` to ``step``'s question; an empty answer is refused."""
+    def add(
+        self,
+        step: ScriptStep,
+        answer: str,
+        at: datetime | None = None,
+        selected: Mapping[str, str] | None = None,
+    ) -> Answer:
+        """Keep ``answer`` to ``step``'s question; an empty answer is refused. ``selected``:
+        the nodes that were selected for it, by their letters."""
         text = answer.strip()
         if not text:
             raise ValueError("an empty answer is not kept")
-        return self._write(step, text, at)
+        return self._write(step, text, at, selected=selected)
 
     def choose(
         self, step: ScriptStep, chosen: str, comment: str = "", at: datetime | None = None
@@ -76,7 +88,13 @@ class AnswerLog:
         return self._write(step, "", at) if self.last(step.name) else None
 
     def _write(
-        self, step: ScriptStep, text: str, at: datetime | None, chosen: str = "", comment: str = ""
+        self,
+        step: ScriptStep,
+        text: str,
+        at: datetime | None,
+        chosen: str = "",
+        comment: str = "",
+        selected: Mapping[str, str] | None = None,
     ) -> Answer:
         made = Answer(
             script=self.script.title,
@@ -88,10 +106,13 @@ class AnswerLog:
             at=(at or datetime.now()).isoformat(timespec="seconds"),
             chosen=chosen,
             comment=comment[:MAX_ANSWER] if chosen else "",
+            selected=dict(selected or {}),
         )
         line = asdict(made)
         if not chosen:  # a typed note: the line is as it always was
             del line["chosen"], line["comment"]
+        if not made.selected:
+            del line["selected"]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
@@ -105,7 +126,10 @@ class AnswerLog:
         for line in self.path.read_text(encoding="utf-8").splitlines():
             try:
                 data = json.loads(line)
-                out.append(Answer(**{k: str(data.get(k, "")) for k in Answer.__dataclass_fields__}))
+                texts = {k: str(data.get(k, "")) for k in Answer.__dataclass_fields__}
+                picked = data.get("selected")
+                texts["selected"] = dict(picked) if isinstance(picked, dict) else {}
+                out.append(Answer(**texts))
             except (ValueError, TypeError):
                 continue
         return out
@@ -118,6 +142,10 @@ class AnswerLog:
         """The offered answer that the last answer to ``step`` chose ("": it was typed, taken
         back, or there is none)."""
         return self._last(step).chosen
+
+    def last_selected(self, step: str) -> dict[str, str]:
+        """The nodes that the last answer to ``step`` had selected, by their letters."""
+        return dict(self._last(step).selected)
 
     def _last(self, step: str) -> Answer:
         for a in reversed(self.read()):

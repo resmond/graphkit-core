@@ -39,6 +39,10 @@ D49, D93).
                                          # that are still open (not fixed, nor a person's setting)
     # and answers that it offers to its question, each kept with one click:
     # options = [{ kind = "answer", says = "Yes" }, { kind = "answer", says = "No" }]
+    select = { of = ["node:a", "node:b", "node:c"], count = 2 }   # the question asks the person
+                                         # to select so many of these nodes: they are lit, each
+                                         # selected one has a letter, and the answer refers to
+                                         # them by it; Next goes on once so many are selected
     dim = 0.15                           # how much all else is dimmed, 0 to 0.6 (left out: 0.3)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,
@@ -109,6 +113,9 @@ from graphkit_core.speaking_box.referred import (
     Also,
     Around,
 )
+from graphkit_core.speaking_box.selecting import FULL, Select, SelectError
+from graphkit_core.speaking_box.selecting import asks as asks_select
+from graphkit_core.speaking_box.selecting import read as read_select
 from graphkit_core.speaking_box.settings import not_open
 
 OFF = " off"  # behind a target in ``press``: it should be up
@@ -175,6 +182,7 @@ class ScriptStep:
     dim: float | None = None
     options: tuple[str, ...] = ()
     answers: tuple[Entry, ...] = ()  # offered to its question: named among its ``options``
+    select: Select | None = None  # the nodes its question asks to select from, and how many
     wait: str = NEXT
     until: str = ""
     needs: str = ""
@@ -193,7 +201,7 @@ class ScriptStep:
 
     @property
     def around(self) -> Around:
-        return Around(self.scope, self.also, self.dim, self.options, self.answers)
+        return Around(self.scope, self.also, self.dim, self.options, self.answers, self.select)
 
     @property
     def place(self) -> tuple[str, str] | None:
@@ -349,6 +357,29 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
     return tuple(out)
 
 
+def _select(
+    data: Mapping[str, Any], where: str, said: dict[str, str], wait: str, offers: bool
+) -> Select | None:
+    """What the step's question asks the person to select (``speaking_box.selecting``). It needs
+    a question, goes on with Next, and does not stand beside offered answers. Unless the script
+    says what the step needs, it needs the selection to be full, and says what is asked."""
+    if "select" not in data:
+        return None
+    try:
+        select = read_select(data["select"])
+    except SelectError as exc:
+        raise ScriptError(f"{where}: {exc}") from None
+    if not said["question"]:
+        raise ScriptError(f"{where}: select goes with a question, and there is none")
+    if wait != NEXT:
+        raise ScriptError(f'{where}: select goes with wait = "next"')
+    if offers:
+        raise ScriptError(f"{where}: a step asks to select or offers answers, not both")
+    if not said["needs"]:
+        said["needs"], said["missing"] = FULL, asks_select(select)
+    return select
+
+
 def _options(
     data: Mapping[str, Any], where: str, question: str
 ) -> tuple[tuple[str, ...], tuple[Entry, ...]]:
@@ -460,6 +491,7 @@ def _step(data: Mapping[str, Any], n: int) -> tuple[ScriptStep, ScriptStep]:
     except CueError as exc:
         raise ScriptError(f"{where}: {exc}") from None
     options, offered = _options(data, where, said["question"])
+    select = _select(data, where, said, wait, bool(offered))
     whole = ScriptStep(
         name,
         _text(data, "title", where, MAX_TITLE, needed=True),
@@ -468,6 +500,7 @@ def _step(data: Mapping[str, Any], n: int) -> tuple[ScriptStep, ScriptStep]:
         also=_also(data.get("also", []), where, said["target"]),
         options=options,
         answers=offered,
+        select=select,
         dim=_dim(data, where),
         wait=wait,
         key=key,
