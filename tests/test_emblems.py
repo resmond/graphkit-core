@@ -1,5 +1,7 @@
 """Emblems: letters on the things a note is about (2026-12-31)."""
 
+import pytest
+
 from graphkit_core.emblems import Emblems, letter, number, sign, things
 from graphkit_core.mwidget import design as D
 from graphkit_core.notes.quick import amend, make_note, markdown
@@ -62,9 +64,11 @@ def test_a_note_keeps_which_letter_stood_for_which_thing():
     assert kept.nodes == ["Sketch"] and kept.letters == {"a": "node:Sketch", "b": "x"}
 
 
-def test_the_circle_has_a_pale_ground_and_dark_ink():
+def test_the_emblem_has_an_amber_letter_on_a_dark_ground():
     def light(colour: str) -> float:
         r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
         return (r * 299 + g * 587 + b * 114) / 1000
 
-    assert light(D.EMBLEM["ground"]) > 200 > 80 > light(D.EMBLEM["ink"])  # it reads anywhere
+    assert D.EMBLEM["ink"] == D.colour("dark", "agent") == D.EMBLEM["edge"]  # the guide's amber
+    assert light(D.EMBLEM["ink"]) - light(D.EMBLEM["ground"]) > 100  # it reads
+    assert D.EMBLEM_TEXT == pytest.approx(1.4875) and D.EMBLEM_CORNER in D.RADII

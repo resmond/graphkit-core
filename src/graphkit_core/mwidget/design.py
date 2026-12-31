@@ -203,11 +203,18 @@ class StripLook:
 # blue was picked of five (D105)
 STRIP = StripLook("azure", band=0.16, box=0.3, line=0.8, button=0.45)
 
-# an emblem (``graphkit_core.emblems``): a letter in a circle on a thing a note is about. A modest
-# pastel ground, the same in every scheme, so that it reads on a dark and on a light window
-EMBLEM = {"ground": "#d6ead9", "ink": "#1f2d25", "edge": "#8fb89e"}
-EMBLEM_TEXT = 1.75  # its letter, against the window's text (the owner, on trying it: 3/4 bigger)
-EMBLEM_EM = 1.5  # the circle, against the height of its letter
+# an emblem (``graphkit_core.emblems``): a letter in a rounded box on a thing a note or an answer
+# is about. It was a circle with a pale ground; after the live review of selecting nodes
+# (2026-12-31) it is the guide's own: an amber letter on a dark ground with an amber edge, the same
+# in every scheme, a rounded box, and 15% smaller than it was
+EMBLEM = {
+    "ground": COLOURS["dark"]["surface"],
+    "ink": COLOURS["dark"]["agent"],
+    "edge": COLOURS["dark"]["agent"],
+}
+EMBLEM_TEXT = 1.75 * 0.85  # its letter, against the window's text
+EMBLEM_EM = 1.5  # the box, against the height of its letter
+EMBLEM_CORNER = "medium"  # of RADII: how round its corners are
 
 
 def path_look(name: object) -> str:

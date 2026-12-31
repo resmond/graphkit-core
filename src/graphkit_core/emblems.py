@@ -3,8 +3,8 @@ the ideas journal, 2026-12-31: "Things on the screen get a letter in a circle").
 
 A quick note takes several things with it: the nodes selected in the graph and the parts of the
 window that were picked. They were outlined and listed by name. Now each has a letter, **a**, **b**,
-**c**, in the order it was attached, drawn on it inside a circle with a pale ground (a host draws
-it; the colours are ``mwidget.design.EMBLEM``), and the person writes "a hides b".
+**c**, in the order it was attached, drawn on it in a small rounded box, the guide's amber on a dark
+ground (a host draws it; its look is ``mwidget.design.EMBLEM``), and the person writes "a hides b".
 
 - **A letter stays as given** while the note is open: taking a thing away does not rename the
   others, and its letter is not handed out again. Attached once more, it has its letter back.
