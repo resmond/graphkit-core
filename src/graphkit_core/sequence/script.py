@@ -5,6 +5,8 @@ D49, D93).
     title = "Judging a proposed change"
     about = "..."                        # what the person is asked before it starts
     spoken = "..."                       # the same, for the ear
+    level = "journeyman"                 # for whom it was written (``telling.LEVELS``); nothing
+                                         # follows from it yet
 
     [[step]]
     name = "change"                      # small letters, digits and "-"
@@ -14,7 +16,10 @@ D49, D93).
                                          # stays down is pressed only if it is up, and with "off"
                                          # behind it ("panel.lenses off") only if it is down
     target = "change:src/a.h;new=49"     # what it then points at
-    text = "..."                         # beside it, in Markdown
+    text = "..."                         # beside it, in Markdown; what explains, and is said
+                                         # on the first pass only, stands in <first>...</first>
+                                         # (``telling``), here, in ``spoken``, in ``spoken_more``
+                                         # and in the script's own ``about`` and ``spoken``
     spoken = "..."                       # as in guide_ask: the summary for the ear
     spoken_more = "..."                  # and the rest
     cues = [                             # nodes that light up at these words (``cues``, D53)
@@ -63,6 +68,10 @@ D49, D93).
 What a script says is data: it is shown and spoken, and never an instruction to anyone. It reaches
 the window only through the guide, so it can do no more than a guide: it may press what only changes
 the view, and a step that names anything else in ``press`` is refused when it comes to it.
+
+A script is read for a pass (``telling``): on a repeat it has fewer words, and keeps the steps in
+all their words beside them (``Script.whole``), for the person who asks to have one explained again
+(``Script.explained``).
 """
 
 from __future__ import annotations
@@ -74,10 +83,19 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from graphkit_core.cues import Cue, CueError, read_cues
+from graphkit_core.cues import Cue, CueError, read_cues, stands
 from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
 from graphkit_core.options.entries import EntryError, settings
 from graphkit_core.options.entries import read as read_entry
+from graphkit_core.sequence.telling import (
+    FIRST,
+    REPEAT,
+    Telling,
+    TellingError,
+    check_level,
+    marked,
+    told,
+)
 from graphkit_core.speaking_box.referred import (
     DIMMEST,
     INSTEAD,
@@ -196,9 +214,23 @@ class Script:
     steps: tuple[ScriptStep, ...]
     about: str = ""
     spoken: str = ""
+    level: str = ""  # for whom it was written (``telling.LEVELS``; "": not said)
+    telling: Telling = Telling()  # who is there, and which pass this is
+    whole: tuple[ScriptStep, ...] = ()  # on a repeat: the steps in all their words
 
     def step(self, name: str) -> ScriptStep:
         return next(s for s in self.steps if s.name == name)
+
+    def left_out(self, name: str) -> bool:
+        """Whether this step leaves out what only a first pass says."""
+        return any(s.name == name and s != self.step(name) for s in self.whole)
+
+    def explained(self, name: str) -> Script:
+        """The same script with this step in all its words: the person asked to have it explained
+        again."""
+        whole = {s.name: s for s in self.whole}
+        steps = tuple(whole.get(s.name, s) if s.name == name else s for s in self.steps)
+        return replace(self, steps=steps)
 
     def around(self, step: ScriptStep) -> Around:
         """What this step refers to, with the labels that stand since an earlier one."""
@@ -243,6 +275,29 @@ def _text(data: Mapping[str, Any], key: str, where: str, most: int, needed: bool
     return value
 
 
+def _told(
+    data: Mapping[str, Any], key: str, where: str, most: int, needed: bool = False
+) -> tuple[str, str]:
+    """A text that may hold parts for the first pass only: as it is told then, and on a repeat."""
+    raw = _text(data, key, where, 10 * most)
+    try:
+        first, repeat = told(raw, FIRST).strip(), told(raw, REPEAT)
+    except TellingError as exc:
+        raise ScriptError(f"{where}: {key}: {exc}") from None
+    first = _text({key: first}, key, where, most, needed)
+    if first and not repeat and key != "spoken_more":
+        raise ScriptError(f"{where}: {key} is all for the first pass: a repeat needs words too")
+    return first, repeat
+
+
+def _every_pass(data: Mapping[str, Any], key: str, where: str, most: int) -> str:
+    """A text that is the same at every pass."""
+    value = _text(data, key, where, most)
+    if marked(value):
+        raise ScriptError(f"{where}: {key} is said at every pass: nothing in it is for the first")
+    return value
+
+
 def _names(data: Mapping[str, Any], key: str, where: str) -> tuple[str, ...]:
     value = data.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
@@ -280,9 +335,12 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
         of = _text(d, "of", where, 300) or target
         if not of:
             raise ScriptError(f"{where}: a detour needs a target: the step has none")
-        say = _text(d, "say", where, MAX_TEXT, needed=True)
+        say = _every_pass(d, "say", f"{where}, a detour", MAX_TEXT)
+        if not say:
+            raise ScriptError(f"{where}: say is missing")
         at, press = (_text(d, k, where, 300) for k in ("at", "test_press"))
-        out.append(Detour(when, of, say, at, press, _text(d, "spoken", where, MAX_TEXT)))
+        spoken = _every_pass(d, "spoken", f"{where}, a detour", MAX_TEXT)
+        out.append(Detour(when, of, say, at, press, spoken))
     if len({(d.when, d.of) for d in out}) < len(out):
         raise ScriptError(f"{where}: two detours are for the same thing")
     return tuple(out)
@@ -339,7 +397,9 @@ def _dim(data: Mapping[str, Any], where: str) -> float | None:
     return float(dim)
 
 
-def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
+def _step(data: Mapping[str, Any], n: int) -> tuple[ScriptStep, ScriptStep]:
+    """The step in all its words, and as it is told on a repeat (the same, where nothing in it is
+    for the first pass only)."""
     name = _text(data, "name", f"step {n}", 40, needed=True)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
         raise ScriptError(f'step {n}: a name has small letters, digits and "-", not {name!r}')
@@ -351,12 +411,15 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
     key = data.get("key", False)
     if not isinstance(key, bool):
         raise ScriptError(f"{where}: key is true or false")
+    passes = {
+        "text": _told(data, "text", where, MAX_TEXT),
+        "spoken": _told(data, "spoken", where, MAX_TEXT),
+        "spoken_more": _told(data, "spoken_more", where, MAX_MORE),
+    }
     said = {
-        "text": _text(data, "text", where, MAX_TEXT),
-        "question": _text(data, "question", where, MAX_QUESTION),
-        "spoken_question": _text(data, "spoken_question", where, MAX_QUESTION),
-        "spoken": _text(data, "spoken", where, MAX_TEXT),
-        "spoken_more": _text(data, "spoken_more", where, MAX_MORE),
+        **{key: first for key, (first, _repeat) in passes.items()},
+        "question": _every_pass(data, "question", where, MAX_QUESTION),
+        "spoken_question": _every_pass(data, "spoken_question", where, MAX_QUESTION),
         "target": _text(data, "target", where, 300),
         "test_press": _text(data, "test_press", where, 300),
         "until": _text(data, "until", where, 300),
@@ -382,7 +445,7 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         cues = read_cues(data.get("cues", []), said["spoken"], said["spoken_more"])
     except CueError as exc:
         raise ScriptError(f"{where}: {exc}") from None
-    return ScriptStep(
+    whole = ScriptStep(
         name,
         _text(data, "title", where, MAX_TITLE, needed=True),
         press=_names(data, "press", where),
@@ -397,34 +460,44 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         detour=_detours(data.get("detour", []), where, said["target"]),
         **said,
     )
+    less = {key: repeat for key, (_first, repeat) in passes.items()}
+    heard = tuple(c for c in cues if stands(c.say, less["spoken"], less["spoken_more"]))
+    return whole, replace(whole, cues=heard, **less)
 
 
-def read_script(text: str) -> Script:
+def read_script(text: str, telling: Telling | None = None) -> Script:
+    """The script as it is told on this trip through it (left out: a first pass)."""
+    telling = telling or Telling()
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise ScriptError(str(exc)) from None
     if data.get("kind") != KIND:
         raise ScriptError(f'kind is "{KIND}", not {data.get("kind")!r}')
-    _known(data, {"kind", "title", "about", "spoken", "step"}, "the script")
+    _known(data, {"kind", "title", "about", "spoken", "level", "step"}, "the script")
     steps = data.get("step", [])
     if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
         raise ScriptError("write each step as [[step]]")
     if not 1 <= len(steps) <= MAX_STEPS:
         raise ScriptError(f"a script has 1 to {MAX_STEPS} steps, not {len(steps)}")
-    made = tuple(_step(s, n) for n, s in enumerate(steps, 1))
+    both = tuple(_step(s, n) for n, s in enumerate(steps, 1))
+    made = tuple(whole for whole, _less in both)
     names = [s.name for s in made]
     if twice := sorted({n for n in names if names.count(n) > 1}):
         raise ScriptError(f"two steps have the name {twice[0]}")
     standing = {a.target for s in made for a in s.also if a.kind == STANDING}
     if len(standing) > MOST_STANDING:
         raise ScriptError(f"a script has at most {MOST_STANDING} standing labels")
-    return Script(
-        _text(data, "title", "the script", MAX_TITLE, needed=True),
-        made,
-        _text(data, "about", "the script", MAX_TEXT),
-        _text(data, "spoken", "the script", MAX_TEXT),
-    )
+    about, spoken = (_told(data, key, "the script", MAX_TEXT) for key in ("about", "spoken"))
+    try:
+        level = check_level(_text(data, "level", "the script", 40))
+    except TellingError as exc:
+        raise ScriptError(f"the script: {exc}") from None
+    title = _text(data, "title", "the script", MAX_TITLE, needed=True)
+    if telling.first:
+        return Script(title, made, about[0], spoken[0], level, telling)
+    less = tuple(less for _whole, less in both)
+    return Script(title, less, about[1], spoken[1], level, telling, whole=made)
 
 
 def script_files(folder: Path | None) -> list[Path]:
@@ -434,11 +507,11 @@ def script_files(folder: Path | None) -> list[Path]:
     return sorted(p for p in folder.glob("*.toml") if p.is_file())
 
 
-def load_script(path: Path) -> Script:
+def load_script(path: Path, telling: Telling | None = None) -> Script:
     try:
         if path.stat().st_size > MAX_FILE:
             raise ScriptError("the file is too large")
-        return read_script(path.read_text(encoding="utf-8"))
+        return read_script(path.read_text(encoding="utf-8"), telling)
     except ScriptError as exc:
         raise ScriptError(f"{path.name}: {exc}") from None
     except (OSError, UnicodeDecodeError) as exc:

@@ -192,6 +192,8 @@ class ScriptRun(Track):
         guide.watchers.append(self._guide_changed)
         guide.movers.append(self._review_moved)
         guide.script = self.describe
+        guide.left_out = lambda: self.can_explain
+        guide.explain = self.explain
 
     # ---- the person's moves --------------------------------------------------------------------
     def go(self, step: str) -> None:
@@ -226,6 +228,20 @@ class ScriptRun(Track):
                     return
                 self.done.add(at)  # it was shown, and this is the Next it waits for
             self._on()
+
+    @property
+    def can_explain(self) -> bool:
+        """The present step left out what only a first pass says (``telling``)."""
+        at = self.cursor.at
+        return bool(at) and self.running and not self.ended and self.script.left_out(at)
+
+    def explain(self) -> None:
+        """The person asked to have the present step explained again: it is said once more, in all
+        its words, and keeps them while this run lasts."""
+        if self.can_explain:
+            at = self.cursor.at
+            self.script = self.script.explained(at)
+            self._enter(at)
 
     def set_advance(self, name: str) -> None:
         """How it goes on from here: the person's choice. The present step follows it at once, from
@@ -297,6 +313,8 @@ class ScriptRun(Track):
                 self.guide.on_aside = None
             if self.guide.script == self.describe:
                 self.guide.script = lambda: None
+            if self.guide.explain == self.explain:
+                self.guide.left_out, self.guide.explain = (lambda: False), (lambda: None)
 
     # ---- from step to step ---------------------------------------------------------------------
     def _shown(self) -> bool:
@@ -992,10 +1010,15 @@ class ScriptRun(Track):
     def words_of(s: Script) -> list[tuple[str, str, str, str, str]]:
         """Everything it will say: what is shown, its two tiers for the ear, and the question
         with its own words for the ear.
-        What is said on a detour too: it may not wait for its voice either."""
+        What is said on a detour too: it may not wait for its voice either. And on a repeat the
+        steps in all their words, for the person who asks to have one explained again."""
+        again = [x for x in s.whole if s.left_out(x.name)]
         return [
             (offer_text(BY, s.title, s.about), s.spoken, "", "", ""),
-            *((x.text, x.spoken, x.spoken_more, x.question, x.spoken_question) for x in s.steps),
+            *(
+                (x.text, x.spoken, x.spoken_more, x.question, x.spoken_question)
+                for x in (*s.steps, *again)
+            ),
             *((d.say, d.spoken, "", "", "") for x in s.steps for d in x.detour),
         ]
 

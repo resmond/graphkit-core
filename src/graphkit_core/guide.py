@@ -216,6 +216,10 @@ class Guide:
         self.movers: list[Callable[[], None]] = []  # called when the review has moved
         # the guide script that is open and where it is (None: none is): whoever runs it says
         self.script: Callable[[], Mapping[str, Any] | None] = lambda: None
+        # of the script that leads: whether its present step left out what only a first pass says
+        # (``sequence.telling``), and saying that step again in all its words
+        self.left_out: Callable[[], bool] = lambda: False
+        self.explain: Callable[[], None] = lambda: None
 
     # ---- the person ------------------------------------------------------------------------
     def person_acted(self) -> None:

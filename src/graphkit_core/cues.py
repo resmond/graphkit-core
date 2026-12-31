@@ -67,9 +67,14 @@ def read_cues(data: Any, spoken: str = "", spoken_more: str = "") -> tuple[Cue, 
         raise CueError(f"cues: {len(data)}, at most {MAX_CUES}")
     made = tuple(_read(entry) for entry in data)
     for cue in made:
-        if not any(_places(cue.say, text) for text in (spoken, spoken_more)):
+        if not stands(cue.say, spoken, spoken_more):
             raise CueError(f"cues: {cue.say!r} does not stand in spoken or spoken_more")
     return made
+
+
+def stands(say: str, *texts: str) -> bool:
+    """Whether the phrase stands in one of these texts, as whole words."""
+    return any(_places(say, text) for text in texts)
 
 
 def _read(entry: Any) -> Cue:
