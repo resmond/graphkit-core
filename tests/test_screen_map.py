@@ -77,8 +77,8 @@ def test_near_a_corner_the_box_stands_toward_the_middle(room, right, low):
     assert (there.at.x + BOX[0] <= target.x + 45) == right
     assert (there.at.y + BOX[1] <= target.y) == low
     gaps = avatar.gaps(there.at, target)
-    assert gaps[0] == 144 and (gaps[1] == 96 or not holds(room, target))
-    assert there.start in avatar.corners(there.at)
+    assert gaps[0] == 144 and (gaps[1] == 72 or not holds(room, target))
+    assert there.start in avatar.starts(there.at)
 
 
 def test_what_is_in_scope_is_never_covered_and_the_line_gets_longer():

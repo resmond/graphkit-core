@@ -3,9 +3,13 @@
 It asks the map of the window (``screen_map``) and measures nothing itself:
 
 - **At one of the four corners around what it speaks of,** so far to the side and so far above or
-  below it: two distances (``ACROSS``, ``DOWN``, D107), and not one along the slanted line. A line
-  runs from its nearest corner to the target. Straight beside or above it stands only where no
-  corner has room.
+  below it: two distances (``ACROSS``, ``DOWN``, D107), and not one along the slanted line. Straight
+  beside or above it stands only where no corner has room.
+- **Its line is the cleanest one there is** (``line``, D108). It leaves the box at a corner or at
+  the middle of a side (``START``): the middle where the target lies straight out from that side, a
+  corner where it lies aslant. A label is low, so its line leaves at the middle of an end. It meets
+  the target at the middle of an edge, a side sooner than the top or bottom, runs along neither the
+  edge it leaves nor the one it meets, and goes around a box that lies in its way if it can.
 - **At the corner that faces away from the window's edges:** for a button at the bottom right the
   box stands up and to the left of it. Near the middle no side is asked for: the free room decides.
 - **It covers nothing in scope.** Where it is crowded the line gets longer.
@@ -26,7 +30,8 @@ it adds to the main target, it stands instead of one, or it has nothing to do wi
 
 **Where a line ends** is a bracket, unless the person picks another end (``END``, D107). ``FITS``
 follows from what is there (``end_for``): an arrow at one thing, a ball on the edge of a frame, a
-bracket at a row.
+bracket at a row. A bracket lies along the whole edge that the line meets (``bracket``, D108); of a
+row, or of something very wide, only along a part of it, where the line comes to it.
 
 **The small form** has a size and shows a face, bars that move with the voice, or both (``SIZE``,
 ``SHOWS``).
@@ -103,6 +108,30 @@ END = Spread(
     BRACKET,
 )
 LOW, FLAT = 90, 5  # px: a row is no higher, and so many times as wide
+LONG = 480  # px: of an edge that is longer, a bracket above or below has only a part
+# where the line leaves the box (D108): at one of eight places, or only at some of them
+BEST, CORNERS, MIDDLES = "best", "corners", "middles"
+START = Spread(
+    "start",
+    "Where the line leaves the box",
+    (
+        (BEST, "Where it is cleanest"),
+        (CORNERS, "At a corner only"),
+        (MIDDLES, "At the middle of a side only"),
+    ),
+    BEST,
+)
+WHOLE, HALF = "whole", "half"
+SPAN = Spread(
+    "bracket",
+    "A bracket above or below",
+    ((WHOLE, "The whole width"), (HALF, "Half the width")),
+    WHOLE,
+)
+UPRIGHT = 1.15  # times as long: what a line to the top or bottom edge counts, against one to a side
+SLANTS = 1.0  # times what a line runs along the side it leaves or meets, beyond what it goes away
+SHORT = 64  # px: something lower or narrower has its lines at the middles of its sides only
+OVER = 2.5  # times as long: what a line counts that runs over a box, a button or words
 
 
 def _inches(name: str, title: str, first: str, some: Sequence[float]) -> Spread:
@@ -110,8 +139,8 @@ def _inches(name: str, title: str, first: str, some: Sequence[float]) -> Spread:
 
 
 ACROSS = _inches("across", "How far to the side", "1.5", (0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3))
-DOWN = _inches("down", "How far above or below", "1", (0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5))
-OFF = (1.5, 1.0)  # inches: what the two begin with
+DOWN = _inches("down", "How far above or below", "0.75", (0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5))
+OFF = (1.5, 0.75)  # inches: what the two begin with
 LABEL_OFF = 0.3  # of both distances: a label keeps so far from its target
 SIZE = Spread(
     "small-size",
@@ -194,19 +223,127 @@ def corners(r: Rect) -> tuple[Point, ...]:
     return (r.x, r.y), (right, r.y), (r.x, bottom), (right, bottom)
 
 
-def tips(target: Rect) -> tuple[Point, ...]:
-    """Where an arrow may meet it: the middle of its left and right edge, and along the other two
-    near each end."""
+def middles(r: Rect) -> tuple[Point, ...]:
+    """The middle of each side: above, below, left and right."""
+    x, y = r.x + r.width // 2, r.y + r.height // 2
+    return (x, r.y), (x, r.y + r.height), (r.x, y), (r.x + r.width, y)
+
+
+def starts(box: Rect, how: str = BEST) -> tuple[Point, ...]:
+    """Where a line may leave the box. A label, or the box in its small form, is so low that its
+    corners stand back for the middles of its ends, unless only corners are asked for."""
+    if how == CORNERS:
+        return corners(box)
+    if how == MIDDLES or min(box.width, box.height) < SHORT:
+        return middles(box)
+    return (*corners(box), *middles(box))
+
+
+def _long(target: Rect) -> bool:
+    """A row, or something very wide: a bracket above or below it has only a part of its edge."""
+    return target.width > LONG or (target.height <= LOW and target.width >= FLAT * target.height)
+
+
+def tips(target: Rect, toward: Point | None = None) -> tuple[Point, ...]:
+    """Where a line may meet it: the middle of each edge, the left and right one first. A row is met
+    above or below where the line from ``toward`` comes to it, a little in from its ends."""
     right, bottom = target.x + target.width, target.y + target.height
-    inset, middle = min(target.width // 2, INSET), target.y + target.height // 2
-    above = [(x, y) for y in (target.y, bottom) for x in (target.x + inset, right - inset)]
-    return (target.x, middle), (right, middle), *above
+    x, y = target.x + target.width // 2, target.y + target.height // 2
+    if toward is not None and _long(target):
+        inset = min(target.width // 2, INSET)
+        x = min(max(toward[0], target.x + inset), right - inset)
+    return (target.x, y), (right, y), (x, target.y), (x, bottom)
 
 
-def line(box: Rect, target: Rect) -> tuple[Point, Point]:
-    """From the box's nearest corner to the target."""
-    pairs = ((c, t) for c in corners(box) for t in tips(target))
-    return min(pairs, key=lambda p: (math.dist(*p), p))
+def _aslant(p: Point, q: Point, r: Rect) -> float:
+    """What the line from ``p``, on the edge of ``r``, to ``q`` costs there, in px: how much farther
+    it runs along that edge than away from it; from a corner, how far it runs back along ``r``; and
+    its whole length if it runs into ``r``."""
+    x, y = q[0] - p[0], q[1] - p[1]
+    away = []
+    if p[0] in (r.x, r.x + r.width):
+        away.append((x if p[0] != r.x else -x, abs(y)))
+    if p[1] in (r.y, r.y + r.height):
+        away.append((y if p[1] != r.y else -y, abs(x)))
+    if not away or all(out < 0 for out, _ in away):
+        return math.hypot(x, y)
+    if len(away) == 2:
+        return float(sum(max(-out, 0) for out, _ in away))
+    out, along = away[0]
+    return max(along - out, 0.0)
+
+
+def things(screen: ScreenMap) -> tuple[Rect, ...]:
+    """What a line should not run over: the boxes of the graph, the buttons and the words."""
+    return tuple(p.at for p in screen.parts if p.kind in (NODE, BUTTON, WORDS))
+
+
+def _runs_over(a: Point, b: Point, r: Rect) -> bool:
+    """Whether the line from ``a`` to ``b`` runs over the inside of ``r``."""
+    t0, t1 = 0.0, 1.0
+    for d, lo, hi in (
+        (b[0] - a[0], r.x + 1 - a[0], r.x + r.width - 1 - a[0]),
+        (b[1] - a[1], r.y + 1 - a[1], r.y + r.height - 1 - a[1]),
+    ):
+        if d == 0:
+            if lo > 0 or hi < 0:
+                return False
+            continue
+        t0, t1 = max(t0, min(lo / d, hi / d)), min(t1, max(lo / d, hi / d))
+        if t0 > t1:
+            return False
+    return True
+
+
+def line(
+    box: Rect, target: Rect, how: str = BEST, over: Sequence[Rect] = ()
+) -> tuple[Point, Point]:
+    """The cleanest line from the box to the target, and so one that is drawn the same wherever it
+    is asked for: a short one, which leaves the box and meets the target going away from them and
+    not along them, meets a side sooner than the top or bottom, and runs over none of ``over``
+    (``things``) if another way is not much longer. ``how``: where it may leave the box
+    (``START``)."""
+    upright = (target.y, target.y + target.height)
+    sides = (target.x, target.x + target.width)
+
+    def cost(pair: tuple[Point, Point]) -> float:
+        a, b = pair
+        long = math.dist(a, b)
+        if b[1] in upright and b[0] not in sides:
+            long *= UPRIGHT
+        return long + SLANTS * (_aslant(a, b, box) + _aslant(b, a, target))
+
+    pairs = sorted((cost((a, t)), (a, t)) for a in starts(box, how) for t in tips(target, a))
+    if not over:
+        return pairs[0][1]
+    left, top = min(box.x, target.x), min(box.y, target.y)
+    right = max(box.x + box.width, target.x + target.width)
+    bottom = max(box.y + box.height, target.y + target.height)
+    between = Rect(left, top, right - left, bottom - top)
+    near = [r for r in over if shared(r, between) and not shared(r, target) and not shared(r, box)]
+    best, least = pairs[0][1], math.inf
+    for much, pair in pairs:
+        if much >= least:
+            break
+        if any(_runs_over(*pair, r) for r in near):
+            much *= OVER
+        if much < least:
+            best, least = pair, much
+    return best
+
+
+def bracket(tip: Point, target: Rect, span: str = WHOLE) -> tuple[Point, Point]:
+    """The bracket along the edge of the target that the line meets at ``tip``: the whole of its
+    left or right edge; above or below the whole width, or half of it around the middle (``SPAN``);
+    of a row or something very wide a part of it, around the line."""
+    right, bottom = target.x + target.width, target.y + target.height
+    if tip[0] in (target.x, right):
+        return (tip[0], target.y), (tip[0], bottom)
+    if _long(target):
+        return (max(tip[0] - INSET, target.x), tip[1]), (min(tip[0] + INSET, right), tip[1])
+    half = target.width // (2 if span == WHOLE else 4)
+    middle = target.x + target.width // 2
+    return (middle - half, tip[1]), (middle + half, tip[1])
 
 
 def edges_near(room: Rect, target: Rect) -> tuple[float, float]:
@@ -333,12 +470,13 @@ def stand(
     last: Rect | None = None,
     reads: bool = False,
     off: tuple[float, float] = OFF,
+    how: str = BEST,
 ) -> Stand:
     """Where the box of ``size`` stands for the map's focus. ``last``: where it is now; ``reads``:
     the person is reading in it; ``off``: how far from the target, to the side and up or down, in
-    inches."""
+    inches; ``how``: where its line may leave it (``START``)."""
     stays = STEADY if reads else STAYS
-    room, focus = screen.room, screen.focus
+    room, focus, over = screen.room, screen.focus, things(screen)
     size = min(size[0], room.width), min(size[1], room.height)
     pointed = focus if focus is not None and not screen.large else None
     zones = screen.quiet(size, last)
@@ -373,10 +511,12 @@ def stand(
         at = Rect(x, y, *size)
         cost += _covering(at, screen)
         if cost < least and pointed is not None:
-            cost += _crossing(*line(at, pointed), screen, pointed)
+            cost += _crossing(*line(at, pointed, how, over), screen, pointed)
         if cost < least:
             best, least = at, cost
-    return Stand(best, *line(best, pointed)) if pointed is not None else Stand(best)
+    if pointed is None:
+        return Stand(best)
+    return Stand(best, *line(best, pointed, how, over))
 
 
 def snuggle(
@@ -387,13 +527,19 @@ def snuggle(
     gaps: Sequence[int] = (),
     taken: Sequence[Rect] = (),
     off: tuple[float, float] = OFF,
+    how: str = BEST,
 ) -> list[Rect]:
     """Where each label stands, close against the box: ``labels`` are their sizes and targets. On
-    the side where its line is short, off the other labels and off the corner where the main line
+    the side where its line is short, off the other labels and off the place where the main line
     begins (``start``). ``gaps``: how far each stands off (else ``GAP``); ``taken``: what else is
     at the box; ``off``: how far the box stands from what it points at. A label keeps a share of
-    that from its own target."""
+    that from its own target. ``how``: where a line may leave its label (``START``). No line
+    crosses another or runs over a label, where that can be helped. The labels have their places
+    before anything else that is at the box (D108): see ``fold``."""
     near = off[0] * LABEL_OFF, off[1] * LABEL_OFF
+    over = things(screen)
+    main = line(box, screen.focus, how, over) if start and screen.focus is not None else None
+    ways = [main] if main is not None else []  # the lines there are: none crosses another
     out: list[Rect] = []
     for n, ((w, h), target) in enumerate(labels):
         gap = gaps[n] if gaps else GAP
@@ -411,7 +557,7 @@ def snuggle(
             ]
 
         def cost(at: Rect, target: Rect = target) -> float:
-            a, b = line(at, target)
+            a, b = line(at, target, how, over)
             total = math.dist(a, b) / screen.inch + _covering(at, screen)
             total += _crossing(a, b, screen, target)
             if any(shared(at, r) for r in (box, *taken, *out)) or not holds(screen.room, at):
@@ -422,18 +568,40 @@ def snuggle(
                 total += TOO_CLOSE
             if start and shared(Rect(start[0] - GAP, start[1] - GAP, 2 * GAP, 2 * GAP), at):
                 total += AT_ALL
-            if _passes(a, b, box):
+            if any(_passes(a, b, r) for r in (box, *taken, *out)):
+                total += AT_ALL
+            if any(_passes(*way, at) or _cross(a, b, *way) for way in ways):
                 total += AT_ALL
             return total
 
         out.append(min(spots, key=lambda at: (cost(at), at.x, at.y)))
+        ways.append(line(out[-1], target, how, over))
     return out
 
 
-def fold(box: Rect, size: tuple[int, int], screen: ScreenMap, start: Point | None) -> Rect:
+def _cross(a: Point, b: Point, c: Point, d: Point) -> bool:
+    """Whether the line from ``a`` to ``b`` crosses the one from ``c`` to ``d``."""
+
+    def side(p: Point, q: Point, r: Point) -> int:
+        turn = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+        return (turn > 0) - (turn < 0)
+
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
+
+def fold(
+    box: Rect,
+    size: tuple[int, int],
+    screen: ScreenMap,
+    start: Point | None,
+    taken: Sequence[Rect] = (),
+    how: str = BEST,
+    lines: Sequence[tuple[Point, Point]] = (),
+) -> Rect:
     """Where a bubble of this size folds out of the box: at the side where it covers the least, in
-    line with one of the box's edges, and off the line to the target. Where none of these is free it
-    slides along the box."""
+    line with one of the box's edges, off the line to the target, and off the labels and their
+    ``lines``: the labels are ``taken`` and have their places first (D108). Where none of these is
+    free it slides along the box, or stands beyond a label."""
     (w, h), right, bottom = size, box.x + box.width, box.y + box.height
     spots = [Rect(x, y, w, h) for y in (box.y, bottom - h) for x in (right + GAP, box.x - GAP - w)]
     spots += [Rect(x, y, w, h) for x in (box.x, right - w) for y in (bottom + GAP, box.y - GAP - h)]
@@ -443,12 +611,20 @@ def fold(box: Rect, size: tuple[int, int], screen: ScreenMap, start: Point | Non
         y = box.y - h + round((box.height + h) * i / SLIDES)
         spots += [Rect(right + GAP, y, w, h), Rect(box.x - GAP - w, y, w, h)]
         spots += [Rect(x, bottom + GAP, w, h), Rect(x, box.y - GAP - h, w, h)]
-    ends = line(box, screen.focus) if start and screen.focus is not None else None
+    for r in taken:  # or beyond a label, in line with one of its ends
+        for x in (r.x, r.x + r.width - w):
+            spots += [Rect(x, r.y - GAP - h, w, h), Rect(x, r.y + r.height + GAP, w, h)]
+        spots += [Rect(r.x + r.width + GAP, r.y, w, h), Rect(r.x - GAP - w, r.y, w, h)]
+    ends = None
+    if start and screen.focus is not None:
+        ends = line(box, screen.focus, how, things(screen))
 
     def cost(at: Rect) -> float:
         out = 0.0 if holds(screen.room, at) else 1000.0
+        out += 1000.0 if any(shared(at, r) for r in (box, *taken)) else 0.0
         out += 0.0 if at in level else TOO_CLOSE
-        return out + _covering(at, screen) + (AT_ALL if ends and _passes(*ends, at) else 0.0)
+        out += AT_ALL * sum(_passes(*some, at) for some in (*lines, *([ends] if ends else [])))
+        return out + _covering(at, screen)
 
     return min(spots, key=cost)  # of equal ones the first: at its right
 
@@ -463,10 +639,17 @@ def _passes(a: Point, b: Point, r: Rect) -> bool:
 
 
 def kept_at(box: Rect, size: tuple[int, int], start: Point | None) -> Rect:
-    """The box with another size, whose line goes on from the same corner (None: its top left)."""
+    """The box with another size, whose line goes on from the same place: a corner, or the middle
+    of a side (None: its top left)."""
+
+    def kept(at: int, long: int, new: int, begins: int | None) -> int:
+        if begins is None or begins == at:
+            return at
+        return at + long - new if begins == at + long else at + (long - new) // 2
+
     w, h = size
-    x = box.x + box.width - w if start and start[0] != box.x else box.x
-    y = box.y + box.height - h if start and start[1] != box.y else box.y
+    x = kept(box.x, box.width, w, start[0] if start else None)
+    y = kept(box.y, box.height, h, start[1] if start else None)
     return Rect(x, y, w, h)
 
 
@@ -511,6 +694,11 @@ __all__ = [
     "DOWN",
     "SIZE",
     "SHOWS",
+    "START",
+    "SPAN",
+    "bracket",
+    "starts",
+    "things",
     "gaps",
     "end_for",
     "DIM",

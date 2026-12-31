@@ -155,7 +155,7 @@ def said(choices, name="pace"):
 
 def test_the_pick_becomes_the_middle_and_then_the_others_come_nearer():
     choices = Choices((W.PACE, W.WAY))
-    assert said(choices) == ["0.5", "0.75", "1"]
+    assert said(choices) == ["0.2", "0.3", "0.45"]
     choices.pick("pace", "1.5")
     choices.next_round("pace")
     assert said(choices) == ["1", "1.5", "2"]
@@ -175,9 +175,9 @@ def test_two_picks_are_shown_one_after_the_other_and_nothing_is_picked_by_that()
     choices.watch(told.append)
     assert choices.before("pace") is None
     choices.pick("pace", "1")
-    assert choices.before("pace") == "0.75"
-    choices.show("pace", "0.75")
-    assert choices.now("pace") == "0.75" and choices.all() == {"pace": "1"}
+    assert choices.before("pace") == "0.3"
+    choices.show("pace", "0.3")
+    assert choices.now("pace") == "0.3" and choices.all() == {"pace": "1"}
     choices.show("pace", None)
     assert choices.now("pace") == "1" and told == ["pace"] * 3
 
@@ -218,10 +218,11 @@ def test_to_the_side_and_up_or_down_it_stands_as_far_as_one_wants(off, target):
 
 def test_where_a_corner_is_taken_the_next_one_is_and_else_it_stands_straight_beside():
     target = Rect(300, 200, 90, 40)
-    first = stand(picture(ROOM, [], Part(target, BUTTON)), (400, 200)).at
+    off = (1.5, 1.0)
+    first = stand(picture(ROOM, [], Part(target, BUTTON)), (400, 200), off=off).at
     assert first.x > target.x and first.y > target.y  # toward the middle
     note = Part(Rect(first.x, first.y, 2000, 1000), WORDS)
-    other = stand(picture(ROOM, [note], Part(target, BUTTON)), (400, 200)).at
+    other = stand(picture(ROOM, [note], Part(target, BUTTON)), (400, 200), off=off).at
     assert not shared(other, note.at)
     low = Rect(0, 0, 2560, 260)  # no room above it, and none below
     beside = stand(picture(low, [], Part(Rect(300, 100, 90, 40), BUTTON)), (400, 200)).at
@@ -231,7 +232,7 @@ def test_where_a_corner_is_taken_the_next_one_is_and_else_it_stands_straight_bes
 def test_the_small_form_begins_as_it_was_with_one_to_each_side():
     assert [k for k, _ in Choices((SIZE,)).offered(SIZE.name)] == ["0.8", "1", "1.3"]
     assert [k for k, _ in Choices((ACROSS,)).offered("across")] == ["1", "1.5", "2"]
-    assert [k for k, _ in Choices((DOWN,)).offered("down")] == ["0.5", "1", "1.5"]
+    assert [k for k, _ in Choices((DOWN,)).offered("down")] == ["0.25", "0.75", "1.25"]
 
 
 def test_a_label_has_a_check_box_only_where_it_is_needed():
