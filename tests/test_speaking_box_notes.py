@@ -21,6 +21,12 @@ def test_it_folds_back_only_when_it_is_left_empty(text, in_use, folds):
     assert N.folds(text, in_use) == folds
 
 
+def test_what_holds_it_is_twice_as_wide_while_an_answer_is_typed_and_a_kept_one_says_saved():
+    assert N.width(360, False) == 360 and N.width(360, True) == 720
+    assert N.says("") == N.says("  ") == "Leave a comment"
+    assert N.says("It is clear.") == "Saved"
+
+
 def test_an_option_says_what_it_does():
     assert S.PACE.says("0.45") == "as it began" and S.PACE.first == "0.45"
     assert [S.paced(k, "0.45") for k in ("0.1", "0.3", "0.6", "0.85", "1", "4")] == [
