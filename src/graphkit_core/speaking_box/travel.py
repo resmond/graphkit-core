@@ -7,8 +7,16 @@ what the eye loses. Here it runs at one steady speed between a short start and a
 (``steady``), and that speed has a limit in inches a second (``Pace.fastest``), so it is the same on
 every screen.
 
-**The way** says what is seen meanwhile (``course``): the box glides; it is small on its way; its
-line goes ahead to the target and the box follows; or it fades out here and in there.
+**The way** says what is seen meanwhile (``course``): the box glides; it is small on its way; or
+it fades out here and in there.
+
+**Its lines are calm on the way** (after the live reviews, 2026-12-31). A line that is drawn anew
+from wherever the box is leaves it at another place, and ends in another way, several times on one
+trip. So the lines of the step before go at once when the box sets out, only the target is lit
+while it moves, and its line comes out to the target once it stands (``COMES_OUT``), as it will
+stay. That holds in every way but ``small``, where the box opens on arrival and its line is there
+with it. ``ahead`` ("line first") is kept as a name and goes as ``glide`` does: what made it differ
+is what made the line restless.
 """
 
 from __future__ import annotations
@@ -16,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 RAMP = 0.2  # of the time: to start, and again to stop
-REACHES = 0.35  # of the time: the line goes ahead
+COMES_OUT = 0.25  # of the time, at its end: the box stands, and its line comes out to the target
 FADES = 1.2  # times a short way: out and in, however far it is
 SLOWEST = 2.5  # times the time of a short way, across the whole window
 LEISURE = 3.2  # times a pointer's glide over a short way: what the paces are measured against
@@ -75,10 +83,12 @@ def steady(share: float) -> float:
 
 
 def course(way: str, share: float) -> Course:
-    if way == AHEAD:
-        if share < REACHES:
-            return Course(0.0, steady(share / REACHES))
-        return Course(steady((share - REACHES) / (1 - REACHES)), 1.0)
+    if way == SMALL:
+        return Course(steady(share))
+    goes = 1 - COMES_OUT
+    if share >= goes:  # it stands: its line comes out
+        return Course(1.0, steady((share - goes) / COMES_OUT))
+    share /= goes
     if way == FADE:
         return Course(0.0, seen=1 - 2 * share) if share < 0.5 else Course(1.0, seen=2 * share - 1)
     return Course(steady(share))
@@ -94,10 +104,10 @@ def seconds(far: float, across: float, short: float, inch: float, pace: Pace, wa
     """``far``: the way in px; ``across``: from corner to corner of the window; ``short``: what a
     short way took before, in seconds; ``inch``: in px."""
     if way == FADE:
-        return FADES * short * pace.longer
+        return FADES * short * pace.longer / (1 - COMES_OUT)
     long = glide_seconds(far, across, short) * pace.longer
     long = max(long, far / (pace.fastest * inch * (1 - RAMP)))
-    return long / (1 - REACHES) if way == AHEAD else long
+    return long if way == SMALL else long / (1 - COMES_OUT)
 
 
 __all__ = [
