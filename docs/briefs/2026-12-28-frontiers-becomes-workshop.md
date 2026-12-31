@@ -2,7 +2,8 @@
 id: brief-2026-12-28-frontiers-becomes-workshop
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: graphkit-core@e4150f0
 read_first:
   - CLAUDE.md
   - ~/projects/cadcam-kg/build/docs/glossary.md
@@ -77,3 +78,42 @@ If it is never saved, say so in the closing note and do nothing.
 ## Not in this brief
 - The hosts' own renames (the two followers).
 - Any use of the word Frontier in its new meaning. Nothing in the code needs it yet.
+
+## Closing note, 2026-12-31
+Done as written, in `projection/app_sections.py`, `projection/sections.py` and `tests/test_app_sections.py`. The class is
+`WorkshopPiece`; no other name for "a piece of unfinished work" was in use. Decision: qt-graphkit `docs/decisions.md`, D118.
+qt-graphkit's 670 tests and qt-graphkit-app's 413 pass unchanged against it.
+
+**What was found first**
+- **The acts are produced here and answered in the app** (`explorer_foot.py`). The app's tests send `open-frontier` and
+  `choose-frontier`, and one guide script names a row: `examples/speaking-box/scripts/ends-and-depth.toml`, step `row-bracket`,
+  `explorer:frontiers|head`. A rehearsal runs that script.
+- **So the old act names and row keys are still emitted, for a host that has not followed.** A host that passes its pieces as
+  `frontiers` (by name, or as the seventh argument as the app does) gets `open-frontier`, `choose-frontier` and the keys
+  `frontiers|head`, `frontiers|<key>`. A host that passes `workshop=` gets the new ones. The switch is the host's own change
+  of that one argument, so the acts it answers and the acts it is sent change in the same commit.
+- **The unfolded sections are saved** by the app (`explorer_sections` in its state file). `sections.kept_sections(saved)` reads
+  what was saved: only sections, and `"frontiers"` as `"workshop"`. The app does not call it yet; until it does, a section saved
+  as `"frontiers"` starts folded once.
+- **qt-graphkit uses none of the old names in code** (its glossary, one docstring and D82 say the word). The FreeCAD and
+  LinuxCNC hosts and the VS Code extension do not say it at all.
+
+**What stays for good:** `kept_sections` and `SAVED_AS`, and `frontier` as the edge of a search in a graph walk.
+
+**What qt-graphkit's brief must do**
+- `docs/glossary.md`: the entry Frontiers becomes Workshop; its "avoid" list gains Frontiers.
+- `src/qt_graphkit/widgets/explorer_foot.py`: the docstring's list of sections.
+- Its point 4, the decision entry, is D118 already: point 2 of D118 says how D82's points 5 and 6 are read.
+
+**What qt-graphkit-app's brief must do**
+- `src/qt_graphkit_app/frontiers.py` becomes `workshop.py`: `Frontier` to `WorkshopPiece`, `frontiers`, `open_frontier` and
+  `choose_frontier` to `workshop`, `open_workshop` and `choose_workshop`.
+- `explorer_foot.py`: pass `workshop=lambda: workshop(window)` by name; answer `open-workshop` and `choose-workshop`; read the
+  saved sections through `kept_sections`.
+- `main.py` (`FRONTIER_KEYS`, `open_frontier`), `settings/dialog.py`, `arrangements.py`, `README.md` (three paths).
+- `examples/speaking-box/scripts/ends-and-depth.toml`: `explorer:workshop|head`, in the same commit as `workshop=`.
+- Tests: `test_arrangements_app.py`, `test_journeys.py`, `test_live_review.py` (it has a `WORKSHOP` of its own, the example
+  graph: no clash, but mind it).
+- Its last step here: take out `FRONTIERS`, `Frontier`, `frontier_rows`, `_OLD_KEYS`, `_OLD_NOUN`, `workshop_rows`' `old_names`,
+  `Sections`' `frontiers` and `_old_names` (`workshop` becomes the seventh argument), and the two tests under "the names of
+  before 2026-12-28" that show them. Keep the third, on what was saved.
