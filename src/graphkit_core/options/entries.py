@@ -1,16 +1,20 @@
-"""The kinds of entry that the options can hold (no Qt; unit 8, settled 2026-12-30). **Only the
-data shape is defined here.** Settings are the only kind that is built.
+"""The kinds of entry that the options can hold (no Qt; unit 8, settled 2026-12-30). Settings and
+offered answers are built; of "more" and a jump **only the data shape is defined here.**
 
 ============  =====================================================================================
 ``setting``   a spread of the host's, by its name: the person picks one of its options
-``answer``    an offered answer to the step's question, with room for a comment
+``answer``    an offered answer to the step's question: one click keeps what it says; with
+              ``comment`` it has room for a comment, typed in the answer box
 ``more``      "more about this": first the rest of the step's explanation, later a side branch
 ``jump``      a jump to a document, a view or another script
 ============  =====================================================================================
 
 A step of a guide script names its entries in ``options``. A name alone is a setting
-(``options = ["pace"]``); a table says its kind (``{ kind = "more", says = "Why two?" }``).
+(``options = ["pace"]``); a table says its kind (``{ kind = "answer", says = "Yes" }``).
 Naming a kind that is not built is refused with "not built yet" (``read``).
+
+Offered answers are shown all at once, before any setting, and are not asked in rounds: they are
+no setting of the person's, and nothing of them is remembered from step to step.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 SETTING, ANSWER, MORE, JUMP = KINDS = ("setting", "answer", "more", "jump")
-BUILT = (SETTING,)
+BUILT = (SETTING, ANSWER)
 WORDS = ("kind", "name", "says", "to", "comment")
 
 
@@ -88,6 +92,17 @@ def settings(entries: Iterable[Entry]) -> tuple[str, ...]:
     return tuple(e.name for e in entries if e.kind == SETTING)
 
 
+def answers(entries: Iterable[Entry]) -> tuple[Entry, ...]:
+    """The answers that these entries offer, in their order."""
+    return tuple(e for e in entries if e.kind == ANSWER)
+
+
+def in_order(entries: Iterable[Entry]) -> tuple[Entry, ...]:
+    """As they are shown: the offered answers first, then the rest as they were named."""
+    some = tuple(entries)
+    return (*answers(some), *(e for e in some if e.kind != ANSWER))
+
+
 __all__ = [
     "ANSWER",
     "BUILT",
@@ -97,6 +112,8 @@ __all__ = [
     "SETTING",
     "Entry",
     "EntryError",
+    "answers",
+    "in_order",
     "read",
     "setting",
     "settings",

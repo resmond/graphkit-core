@@ -10,6 +10,11 @@ step is answered again (the last answer to a step counts; an empty one takes bac
 
 The file lives outside any play-pen, so the answers outlast the run: they are read afterwards by a
 person or an agent (the scriptlets' review of the through-lines grid).
+
+**An offered answer that was chosen** (``options.entries``, the kind answer; 2026-12-31) is a line
+with the same fields and two more: ``chosen``, what the entry says, and ``comment``, what was typed
+with it (""). Its ``answer`` is both, as a person would write it: ``"No: the letters are too
+small"``. A typed note has neither of the two, so what read the file before still reads it.
 """
 
 from __future__ import annotations
@@ -24,6 +29,12 @@ from graphkit_core.sequence.script import Script, ScriptStep
 MAX_ANSWER = 4000  # characters
 
 
+def together(chosen: str, comment: str = "") -> str:
+    """An offered answer and the comment typed with it, as a person would write the two."""
+    chosen, comment = chosen.strip(), comment.strip()
+    return f"{chosen}: {comment}" if chosen and comment else chosen or comment
+
+
 @dataclass(frozen=True)
 class Answer:
     script: str
@@ -33,6 +44,8 @@ class Answer:
     question: str
     answer: str
     at: str
+    chosen: str = ""  # the offered answer that was clicked ("": the answer was typed)
+    comment: str = ""  # what was typed with it
 
 
 class AnswerLog:
@@ -48,12 +61,23 @@ class AnswerLog:
             raise ValueError("an empty answer is not kept")
         return self._write(step, text, at)
 
+    def choose(
+        self, step: ScriptStep, chosen: str, comment: str = "", at: datetime | None = None
+    ) -> Answer:
+        """Keep an offered answer that the person clicked, with the comment they typed to it."""
+        chosen, comment = chosen.strip(), comment.strip()
+        if not chosen:
+            raise ValueError("an offered answer says something")
+        return self._write(step, together(chosen, comment), at, chosen, comment)
+
     def withdraw(self, step: ScriptStep, at: datetime | None = None) -> Answer | None:
         """The answer to ``step`` no longer counts: an empty one follows it, nothing is deleted.
         None: there was none."""
         return self._write(step, "", at) if self.last(step.name) else None
 
-    def _write(self, step: ScriptStep, text: str, at: datetime | None) -> Answer:
+    def _write(
+        self, step: ScriptStep, text: str, at: datetime | None, chosen: str = "", comment: str = ""
+    ) -> Answer:
         made = Answer(
             script=self.script.title,
             file=self.file,
@@ -62,10 +86,15 @@ class AnswerLog:
             question=step.question,
             answer=text[:MAX_ANSWER],
             at=(at or datetime.now()).isoformat(timespec="seconds"),
+            chosen=chosen,
+            comment=comment[:MAX_ANSWER] if chosen else "",
         )
+        line = asdict(made)
+        if not chosen:  # a typed note: the line is as it always was
+            del line["chosen"], line["comment"]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(asdict(made), ensure_ascii=False) + "\n")
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
         return made
 
     def read(self) -> list[Answer]:
@@ -83,7 +112,15 @@ class AnswerLog:
 
     def last(self, step: str) -> str:
         """The last answer given to ``step`` in this script ("" for none)."""
+        return self._last(step).answer
+
+    def last_chosen(self, step: str) -> str:
+        """The offered answer that the last answer to ``step`` chose ("": it was typed, taken
+        back, or there is none)."""
+        return self._last(step).chosen
+
+    def _last(self, step: str) -> Answer:
         for a in reversed(self.read()):
             if a.step == step and a.script == self.script.title:
-                return a.answer
-        return ""
+                return a
+        return Answer(self.script.title, self.file, step, "", "", "", "")

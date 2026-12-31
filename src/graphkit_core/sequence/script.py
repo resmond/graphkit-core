@@ -35,8 +35,11 @@ D49, D93).
         # has nothing to do with the step, and stays at each later step until it is ticked (D105)
     ]
     options = ["pace"]                   # what the person may choose here: spreads of the host's
-                                         # (entries of the kind setting; no other kind is built)
+                                         # (entries of the kind setting)
                                          # that are still open (not fixed, nor a person's setting)
+    # and answers that it offers to its question, each kept with one click; ``comment = true``
+    # gives one room for a comment: options = [{ kind = "answer", says = "Yes" },
+    #                                          { kind = "answer", says = "No", comment = true }]
     dim = 0.15                           # how much all else is dimmed, 0 to 0.6 (left out: 0.3)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,
@@ -85,7 +88,7 @@ from typing import Any
 
 from graphkit_core.cues import Cue, CueError, read_cues, stands
 from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
-from graphkit_core.options.entries import EntryError, settings
+from graphkit_core.options.entries import Entry, EntryError, answers, settings
 from graphkit_core.options.entries import read as read_entry
 from graphkit_core.sequence.telling import (
     FIRST,
@@ -172,6 +175,7 @@ class ScriptStep:
     also: tuple[Also, ...] = ()
     dim: float | None = None
     options: tuple[str, ...] = ()
+    answers: tuple[Entry, ...] = ()  # offered to its question: named among its ``options``
     wait: str = NEXT
     until: str = ""
     needs: str = ""
@@ -190,7 +194,7 @@ class ScriptStep:
 
     @property
     def around(self) -> Around:
-        return Around(self.scope, self.also, self.dim, self.options)
+        return Around(self.scope, self.also, self.dim, self.options, self.answers)
 
     @property
     def place(self) -> tuple[str, str] | None:
@@ -346,24 +350,35 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
     return tuple(out)
 
 
-def _options(data: Mapping[str, Any], where: str) -> tuple[str, ...]:
-    """What the step offers to choose: entries of the kind setting, by the names of their spreads
-    (``options.entries``; another kind is not built yet). A pick that was settled is not offered
-    any more: it is fixed, or it is a person's setting, which they reach from the options of the
-    box or the scriptpath."""
+def _options(
+    data: Mapping[str, Any], where: str, question: str
+) -> tuple[tuple[str, ...], tuple[Entry, ...]]:
+    """What the step offers to choose (``options.entries``): its settings, by the names of their
+    spreads, and the answers it offers to its question. A kind that is not built yet is refused.
+    A pick that was settled is not offered any more: it is fixed, or it is a person's setting,
+    which they reach from the options of the box or the scriptpath. An answer needs a question,
+    and no two say the same."""
     value = data.get("options", [])
     if not isinstance(value, list):
         raise ScriptError(f'{where}: options is a list, as ["pace"]')
     try:
-        names = settings(read_entry(item) for item in value)
+        entries = [read_entry(item) for item in value]
     except EntryError as exc:
         raise ScriptError(f"{where}: options: {exc}") from None
+    names, offered = settings(entries), answers(entries)
     for name in names:
         if why := not_open(name):
             raise ScriptError(
                 f"{where}: options: {name!r} is {why}, and no step offers it any more"
             )
-    return names
+    if offered and not question:
+        raise ScriptError(
+            f"{where}: options: an answer is offered to a question, and there is none"
+        )
+    said = [e.says for e in offered]
+    if twice := next((s for s in said if said.count(s) > 1), ""):
+        raise ScriptError(f"{where}: options: two answers say {twice!r}")
+    return names, offered
 
 
 def _also(data: Any, where: str, target: str) -> tuple[Also, ...]:
@@ -404,7 +419,7 @@ def _step(data: Mapping[str, Any], n: int) -> tuple[ScriptStep, ScriptStep]:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
         raise ScriptError(f'step {n}: a name has small letters, digits and "-", not {name!r}')
     where = f"step {name}"
-    _known(data, {f.name for f in fields(ScriptStep)}, where)
+    _known(data, {f.name for f in fields(ScriptStep)} - {"answers"}, where)
     wait = data.get("wait", NEXT)
     if wait not in WAITS:
         raise ScriptError(f"{where}: wait is one of {', '.join(WAITS)}, not {wait!r}")
@@ -445,13 +460,15 @@ def _step(data: Mapping[str, Any], n: int) -> tuple[ScriptStep, ScriptStep]:
         cues = read_cues(data.get("cues", []), said["spoken"], said["spoken_more"])
     except CueError as exc:
         raise ScriptError(f"{where}: {exc}") from None
+    options, offered = _options(data, where, said["question"])
     whole = ScriptStep(
         name,
         _text(data, "title", where, MAX_TITLE, needed=True),
         press=_names(data, "press", where),
         scope=_names(data, "scope", where),
         also=_also(data.get("also", []), where, said["target"]),
-        options=_options(data, where),
+        options=options,
+        answers=offered,
         dim=_dim(data, where),
         wait=wait,
         key=key,

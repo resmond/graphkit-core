@@ -1,4 +1,4 @@
-"""The kinds of entry the options can hold: only the data shape, and settings are built."""
+"""The kinds of entry the options can hold: settings and offered answers are built."""
 
 import pytest
 
@@ -11,20 +11,31 @@ from graphkit_core.options.entries import (
     SETTING,
     Entry,
     EntryError,
+    answers,
+    in_order,
     read,
     setting,
     settings,
 )
 
 
-def test_there_are_four_kinds_and_one_is_built():
-    assert KINDS == ("setting", "answer", "more", "jump") and BUILT == ("setting",)
+def test_there_are_four_kinds_and_two_are_built():
+    assert KINDS == ("setting", "answer", "more", "jump") and BUILT == ("setting", "answer")
     assert setting("pace") == Entry(SETTING, "pace") and setting("pace").built
     answer = Entry(ANSWER, says="Yes, it is clear", comment=True)
     more = Entry(MORE, says="Why two distances?")
     jump = Entry(JUMP, says="The decision", to="doc:decisions.md#D107")
-    assert not any(e.built for e in (answer, more, jump))
+    assert answer.built and not any(e.built for e in (more, jump))
     assert settings([setting("pace"), answer, more, setting("down"), jump]) == ("pace", "down")
+
+
+def test_offered_answers_are_read_and_come_before_the_settings():
+    yes = read({"kind": "answer", "says": "Yes"})
+    no = read({"kind": "answer", "says": "No", "comment": True})
+    assert yes == Entry(ANSWER, says="Yes") and not yes.comment and no.comment
+    some = [setting("pace"), yes, setting("down"), no]
+    assert answers(some) == (yes, no) and settings(some) == ("pace", "down")
+    assert in_order(some) == (yes, no, setting("pace"), setting("down"))
 
 
 @pytest.mark.parametrize(
@@ -49,7 +60,6 @@ def test_a_script_names_a_setting_by_its_name_alone_or_in_a_table():
 @pytest.mark.parametrize(
     "raw",
     [
-        {"kind": "answer", "says": "Yes", "comment": True},
         {"kind": "more", "says": "Why?"},
         {"kind": "jump", "to": "script:folds-and-places"},
     ],

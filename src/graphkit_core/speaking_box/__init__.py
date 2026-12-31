@@ -9,6 +9,8 @@ along with a guide script, stands near what it speaks of and points at it with a
 | ``forms`` | full or small, when it may shrink, the bars that follow the voice |
 | ``referred`` | secondary targets and their three kinds, where labels stand, what is dimmed |
 | ``settings`` | every spread of these units |
+| ``notes`` | the answer box: how high it is, when it folds, and the button that reads Save |
+| ``offers`` | answers a step offers to its question: where, what a click does, the pencil |
 
 Nothing here knows a store, a tool or a sequence; the options (``graphkit_core.options``) know
 nothing of the speaking box.

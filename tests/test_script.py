@@ -748,3 +748,25 @@ def test_an_entry_of_a_kind_that_is_not_built_is_refused_when_the_script_is_read
     for wrong, says in (('options = "pace"', "is a list"), ("options = [3]", "an entry is a name")):
         with pytest.raises(ScriptError, match=f"step try: options.*{says}"):
             read_script(SCRIPT.replace('title = "Try it"', f'title = "Try it"\n{wrong}'))
+
+
+def test_a_step_offers_answers_to_its_question_among_its_options():
+    offers = (
+        'options = [{ kind = "answer", says = "Yes" }, "pace", '
+        '{ kind = "answer", says = "No", comment = true }]'
+    )
+    step = read_script(SCRIPT.replace('title = "Try it"', f'title = "Try it"\n{offers}')).steps[1]
+    assert step.options == ("pace",)  # the settings, as before
+    assert [(a.says, a.comment) for a in step.answers] == [("Yes", False), ("No", True)]
+    assert step.around.answers == step.answers and step.around.options == ("pace",)
+    assert read_script(SCRIPT).steps[1].answers == ()
+    with pytest.raises(ScriptError, match="step try: 'answers'|step try.*answers"):
+        read_script(SCRIPT.replace('title = "Try it"', 'title = "Try it"\nanswers = ["Yes"]'))
+    twice = 'options = [{ kind = "answer", says = "Yes" }, { kind = "answer", says = "Yes" }]'
+    with pytest.raises(ScriptError, match="step try: options: two answers say 'Yes'"):
+        read_script(SCRIPT.replace('title = "Try it"', f'title = "Try it"\n{twice}'))
+    one = 'options = [{ kind = "answer", says = "Yes" }]'
+    with pytest.raises(ScriptError, match="step open: options: an answer is offered to a question"):
+        read_script(
+            SCRIPT.replace('title = "Open the lenses"', f'title = "Open the lenses"\n{one}')
+        )

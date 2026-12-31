@@ -3,7 +3,9 @@
 import pytest
 
 from graphkit_core.options import Choices
+from graphkit_core.options.entries import ANSWER, Entry
 from graphkit_core.speaking_box import notes as N
+from graphkit_core.speaking_box import offers as O
 from graphkit_core.speaking_box import settings as S
 
 
@@ -26,6 +28,26 @@ def test_what_holds_it_is_twice_as_wide_while_an_answer_is_typed_and_a_kept_one_
     assert N.says("") == N.says("  ") == "Leave a comment"
     assert N.says("It is clear.") == "Saved"
     assert N.says("It is clear.", open_=True) == N.says("", open_=True) == ""  # taken up: nothing
+
+
+def test_the_button_that_goes_on_reads_save_while_something_typed_is_not_kept():
+    assert N.button("Next", "") == N.button("Next", "  \n") == "Next"
+    assert N.button("Next", "It is clear.") == "Save" and N.saves("It is clear.")
+    assert N.button("Next", "It is clear.", "It is clear.") == "Next"  # that is what is kept
+    assert N.button("Next", "It is clear, mostly.", "It is clear.") == "Save"
+    assert not N.saves("", "It is clear.")  # emptied: it goes on again
+
+
+def test_offered_answers_stand_where_the_box_takes_the_answer_and_a_plain_one_goes_on():
+    yes, no = Entry(ANSWER, says="Yes"), Entry(ANSWER, says="No", comment=True)
+    assert O.offered((yes, no), takes_notes=True, elsewhere=False) == (yes, no)
+    assert O.offered((yes, no), takes_notes=True, elsewhere=True) == ()  # another window asks
+    assert O.offered((yes, no), takes_notes=False, elsewhere=False) == ()  # nothing is kept
+    assert O.words(yes) == "Yes" and O.words(no) == f"No {O.PENCIL}"
+    assert O.goes_on(yes, ("Next",)) and not O.goes_on(no, ("Next",))
+    assert not O.goes_on(yes, ())  # the step waits for something else: the click only keeps
+    assert O.tip(yes, ("Next",)) == O.TIP_GOES_ON and O.tip(yes, ()) == O.TIP
+    assert O.tip(no, ("Next",)) == O.TIP_COMMENT
 
 
 def test_an_option_says_what_it_does():

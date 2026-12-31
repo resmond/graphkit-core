@@ -20,6 +20,7 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from graphkit_core.options.entries import Entry
 from graphkit_core.screen_map import ScreenMap, holds, passes, shared
 from graphkit_core.space import Rect
 from graphkit_core.speaking_box.lines import Point, cross, line, things
@@ -59,12 +60,14 @@ class Also:
 class Around:
     """What a step refers to beside its target. ``scope``: targets that belong to it. ``dim``: how
     much the rest is dimmed (None: as usual). ``options``: what the person may choose here, by the
-    names of its spreads (``options``)."""
+    names of its spreads (``options``). ``answers``: the answers it offers to its question
+    (``options.entries``, the kind answer)."""
 
     scope: tuple[str, ...] = ()
     also: tuple[Also, ...] = ()
     dim: float | None = None
     options: tuple[str, ...] = ()
+    answers: tuple[Entry, ...] = ()
 
     @property
     def names(self) -> tuple[str, ...]:

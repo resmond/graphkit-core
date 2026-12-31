@@ -20,6 +20,12 @@ box takes the answer itself, so that a walkthrough needs no second window.
 
 Enter keeps the answer, Shift+Enter begins a new line; an answer that was typed and not kept is
 kept when the question goes. These are the presenter's window's rules too.
+
+- **While something is typed that is not kept, the button that goes on reads "Save"** (``button``;
+  2026-12-31: an answer was typed, Next was pressed, and nothing said that it was kept). A click
+  on it keeps the note as Enter does and does not go on (``saves``): the box says "Saved", and the
+  button reads as before. Emptying the box does the same to the button. Every other way of going
+  on (the scriptpath, the space bar, the script by itself) keeps what was typed, as before.
 """
 
 from __future__ import annotations
@@ -31,6 +37,8 @@ SAVED = "Saved"  # in it, once an answer is kept
 WIDER = 2  # times as wide: what holds it, while an answer is typed
 CLEAR = "Clear"  # the button in its spare line
 CLEAR_TIP = "Empty the box"
+SAVE = "Save"  # the button that goes on, while something is typed that is not kept
+SAVE_TIP = "Keep what you typed. Press again to go on"
 
 
 def lines(open_: bool) -> int:
@@ -61,17 +69,33 @@ def folds(text: str, in_use: bool) -> bool:
     return not in_use and not text.strip()
 
 
+def saves(typed: str, kept: str = "") -> bool:
+    """Whether the button that goes on keeps the answer first, and does not go on: something is
+    typed, and it is not what is kept."""
+    text = typed.strip()
+    return bool(text) and text != kept.strip()
+
+
+def button(goes_on: str, typed: str, kept: str = "") -> str:
+    """What the button that goes on reads."""
+    return SAVE if saves(typed, kept) else goes_on
+
+
 __all__ = [
     "CLEAR",
     "CLEAR_TIP",
     "FOLDED",
     "OPEN",
+    "SAVE",
     "SAVED",
+    "SAVE_TIP",
     "SPARE",
     "WAITS",
     "WIDER",
+    "button",
     "folds",
     "lines",
+    "saves",
     "says",
     "typed",
     "width",
