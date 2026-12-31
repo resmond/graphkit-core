@@ -736,3 +736,15 @@ def test_a_step_may_offer_what_is_still_open():
         'title = "Try it"', 'title = "Try it"\noptions = ["pace", "across", "down"]'
     )
     assert read_script(text).steps[1].options == ("pace", "across", "down")
+
+
+def test_an_entry_of_a_kind_that_is_not_built_is_refused_when_the_script_is_read():
+    more = 'options = ["pace", { kind = "more", says = "Why?" }]'
+    with pytest.raises(ScriptError, match="step try: options: an entry of the kind 'more' is not"):
+        read_script(SCRIPT.replace('title = "Try it"', f'title = "Try it"\n{more}'))
+    table = 'options = [{ kind = "setting", name = "pace" }, "down"]'
+    text = SCRIPT.replace('title = "Try it"', f'title = "Try it"\n{table}')
+    assert read_script(text).steps[1].options == ("pace", "down")
+    for wrong, says in (('options = "pace"', "is a list"), ("options = [3]", "an entry is a name")):
+        with pytest.raises(ScriptError, match=f"step try: options.*{says}"):
+            read_script(SCRIPT.replace('title = "Try it"', f'title = "Try it"\n{wrong}'))

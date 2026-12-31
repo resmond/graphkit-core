@@ -82,6 +82,12 @@ FIXED = ("start", "bracket", "small-size", "blur")
 
 ALL = (*OPEN, *OF_THE_BOX, DEPTH)
 
+# ---- how a pick is seen, by the spread's name
+LINES = frozenset((END.name,))  # at once, in the lines: nothing moves under the hand that picks
+FORMS = frozenset((SHOWS.name,))  # in the small form
+OFFS = frozenset((ACROSS.name, DOWN.name))  # in how far the box stands
+TOURS = FORMS | OFFS | {PACE.name, WAY.name}  # only as the box goes: "Show me" shows it
+
 
 def not_open(name: str) -> str:
     """Why a step of a script may not offer the pick of this name: it is fixed, or a person's
@@ -97,12 +103,16 @@ __all__ = [
     "DOWN",
     "END",
     "FIXED",
+    "FORMS",
+    "LINES",
     "LOOK",
+    "OFFS",
     "OF_THE_BOX",
     "OF_THE_SCRIPTPATH",
     "OPEN",
     "PACE",
     "SHOWS",
+    "TOURS",
     "WAY",
     "not_open",
 ]

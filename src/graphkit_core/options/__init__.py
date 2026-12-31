@@ -4,6 +4,8 @@
 |---|---|
 | ``rounds`` | ``Spread``: one thing with its options; ``Choices``: what is picked, in rounds |
 | ``fold`` | where a fold-out stands beside what it belongs to (``fold.fold``) |
+| ``showing`` | "Show me" and "Compare": what is shown, in which order and for how long |
+| ``entries`` | the kinds of entry the options can hold, as data; settings are the one built |
 
 Nothing here knows the speaking box.
 """

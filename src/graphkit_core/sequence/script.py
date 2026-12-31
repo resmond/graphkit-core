@@ -29,6 +29,7 @@
         # has nothing to do with the step, and stays at each later step until it is ticked (D105)
     ]
     options = ["pace"]                   # what the person may choose here: spreads of the host's
+                                         # (entries of the kind setting; no other kind is built)
                                          # that are still open (not fixed, nor a person's setting)
     dim = 0.15                           # how much all else is dimmed, 0 to 0.6 (left out: 0.3)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
@@ -74,6 +75,8 @@ from typing import Any
 
 from graphkit_core.cues import Cue, CueError, read_cues
 from graphkit_core.guide import MAX_MORE, MAX_QUESTION, MAX_TEXT, MAX_TITLE, STANDS
+from graphkit_core.options.entries import EntryError, settings
+from graphkit_core.options.entries import read as read_entry
 from graphkit_core.speaking_box.referred import (
     DIMMEST,
     INSTEAD,
@@ -285,9 +288,17 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
 
 
 def _options(data: Mapping[str, Any], where: str) -> tuple[str, ...]:
-    """What the step offers to choose. A pick that was settled is not offered any more: it is fixed,
-    or it is a person's setting, which they reach from the options of the box or the scriptpath."""
-    names = _names(data, "options", where)
+    """What the step offers to choose: entries of the kind setting, by the names of their spreads
+    (``options.entries``; another kind is not built yet). A pick that was settled is not offered
+    any more: it is fixed, or it is a person's setting, which they reach from the options of the
+    box or the scriptpath."""
+    value = data.get("options", [])
+    if not isinstance(value, list):
+        raise ScriptError(f'{where}: options is a list, as ["pace"]')
+    try:
+        names = settings(read_entry(item) for item in value)
+    except EntryError as exc:
+        raise ScriptError(f"{where}: options: {exc}") from None
     for name in names:
         if why := not_open(name):
             raise ScriptError(

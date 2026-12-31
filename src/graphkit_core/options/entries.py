@@ -1,0 +1,103 @@
+"""The kinds of entry that the options can hold (no Qt; unit 8, settled 2026-12-30). **Only the
+data shape is defined here.** Settings are the only kind that is built.
+
+============  =====================================================================================
+``setting``   a spread of the host's, by its name: the person picks one of its options
+``answer``    an offered answer to the step's question, with room for a comment
+``more``      "more about this": first the rest of the step's explanation, later a side branch
+``jump``      a jump to a document, a view or another script
+============  =====================================================================================
+
+A step of a guide script names its entries in ``options``. A name alone is a setting
+(``options = ["pace"]``); a table says its kind (``{ kind = "more", says = "Why two?" }``).
+Naming a kind that is not built is refused with "not built yet" (``read``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+
+SETTING, ANSWER, MORE, JUMP = KINDS = ("setting", "answer", "more", "jump")
+BUILT = (SETTING,)
+WORDS = ("kind", "name", "says", "to", "comment")
+
+
+class EntryError(ValueError):
+    """What is wrong with an entry, in words for a person."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """``name``: of a setting, the spread. ``says``: what an answer offers, or what "more" and a
+    jump are called. ``to``: where a jump goes. ``comment``: an answer has room for a comment."""
+
+    kind: str
+    name: str = ""
+    says: str = ""
+    to: str = ""
+    comment: bool = False
+
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise EntryError(f"an entry's kind is one of {', '.join(KINDS)}, not {self.kind!r}")
+        if self.kind == SETTING and not self.name:
+            raise EntryError("a setting names its spread")
+        if self.kind == ANSWER and not self.says:
+            raise EntryError("an answer says what it offers")
+        if self.kind == JUMP and not self.to:
+            raise EntryError("a jump says where it goes to")
+
+    @property
+    def built(self) -> bool:
+        return self.kind in BUILT
+
+
+def setting(name: str) -> Entry:
+    return Entry(SETTING, name)
+
+
+def read(raw: object) -> Entry:
+    """An entry as a script names it. ``EntryError``: it cannot be read, or its kind is defined
+    and not built yet."""
+    if isinstance(raw, str) and raw:
+        return setting(raw)
+    if not isinstance(raw, Mapping):
+        raise EntryError('an entry is a name, as "pace", or a table that says its kind')
+    if unknown := sorted(str(k) for k in set(raw) - set(WORDS)):
+        raise EntryError(f"an entry has no {unknown[0]!r} (it has: {', '.join(WORDS)})")
+    texts = {k: raw.get(k, "") for k in ("kind", "name", "says", "to")}
+    if not all(isinstance(v, str) for v in texts.values()):
+        raise EntryError("an entry's kind, name, says and to are texts")
+    if not isinstance(raw.get("comment", False), bool):
+        raise EntryError("an entry's comment is true or false")
+    entry = Entry(
+        texts["kind"] or SETTING,
+        texts["name"],
+        texts["says"],
+        texts["to"],
+        bool(raw.get("comment", False)),
+    )
+    if not entry.built:
+        raise EntryError(f"an entry of the kind {entry.kind!r} is not built yet")
+    return entry
+
+
+def settings(entries: Iterable[Entry]) -> tuple[str, ...]:
+    """The spreads that these entries name, in their order."""
+    return tuple(e.name for e in entries if e.kind == SETTING)
+
+
+__all__ = [
+    "ANSWER",
+    "BUILT",
+    "JUMP",
+    "KINDS",
+    "MORE",
+    "SETTING",
+    "Entry",
+    "EntryError",
+    "read",
+    "setting",
+    "settings",
+]

@@ -4,7 +4,7 @@ from graphkit_core.screen_map import NODE, Part, ScreenMap, holds, passes, pictu
 from graphkit_core.space import Rect
 from graphkit_core.speaking_box import referred
 from graphkit_core.speaking_box.lines import corners, cross, line, starts
-from graphkit_core.speaking_box.referred import KINDS, Also, snuggle
+from graphkit_core.speaking_box.referred import ALONE, KINDS, Also, Around, Ticks, snuggle
 from graphkit_core.speaking_box.stand import beside
 
 ROOM = Rect(0, 0, 2560, 1400)
@@ -90,3 +90,53 @@ def test_a_label_does_not_lie_on_its_own_target():
     row, box = Rect(21, 1205, 470, 32), Rect(98, 962, 360, 256)
     (at,) = snuggle(box, [((207, 34), row)], ScreenMap(ROOM), None, gaps=(28,))
     assert not shared(at, row) and not shared(at, box)
+
+
+# ---- which labels are ticked ----
+USES, PARTS = Also("node:paths", "it uses this"), Also("node:views", "one of its parts")
+LATER = Also("explorer:journey", "for later", "standing")
+STEP = Around(scope=("card:view",), also=(USES, PARTS, LATER))
+
+
+def test_a_tick_takes_that_label_away_and_is_no_gate():
+    ticks = Ticks()
+    assert ticks.refer(STEP) == ((1, USES), (2, PARTS), (3, LATER))
+    ticks.tick(USES)
+    assert ticks.labelled() == ((2, PARTS), (3, LATER))  # the others keep their numbers
+    assert ticks.meant(["node:drill", "node:paths", "node:views", "node:drill"]) == [
+        "node:drill",
+        "node:views",
+    ]  # what was ticked is dimmed with the rest
+    other = Around(also=(PARTS,))
+    assert ticks.refer(other) == ((1, PARTS),)  # nothing waited for the tick
+    assert ticks.refer(STEP) == ((1, USES), (2, PARTS), (3, LATER))  # back at it: there again
+
+
+def test_over_a_pause_what_was_ticked_stays_ticked():
+    ticks = Ticks()
+    ticks.refer(STEP)
+    ticks.tick(PARTS)
+    ticks.done()  # the guide is paused: nothing is referred to
+    assert ticks.around == ALONE and ticks.labelled() == () and ticks.meant(["node:views"])
+    assert ticks.refer(STEP) == ((1, USES), (3, LATER))  # the same step goes on
+    ticks.done()
+    ticks.done()  # twice: it was ALONE already, and what was kept is kept
+    assert ticks.refer(STEP) == ((1, USES), (3, LATER))
+    ticks.done()
+    assert ticks.refer(Around(also=(USES,))) == ((1, USES),)  # another step came instead
+    assert ticks.refer(STEP) == ((1, USES), (2, PARTS), (3, LATER))
+
+
+def test_a_label_that_stands_apart_stays_from_step_to_step_until_it_is_ticked():
+    ticks = Ticks()
+    ticks.refer(STEP)
+    later = Around(also=(LATER,))
+    assert ticks.refer(later) == ((1, LATER),)
+    ticks.tick(LATER)
+    assert ticks.labelled() == () and ticks.known == {"explorer:journey"}
+    assert ticks.meant(["explorer:journey"]) == ["explorer:journey"]  # it was never about the step
+    assert ticks.refer(STEP) == ((1, USES), (2, PARTS))  # done with, at every step
+    ticks.off()  # the box is put away: that is remembered
+    assert ticks.refer(STEP) == ((1, USES), (2, PARTS))
+    ticks.forget()  # the script is over
+    assert ticks.around == ALONE and ticks.refer(STEP) == ((1, USES), (2, PARTS), (3, LATER))

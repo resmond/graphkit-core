@@ -13,6 +13,8 @@ It asks the map of the window (``screen_map``) and measures nothing itself:
 - **A large target is framed.** The box then stands in the best quiet zone.
 - **It stays where it is** while that is nearly as good as the best place; with another size its
   line goes on from the same place (``kept_at``).
+- **Dragged by the person, it stays where it was put until the next step** (``Put``): a value set
+  by hand, held until the work moves on.
 
 Everything is weighed in inches, so that one number means the same on every screen. The line that
 is weighed is the one that is drawn (``lines.line``).
@@ -24,6 +26,8 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from graphkit_core.components import words as W
+from graphkit_core.components.values import Value, left_by
 from graphkit_core.options.fold import fold
 from graphkit_core.screen_map import (
     BUTTON,
@@ -276,9 +280,47 @@ def beside(
     return fold(box, size, screen.room, lambda at: covering(at, screen), taken, ways)
 
 
+class Put:
+    """Where the person put the box by dragging it (D107; carried over as built, not yet reviewed).
+    It is a value set by hand that is held until the work moves on (``components.values``): the
+    box stays there until the next step. It lets go sooner only if something is put on the box
+    that did not lie under it when the person let go of it."""
+
+    def __init__(self) -> None:
+        self.value = Value(None)  # where it was put, and by whom
+        self._under: tuple[Rect, ...] = ()  # what it was put on, though that is in use
+
+    @property
+    def held(self) -> bool:
+        """The person put it where it is, and that still holds."""
+        return self.value.held
+
+    def by_hand(self, at: Rect) -> None:
+        """They drag it: it is here now."""
+        self.value = left_by(at, W.HAND, W.WORK_MOVES_ON)
+
+    def let_go(self, under: Sequence[Rect]) -> None:
+        """They let go of it; ``under``: what is in use and lies under it."""
+        self._under = tuple(under)
+
+    def stays(self, under: Sequence[Rect]) -> bool:
+        """Whether it stays where it was put; ``under``: what is in use and lies under it now.
+        What was put on it since lets it go."""
+        if self.held and all(r in self._under for r in under):
+            return True
+        self.release()
+        return False
+
+    def release(self) -> None:
+        """The work moves on (the next step), or the person asked for another place: it stands
+        by the rules again."""
+        self.value = self.value.released()
+
+
 __all__ = [
     "AT_ALL",
     "OFF",
+    "Put",
     "Stand",
     "beside",
     "covering",

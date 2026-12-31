@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from graphkit_core.components import words
 from graphkit_core.screen_map import (
     AREA,
     BUTTON,
@@ -25,7 +26,7 @@ from graphkit_core.screen_map import (
 )
 from graphkit_core.space import Rect
 from graphkit_core.speaking_box.lines import corners, line, middles, starts
-from graphkit_core.speaking_box.stand import OFF, gaps, kept_at, stand
+from graphkit_core.speaking_box.stand import OFF, Put, gaps, kept_at, stand
 
 ROOM = Rect(0, 0, 2560, 1400)
 SCREENS = [Rect(0, 60, 2560, 1300), Rect(0, 60, 3440, 1300)]
@@ -210,3 +211,26 @@ def test_where_a_panel_opens_is_left_free_but_not_at_any_price():
     everywhere = [Part(ROOM, KEPT), Part(Rect(900, 0, 1660, 1400), IN_USE)]
     there = stand(picture(ROOM, everywhere, Part(target, BUTTON)), (400, 200)).at
     assert not shared(there, everywhere[1].at)
+
+
+def test_a_dragged_box_stays_where_it_was_put_until_the_work_moves_on():
+    put, there = Put(), Rect(700, 520, 400, 200)
+    assert not put.held and not put.stays(())  # it stands by the rules
+    put.by_hand(Rect(650, 500, 400, 200))  # on its way, under the hand
+    put.by_hand(there)
+    assert put.held and put.value.value == there
+    assert (put.value.by, put.value.until) == (words.HAND, words.WORK_MOVES_ON)
+    put.let_go(())
+    assert put.stays(()) and put.stays(())  # as often as the window is looked at again
+    put.release()  # the next step
+    assert not put.held and put.value.by == words.RULE and not put.stays(())
+
+
+def test_it_lets_go_when_something_is_put_on_it_that_was_not_under_it():
+    put, panel = Put(), Rect(600, 600, 300, 200)
+    put.by_hand(Rect(700, 520, 400, 200))
+    put.let_go((panel,))  # the person put it on the scriptpath: that is theirs to do
+    assert put.stays((panel,)) and put.stays(())
+    other = Rect(900, 500, 100, 100)
+    assert not put.stays((panel, other)) and not put.held  # then something else came to lie on it
+    assert not put.stays((panel,))  # and it does not come back by itself

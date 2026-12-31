@@ -10,12 +10,14 @@ instead of one, or it has nothing to do with the step and stays until it is tick
 own target; no line crosses another or runs over a label, where that can be helped.
 
 **What is not referred to is dimmed** by ``Around.dim`` (``DIM`` where the script says nothing).
+
+**Which labels are ticked** is kept by ``Ticks``; the drawing layer only asks it.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from graphkit_core.screen_map import ScreenMap, holds, passes, shared
@@ -71,6 +73,60 @@ class Around:
 
 
 ALONE = Around()
+
+
+class Ticks:
+    """Which labels are ticked (D104, D105). A tick means "got it", and it is no gate: what is left
+    goes with its step, and is there again when the person comes back to it. Over a pause what
+    was ticked stays ticked. A label that stands apart stays from step to step until it is ticked,
+    and then it is done with for as long as the script runs."""
+
+    def __init__(self) -> None:
+        self.around = ALONE  # what the step refers to now
+        self.got: set[str] = set()  # ticked in this step
+        self.known: set[str] = set()  # ticked, of those that stand from step to step
+        self._before: tuple[Around, set[str]] | None = None  # as it was before a pause
+
+    def refer(self, around: Around) -> tuple[tuple[int, Also], ...]:
+        """A step begins, or the same one goes on. Gives the secondary targets that have a label
+        now, each with its number among those of the step."""
+        before, self._before = self._before, None
+        if (
+            before is not None and before[0] == around
+        ):  # a pause was between: what they got they got
+            self.got = before[1]
+        elif around != self.around:
+            self.got = set()
+        self.around = around
+        return self.labelled()
+
+    def labelled(self) -> tuple[tuple[int, Also], ...]:
+        done = self.got | self.known
+        return tuple((n, a) for n, a in enumerate(self.around.also, 1) if a.target not in done)
+
+    def tick(self, also: Also) -> None:
+        """They have got it: its target is no longer referred to."""
+        (self.known if also.kind == STANDING else self.got).add(also.target)
+
+    def done(self) -> None:
+        """Nothing is referred to any more: a pause, or the step is over. What was ticked is kept
+        for the case that the same step goes on."""
+        if self.around != ALONE:
+            self._before = self.around, self.got
+        self.around, self.got = ALONE, set()
+
+    def off(self) -> None:
+        """The box is put away. Only what stood from step to step is remembered."""
+        self.around, self.got, self._before = ALONE, set(), None
+
+    def forget(self) -> None:
+        """The script is over: nothing is ticked any more."""
+        self.off()
+        self.known = set()
+
+    def meant(self, names: Iterable[str]) -> list[str]:
+        """Of what is referred to now, each once and in order, without what was ticked."""
+        return [n for n in dict.fromkeys(names) if n not in self.got]
 
 
 def snuggle(
@@ -147,5 +203,6 @@ __all__ = [
     "TOGETHER",
     "Also",
     "Around",
+    "Ticks",
     "snuggle",
 ]
