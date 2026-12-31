@@ -35,6 +35,13 @@ DEPTH = Spread(
     asked=False,
 )
 THROUGH = {FRONT: 0.0, GIVES: 0.55, BEHIND: 0.0}  # how much shows through, to begin with
+# what a floating component declares that it does in the way (``components.words.IN_THE_WAY``),
+# as the option of ``DEPTH`` that it then begins with
+IN_THE_WAY = {
+    "stays in front": FRONT,
+    "lets what is behind show through": GIVES,
+    "lies behind the boxes": BEHIND,
+}
 # settled in the live reviews and fixed (2026-12-30): this was a pick, and is a constant now
 BLUR = "blurred"  # what lies behind a see-through panel, so that its own buttons can be read
 
@@ -87,6 +94,7 @@ __all__ = [
     "DEPTH",
     "FRONT",
     "GIVES",
+    "IN_THE_WAY",
     "THROUGH",
     "SeeThrough",
     "in_the_way",

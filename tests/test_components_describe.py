@@ -177,9 +177,15 @@ def test_every_spec_file_of_the_app_loads_with_the_block_and_without_it(tmp_path
     files = sorted(APP_SPECS.glob("*.yaml"))
     assert len(files) >= 9
     for f in files:
-        plain = load_spec(f)
-        assert plain.description == implied(plain.shape, plain.place)
         raw = yaml.safe_load(f.read_text())
+        own = raw.pop("describes", None)  # the scriptpath and the options say theirs (D88 to D90)
+        without = tmp_path / f"plain-{f.name}"
+        without.write_text(yaml.safe_dump(raw, sort_keys=False))
+        plain = load_spec(without)
+        assert plain.description == implied(plain.shape, plain.place)
+        if own is not None:
+            said = load_spec(f).description
+            assert said != plain.description and said.takes and said.tells
         raw["describes"] = {"holds_work": True, "size": {"least": [18, 3]}, "takes": ["show"]}
         with_block = tmp_path / f.name
         with_block.write_text(yaml.safe_dump(raw, sort_keys=False))
