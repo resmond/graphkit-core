@@ -3,7 +3,7 @@
 from graphkit_core.screen_map import NODE, Part, ScreenMap, holds, passes, picture, shared
 from graphkit_core.space import Rect
 from graphkit_core.speaking_box import referred
-from graphkit_core.speaking_box.lines import CORNERS, MIDDLES, corners, cross, line, starts
+from graphkit_core.speaking_box.lines import corners, cross, line, starts
 from graphkit_core.speaking_box.referred import KINDS, Also, snuggle
 from graphkit_core.speaking_box.stand import beside
 
@@ -48,9 +48,7 @@ def test_a_label_stands_on_the_side_of_its_target_and_the_options_take_what_is_l
     assert not passes(*way, label) and not passes(*way, bubble)
     alone = beside(BOX, (300, 160), screen, start)
     assert not shared(alone, BOX)
-    for how in (CORNERS, MIDDLES):  # a label's line follows the same pick
-        (other,) = snuggle(BOX, [((180, 30), also)], screen, start, how=how)
-        assert line(other, also, how)[0] in starts(other, how)
+    assert line(label, also)[0] in starts(label)  # a label's line follows the same rule
 
 
 def test_the_lines_of_two_labels_do_not_cross():

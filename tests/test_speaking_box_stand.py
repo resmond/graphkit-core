@@ -24,7 +24,7 @@ from graphkit_core.screen_map import (
     shared,
 )
 from graphkit_core.space import Rect
-from graphkit_core.speaking_box.lines import BEST, CORNERS, MIDDLES, corners, line, starts
+from graphkit_core.speaking_box.lines import corners, line, middles, starts
 from graphkit_core.speaking_box.stand import OFF, gaps, kept_at, stand
 
 ROOM = Rect(0, 0, 2560, 1400)
@@ -131,7 +131,7 @@ def test_with_another_size_the_line_goes_on_from_the_middle_of_the_same_side():
     assert kept_at(WAS, (120, 60), (1400, 600)) == Rect(1280, 570, 120, 60)  # the right side
     assert kept_at(WAS, (120, 60), (1200, 500)) == Rect(1140, 500, 120, 60)  # the top
     small = kept_at(WAS, (120, 60), (1000, 600))
-    assert (1000, 600) in starts(small, MIDDLES)
+    assert (1000, 600) in middles(small)
 
 
 def test_the_line_comes_to_a_row_by_the_shortest_way_over_its_card():
@@ -164,11 +164,10 @@ def test_what_is_said_of_a_window_stands_beside_it_if_there_is_room():
 def test_the_box_stands_as_it_did_and_its_line_is_the_one_that_is_drawn():
     target = Rect(300, 200, 90, 40)
     screen = ScreenMap(ROOM, (Part(target, BUTTON, "focus"),))
-    for how in (BEST, CORNERS, MIDDLES):
-        there = stand(screen, (400, 200), how=how)
-        assert (there.start, there.tip) == line(there.at, target, how)
-        off = gaps(there.at, target)
-        assert [g / screen.inch for g in off] == pytest.approx(OFF, abs=0.02)
+    there = stand(screen, (400, 200))
+    assert (there.start, there.tip) == line(there.at, target)
+    off = gaps(there.at, target)
+    assert [g / screen.inch for g in off] == pytest.approx(OFF, abs=0.02)
 
 
 def test_equal_targets_have_the_box_near_them_in_the_panel_they_are_in():

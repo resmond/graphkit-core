@@ -704,3 +704,35 @@ def test_a_standing_label_is_there_from_its_step_on():
     first = next(i for i, s in enumerate(script.steps) if s.also)
     assert has == [0] * first + [1] * (len(has) - first)
     assert "a" not in script.around(script.steps[-1]).names  # no step is about it
+
+
+@pytest.mark.parametrize(
+    ("name", "why"),
+    [
+        ("start", "fixed"),
+        ("bracket", "fixed"),
+        ("blur", "fixed"),
+        ("small-size", "fixed"),
+        ("way", "a person's setting"),
+        ("end", "a person's setting"),
+        ("depth", "a person's setting"),
+        ("small-shows", "a person's setting"),
+        ("look", "a person's setting"),
+    ],
+)
+def test_a_step_that_offers_a_pick_which_is_not_open_is_refused_when_it_is_read(
+    tmp_path, name, why
+):
+    text = SCRIPT.replace('title = "Try it"', f'title = "Try it"\noptions = ["pace", "{name}"]')
+    with pytest.raises(ScriptError, match=f"step try: options: '{name}' is {why}"):
+        read_script(text)
+    (tmp_path / "walk.toml").write_text(text, encoding="utf-8")
+    with pytest.raises(ScriptError, match=f"walk.toml: step try: options: '{name}' is {why}"):
+        load_script(tmp_path / "walk.toml")  # with the file, the step and the reason
+
+
+def test_a_step_may_offer_what_is_still_open():
+    text = SCRIPT.replace(
+        'title = "Try it"', 'title = "Try it"\noptions = ["pace", "across", "down"]'
+    )
+    assert read_script(text).steps[1].options == ("pace", "across", "down")

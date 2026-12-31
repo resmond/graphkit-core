@@ -29,6 +29,7 @@
         # has nothing to do with the step, and stays at each later step until it is ticked (D105)
     ]
     options = ["pace"]                   # what the person may choose here: spreads of the host's
+                                         # that are still open (not fixed, nor a person's setting)
     dim = 0.15                           # how much all else is dimmed, 0 to 0.6 (left out: 0.3)
     wait = "next"                        # or "press" (the person presses the target), or "verdict"
     until = "question"                   # with "next": goes on by itself once this is there too,
@@ -84,6 +85,7 @@ from graphkit_core.speaking_box.referred import (
     Also,
     Around,
 )
+from graphkit_core.speaking_box.settings import not_open
 
 OFF = " off"  # behind a target in ``press``: it should be up
 NEXT, PRESS, VERDICT = WAITS = ("next", "press", "verdict")
@@ -282,6 +284,18 @@ def _detours(data: Any, where: str, target: str) -> tuple[Detour, ...]:
     return tuple(out)
 
 
+def _options(data: Mapping[str, Any], where: str) -> tuple[str, ...]:
+    """What the step offers to choose. A pick that was settled is not offered any more: it is fixed,
+    or it is a person's setting, which they reach from the options of the box or the scriptpath."""
+    names = _names(data, "options", where)
+    for name in names:
+        if why := not_open(name):
+            raise ScriptError(
+                f"{where}: options: {name!r} is {why}, and no step offers it any more"
+            )
+    return names
+
+
 def _also(data: Any, where: str, target: str) -> tuple[Also, ...]:
     if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
         raise ScriptError(f'{where}: also is a list, as [{{ target = "...", says = "..." }}]')
@@ -362,7 +376,7 @@ def _step(data: Mapping[str, Any], n: int) -> ScriptStep:
         press=_names(data, "press", where),
         scope=_names(data, "scope", where),
         also=_also(data.get("also", []), where, said["target"]),
-        options=_names(data, "options", where),
+        options=_options(data, where),
         dim=_dim(data, where),
         wait=wait,
         key=key,

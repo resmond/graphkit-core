@@ -4,7 +4,7 @@ import pytest
 
 from graphkit_core.options import Choices
 from graphkit_core.speaking_box import settings as W
-from graphkit_core.speaking_box.settings import DOWN, END
+from graphkit_core.speaking_box.settings import ACROSS, DOWN, END
 from graphkit_core.speaking_box.travel import FADE
 
 
@@ -55,15 +55,24 @@ def test_two_picks_are_shown_one_after_the_other_and_nothing_is_picked_by_that()
 
 
 def test_a_settled_one_makes_room_for_the_next_and_that_is_kept():
-    names = ["pace", "down", "end"]
-    choices = Choices((W.PACE, DOWN, END))
+    names = ["pace", "down", "across"]
+    choices = Choices((W.PACE, DOWN, ACROSS))
     assert choices.open(names) == ("pace", "down")
     choices.settle("pace")
-    assert choices.open(names) == ("down", "end")
-    later = Choices((W.PACE, DOWN, END), choices.kept())
-    assert later.open(names) == ("down", "end")
+    assert choices.open(names) == ("down", "across")
+    later = Choices((W.PACE, DOWN, ACROSS), choices.kept())
+    assert later.open(names) == ("down", "across")
     for name in names[1:]:
         later.settle(name)
     assert later.open(names) == ()
     later.again(names)
     assert later.open(names) == ("pace", "down")
+
+
+def test_a_persons_setting_is_kept_and_picked_but_not_offered_at_a_step():
+    choices = Choices((W.PACE, END, W.WAY))
+    assert not END.asked and W.PACE.asked
+    assert choices.open(["end", "pace", "way", "nothing of the kind"]) == ("pace",)
+    choices.pick("end", "arrow")  # from the options of the box itself
+    assert choices.kept()["end"] == "arrow" and choices.before("end") == "bracket"
+    assert [k for k, _ in choices.offered("end")] == ["bracket", "arrow", "ball", "fits"]

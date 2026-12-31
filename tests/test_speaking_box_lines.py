@@ -8,14 +8,12 @@ from graphkit_core.speaking_box import lines
 from graphkit_core.speaking_box.lines import (
     ARROW,
     BALL,
-    BEST,
     BRACKET,
-    CORNERS,
-    HALF,
-    MIDDLES,
     bracket,
+    corners,
     end_for,
     line,
+    middles,
     starts,
 )
 
@@ -28,13 +26,14 @@ def at(x: int, y: int) -> Rect:
     return Rect(x, y, *NODE_SIZE)
 
 
-def test_a_line_may_leave_the_box_at_eight_places_or_at_some_of_them():
+def test_a_line_may_leave_the_box_at_eight_places():
     assert len(set(starts(BOX))) == 8
-    assert set(starts(BOX, CORNERS)) | set(starts(BOX, MIDDLES)) == set(starts(BOX))
-    assert (1400, 600) in starts(BOX, MIDDLES) and (1200, 500) in starts(BOX, MIDDLES)
-    assert (1400, 700) in starts(BOX, CORNERS)
-    label = Rect(1000, 710, 180, 30)  # low: its ends and its middles, unless corners are asked for
-    assert set(starts(label)) == set(starts(label, MIDDLES)) != set(starts(label, CORNERS))
+    assert set(corners(BOX)) | set(middles(BOX)) == set(starts(BOX))
+    assert (1400, 600) in middles(BOX) and (1200, 500) in middles(BOX)
+    assert (1400, 700) in corners(BOX)
+    label = Rect(1000, 710, 180, 30)  # low: its ends and its middles
+    assert set(starts(label)) == set(middles(label)) != set(corners(label))
+    assert (lines.START, lines.SPAN) == ("best", "whole")  # fixed: what the picks were called
     assert line(label, at(600, 800))[0] == (1000, 725)  # aslant, and yet from its end
 
 
@@ -61,11 +60,10 @@ def test_it_meets_a_side_sooner_than_the_top_and_never_runs_along_an_edge():
     below = at(1440, 1100)  # nearly straight below: along its left side the line would run
     start, tip = line(BOX, below)
     assert tip == (1560, 1100) and start == (1400, 700)
-    for how in (BEST, CORNERS, MIDDLES):  # and it never runs through the box or its target
-        for target in (beside, below, at(300, 100), at(1080, 60), at(2200, 620)):
-            a, b = line(BOX, target, how)
-            assert a in starts(BOX, how)
-            assert not passes(a, b, BOX) and not passes(a, b, target)
+    for target in (beside, below, at(300, 100), at(1080, 60), at(2200, 620)):
+        a, b = line(BOX, target)  # and it never runs through the box or its target
+        assert a in starts(BOX)
+        assert not passes(a, b, BOX) and not passes(a, b, target)
 
 
 def test_it_goes_to_the_top_where_the_way_to_a_side_runs_over_something():
@@ -90,18 +88,11 @@ def test_it_does_not_run_back_along_the_box_it_leaves():
     assert start == (2012, 932) and tip == (2300, 845)
 
 
-def test_from_corners_only_or_middles_only_it_is_the_best_of_those():
-    right = at(1700, 565)
-    assert line(BOX, right, CORNERS)[0] in ((1400, 500), (1400, 700))
-    aslant = at(1600, 800)
-    assert line(BOX, aslant, MIDDLES)[0] in ((1400, 600), (1200, 700))
-
-
 def test_a_bracket_lies_along_the_whole_edge_that_the_line_meets():
     node = at(1080, 900)
     assert bracket((1080, 935), node) == ((1080, 900), (1080, 970))  # a side: its height
     assert bracket((1200, 900), node) == ((1080, 900), (1320, 900))  # the top: its width
-    assert bracket((1200, 970), node, HALF) == ((1140, 970), (1260, 970))  # or half of it
+    assert bracket((1200, 970), node) == ((1080, 970), (1320, 970))  # and the bottom
 
 
 def test_of_a_row_or_something_very_wide_a_bracket_has_only_a_part():

@@ -10,6 +10,11 @@ the middle, one below and one above. Once the person has looked at their pick, `
 it in the middle. If it was there already they are close, and the two others move nearer to it.
 **Settled:** the person is done with one. It is offered no more, and the next that the step names
 takes its place (``open``). ``again`` opens them all.
+
+**Each pick has one of three ends.** *Open*: still asked in rounds, when a step names it
+(``Spread.asked``). *A person's setting*: kept as a spread, and reached from the options of what it
+belongs to; a step can no longer offer it. *Fixed*: no spread any more, but a named constant
+beside its rule.
 """
 
 from __future__ import annotations
@@ -24,13 +29,16 @@ SETTLED = "settled"  # beside what is picked, in what a host keeps
 
 @dataclass(frozen=True)
 class Spread:
-    """``ladder``: the options are a scale, from little to much, and offered in rounds."""
+    """``ladder``: the options are a scale, from little to much, and offered in rounds.
+    ``asked``: it is still being found out, and a step of a script may offer it. One that is not
+    is a person's setting: kept, and reached from the options of what it belongs to."""
 
     name: str
     title: str
     options: tuple[tuple[str, str], ...]  # (its key, what it says)
     first: str
     ladder: bool = False
+    asked: bool = True
 
     def known(self, key: object) -> str:
         """``key`` if it is one of them, else the one it begins with."""
@@ -121,8 +129,9 @@ class Choices:
             self._tell(name)
 
     def open(self, names: Sequence[str]) -> tuple[str, ...]:
-        """Which of these are offered now."""
-        return tuple(n for n in names if n not in self.settled)[:AT_ONCE]
+        """Which of these are offered now: those still asked, and not settled."""
+        asked = (n for n in names if n in self.spreads and self.spreads[n].asked)
+        return tuple(n for n in asked if n not in self.settled)[:AT_ONCE]
 
     # --------------------------------------------------------------------------------------------
     def watch(self, told: Callable[[str], None]) -> None:

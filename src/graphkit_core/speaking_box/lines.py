@@ -7,7 +7,7 @@ a line leaves, where it meets its target, how it ends, and what it may not run o
   target at the middle of an edge (``tips``), a side sooner than the top or bottom, runs along
   neither the edge it leaves nor the one it meets, and goes around a box that lies in its way if
   it can (``things``).
-- **Where it ends** is what the person picked, or follows from what is there (``end_for`` with
+- **Where it ends** is a person's setting, or follows from what is there (``end_for`` with
   ``FITS``): an arrow at one thing, a ball on the edge of a frame, a bracket at a row.
 - **A bracket** lies along the whole edge that the line meets (``bracket``); of a row, or of
   something very wide, only along a part of it, where the line comes to it.
@@ -31,9 +31,9 @@ ARROW, BALL, BRACKET = ENDS = ("arrow", "ball", "bracket")  # where a line ends 
 FITS = "fits"
 LOW, FLAT = 90, 5  # px: a row is no higher, and so many times as wide
 LONG = 480  # px: of an edge that is longer, a bracket above or below has only a part
-# where the line leaves the box (D108): at one of eight places, or only at some of them
-BEST, CORNERS, MIDDLES = "best", "corners", "middles"
-WHOLE, HALF = "whole", "half"
+# settled in the live reviews and fixed (2026-12-30): these were picks, and are constants now
+START = "best"  # a line leaves the box at the cleanest of eight places (``starts``, ``line``)
+SPAN = "whole"  # a bracket above or below lies along the whole width (``bracket``)
 UPRIGHT = 1.15  # times as long: what a line to the top or bottom edge counts, against one to a side
 SLANTS = 1.0  # times what a line runs along the side it leaves or meets, beyond what it goes away
 SHORT = 64  # px: something lower or narrower has its lines at the middles of its sides only
@@ -61,12 +61,10 @@ def middles(r: Rect) -> tuple[Point, ...]:
     return (x, r.y), (x, r.y + r.height), (r.x, y), (r.x + r.width, y)
 
 
-def starts(box: Rect, how: str = BEST) -> tuple[Point, ...]:
+def starts(box: Rect) -> tuple[Point, ...]:
     """Where a line may leave the box. A label, or the box in its small form, is so low that its
-    corners stand back for the middles of its ends, unless only corners are asked for."""
-    if how == CORNERS:
-        return corners(box)
-    if how == MIDDLES or min(box.width, box.height) < SHORT:
+    corners stand back for the middles of its ends."""
+    if min(box.width, box.height) < SHORT:
         return middles(box)
     return (*corners(box), *middles(box))
 
@@ -127,14 +125,11 @@ def runs_over(a: Point, b: Point, r: Rect) -> bool:
     return True
 
 
-def line(
-    box: Rect, target: Rect, how: str = BEST, over: Sequence[Rect] = ()
-) -> tuple[Point, Point]:
+def line(box: Rect, target: Rect, over: Sequence[Rect] = ()) -> tuple[Point, Point]:
     """The cleanest line from the box to the target, and so one that is drawn the same wherever it
     is asked for: a short one, which leaves the box and meets the target going away from them and
     not along them, meets a side sooner than the top or bottom, and runs over none of ``over``
-    (``things``) if another way is not much longer. ``how``: where it may leave the box
-    (``START``)."""
+    (``things``) if another way is not much longer."""
     upright = (target.y, target.y + target.height)
     sides = (target.x, target.x + target.width)
 
@@ -145,7 +140,7 @@ def line(
             long *= UPRIGHT
         return long + SLANTS * (_aslant(a, b, box) + _aslant(b, a, target))
 
-    pairs = sorted((cost((a, t)), (a, t)) for a in starts(box, how) for t in tips(target, a))
+    pairs = sorted((cost((a, t)), (a, t)) for a in starts(box) for t in tips(target, a))
     if not over:
         return pairs[0][1]
     left, top = min(box.x, target.x), min(box.y, target.y)
@@ -164,16 +159,16 @@ def line(
     return best
 
 
-def bracket(tip: Point, target: Rect, span: str = WHOLE) -> tuple[Point, Point]:
+def bracket(tip: Point, target: Rect) -> tuple[Point, Point]:
     """The bracket along the edge of the target that the line meets at ``tip``: the whole of its
-    left or right edge; above or below the whole width, or half of it around the middle (``SPAN``);
-    of a row or something very wide a part of it, around the line."""
+    left or right edge; above or below the whole width (``SPAN``); of a row or something very wide
+    a part of it, around the line."""
     right, bottom = target.x + target.width, target.y + target.height
     if tip[0] in (target.x, right):
         return (tip[0], target.y), (tip[0], bottom)
     if _long(target):
         return (max(tip[0] - INSET, target.x), tip[1]), (min(tip[0] + INSET, right), tip[1])
-    half = target.width // (2 if span == WHOLE else 4)
+    half = target.width // 2
     middle = target.x + target.width // 2
     return (middle - half, tip[1]), (middle + half, tip[1])
 
@@ -191,15 +186,12 @@ def cross(a: Point, b: Point, c: Point, d: Point) -> bool:
 __all__ = [
     "ARROW",
     "BALL",
-    "BEST",
     "BRACKET",
-    "CORNERS",
     "ENDS",
     "FITS",
-    "HALF",
     "INSET",
-    "MIDDLES",
-    "WHOLE",
+    "SPAN",
+    "START",
     "Point",
     "bracket",
     "corners",

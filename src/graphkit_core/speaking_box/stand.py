@@ -40,7 +40,7 @@ from graphkit_core.screen_map import (
     shared,
 )
 from graphkit_core.space import Rect
-from graphkit_core.speaking_box.lines import BEST, Point, line, things
+from graphkit_core.speaking_box.lines import Point, line, things
 
 FARTHER = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # times each distance: what is tried
 NO_CORNER = 1.5  # inches: what it costs to stand straight beside or above the target
@@ -195,11 +195,10 @@ def stand(
     last: Rect | None = None,
     reads: bool = False,
     off: tuple[float, float] = OFF,
-    how: str = BEST,
 ) -> Stand:
     """Where the box of ``size`` stands for the map's focus. ``last``: where it is now; ``reads``:
     the person is reading in it; ``off``: how far from the target, to the side and up or down, in
-    inches; ``how``: where its line may leave it (``START``)."""
+    inches."""
     stays = STEADY if reads else STAYS
     room, focus, over = screen.room, screen.focus, things(screen)
     size = min(size[0], room.width), min(size[1], room.height)
@@ -236,12 +235,12 @@ def stand(
         at = Rect(x, y, *size)
         cost += covering(at, screen)
         if cost < least and pointed is not None:
-            cost += crossing(*line(at, pointed, how, over), screen, pointed)
+            cost += crossing(*line(at, pointed, over), screen, pointed)
         if cost < least:
             best, least = at, cost
     if pointed is None:
         return Stand(best)
-    return Stand(best, *line(best, pointed, how, over))
+    return Stand(best, *line(best, pointed, over))
 
 
 def kept_at(box: Rect, size: tuple[int, int], start: Point | None) -> Rect:
@@ -265,16 +264,15 @@ def beside(
     screen: ScreenMap,
     start: Point | None,
     taken: Sequence[Rect] = (),
-    how: str = BEST,
     lines: Sequence[tuple[Point, Point]] = (),
 ) -> Rect:
     """Where the options of this size fold out of the box (``options.fold``): at the side where
     they cover the least, off the box's own line to its target (``start``: where that begins;
     None: it has none), and off the labels and their ``lines``: the labels are ``taken`` and have
-    their places first (D108). ``how``: where the box's line may leave it."""
+    their places first (D108)."""
     ways = list(lines)
     if start and screen.focus is not None:
-        ways.append(line(box, screen.focus, how, things(screen)))
+        ways.append(line(box, screen.focus, things(screen)))
     return fold(box, size, screen.room, lambda at: covering(at, screen), taken, ways)
 
 

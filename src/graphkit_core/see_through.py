@@ -6,8 +6,9 @@ person moves the mouse onto it to have it back: once the mouse has rested there 
 (``RESTS``), so that a mouse that only passes by changes nothing. It goes back a moment after the
 mouse has left (``LEAVES``). This is only for such panels: any other opens when it is asked to.
 
-``DEPTH`` has the other ways to try (D106): it stays in front of everything, or lies behind the
-boxes of the graph, which are drawn over it, until the mouse rests on it.
+``DEPTH`` has the other ways (D106): it stays in front of everything, or lies behind the boxes of
+the graph, which are drawn over it, until the mouse rests on it. Which of them is a person's
+setting, reached from the options of the panel itself; a step of a script does not offer it.
 """
 
 from __future__ import annotations
@@ -31,10 +32,11 @@ DEPTH = Spread(
         (BEHIND, "Behind the boxes of the graph"),
     ),
     GIVES,
+    asked=False,
 )
 THROUGH = {FRONT: 0.0, GIVES: 0.55, BEHIND: 0.0}  # how much shows through, to begin with
-BLURRED, SHARP = "blurred", "sharp"
-BLUR = Spread("blur", "What lies behind it", ((BLURRED, "Blurred"), (SHARP, "As it is")), BLURRED)
+# settled in the live reviews and fixed (2026-12-30): this was a pick, and is a constant now
+BLUR = "blurred"  # what lies behind a see-through panel, so that its own buttons can be read
 
 
 def in_the_way(at: Rect, screen: ScreenMap) -> bool:
@@ -79,11 +81,9 @@ class SeeThrough:
 __all__ = [
     "BEHIND",
     "BLUR",
-    "BLURRED",
     "DEPTH",
     "FRONT",
     "GIVES",
-    "SHARP",
     "THROUGH",
     "SeeThrough",
     "in_the_way",

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from graphkit_core.screen_map import ScreenMap, holds, passes, shared
 from graphkit_core.space import Rect
-from graphkit_core.speaking_box.lines import BEST, Point, cross, line, things
+from graphkit_core.speaking_box.lines import Point, cross, line, things
 from graphkit_core.speaking_box.stand import AT_ALL, OFF, covering, crossing, too_near
 
 DIM = 0.3  # of the window's ground, over what is not referred to
@@ -81,18 +81,17 @@ def snuggle(
     gaps: Sequence[int] = (),
     taken: Sequence[Rect] = (),
     off: tuple[float, float] = OFF,
-    how: str = BEST,
 ) -> list[Rect]:
     """Where each label stands, close against the box: ``labels`` are their sizes and targets. On
     the side where its line is short, off the other labels and off the place where the main line
     begins (``start``). ``gaps``: how far each stands off (else ``GAP``); ``taken``: what else is
     at the box; ``off``: how far the box stands from what it points at. A label keeps a share of
-    that from its own target. ``how``: where a line may leave its label (``START``). No line
+    that from its own target. No line
     crosses another or runs over a label, where that can be helped. The labels have their places
     before anything else that is at the box (D108): see ``options.fold``."""
     near = off[0] * LABEL_OFF, off[1] * LABEL_OFF
     over = things(screen)
-    main = line(box, screen.focus, how, over) if start and screen.focus is not None else None
+    main = line(box, screen.focus, over) if start and screen.focus is not None else None
     ways = [main] if main is not None else []  # the lines there are: none crosses another
     out: list[Rect] = []
     for n, ((w, h), target) in enumerate(labels):
@@ -111,7 +110,7 @@ def snuggle(
             ]
 
         def cost(at: Rect, target: Rect = target) -> float:
-            a, b = line(at, target, how, over)
+            a, b = line(at, target, over)
             total = math.dist(a, b) / screen.inch + covering(at, screen)
             total += crossing(a, b, screen, target)
             if any(shared(at, r) for r in (box, *taken, *out)) or not holds(screen.room, at):
@@ -129,7 +128,7 @@ def snuggle(
             return total
 
         out.append(min(spots, key=lambda at: (cost(at), at.x, at.y)))
-        ways.append(line(out[-1], target, how, over))
+        ways.append(line(out[-1], target, over))
     return out
 
 
